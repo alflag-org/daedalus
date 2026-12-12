@@ -6,6 +6,7 @@
       - git
       - glibc-langpack-ja
       - python3-libselinux
+      - systemd-resolved
       - qemu-guest-agent
       - sudo
     state: present

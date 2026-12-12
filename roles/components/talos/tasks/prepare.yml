@@ -10,6 +10,13 @@
       - talos_config.registry.keys() | difference(['url', 'location']) | length == 0
     fail_msg: Talos requires an immutable revision and non-secret endpoint settings.
 
+- name: Resolve explicitly allocated Proxmox resources from inventory
+  ansible.builtin.set_fact:
+    talos_cloud: >-
+      {{ proxmox_templates | talos_cloud_config(
+           fedora_images, hostvars, groups, network_dns_resolvers,
+           lookup('ansible.builtin.file', talos_operator_key_file) if proxmox_templates else '') }}
+
 - name: Create Talos source and configuration directories
   ansible.builtin.file:
     path: "{{ item }}"
@@ -39,7 +46,7 @@
 
 - name: Render Talos non-secret configuration
   ansible.builtin.copy:
-    content: "{{ talos_config | to_nice_yaml }}"
+    content: "{{ talos_config | combine({'cloud': talos_cloud}) | to_nice_yaml }}"
     dest: "{{ talos_config_path }}"
     owner: "{{ talos_owner }}"
     group: "{{ talos_group }}"

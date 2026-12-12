@@ -8,6 +8,7 @@
       - >-
         os_distribution == 'Ubuntu' or
         (os_distribution == 'Fedora' and 'platform_vm' in group_names and
+         ansible_facts.virtualization_type in ['kvm', 'qemu'] and
          ansible_facts.distribution_major_version == fedora_release | string and
          ansible_facts.architecture == 'x86_64' and
          ansible_facts.selinux.mode | default('') == 'enforcing')

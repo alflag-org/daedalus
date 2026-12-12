@@ -4,6 +4,11 @@
   gather_facts: true
 
   pre_tasks:
+    - name: Validate and prepare the target before controller setup
+      ansible.builtin.include_role:
+        name: foundation/bootstrap  # noqa role-name[path]
+        public: true
+
     - name: Prepare Talos sources before Atlas command discovery
       ansible.builtin.include_role:
         name: components/talos  # noqa role-name[path]
@@ -11,7 +16,6 @@
       when: talos_enabled | default(false)
 
   roles:
-    - role: foundation/bootstrap  # noqa role-name[path]
     - role: atlas_host
       vars:
         atlas_manage_shims: "{{ not (talos_enabled | default(false)) }}"

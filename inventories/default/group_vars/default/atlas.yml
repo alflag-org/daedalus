@@ -1,6 +1,6 @@
 ---
 atlas_cli_revision: b50e6b3431428d29c33211ce38064f4756e3d171
-atlas_cli_venv: "/home/ops/.local/share/atlas-cli-{{ atlas_cli_revision[:12] }}"
+atlas_cli_venv: "{{ ('/opt/atlas' if os_distribution == 'Fedora' else '/home/ops/.local/share') ~ '/atlas-cli-' ~ atlas_cli_revision[:12] }}"
 atlas_cli_bin: /home/ops/.local/bin/atlas
 atlas_cli_source: "atlas[cluster,secrets] @ git+https://github.com/alflag-org/atlas.git@{{ atlas_cli_revision }}#subdirectory=src/python"
 atlas_cluster_members_group: default
