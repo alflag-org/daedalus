@@ -1,8 +1,5 @@
 ---
 role: workbench
-virtualization_type: vm
-os_distribution: Ubuntu
-os_version: "26.04"
 
 network_service_aliases:
   - workbench.access.internal

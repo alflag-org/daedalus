@@ -3,7 +3,6 @@ ansible_become: true
 ansible_python_interpreter: /usr/bin/python3
 
 atlas_role: control
-atlas_remove_legacy_provisioning_clone: true
 talos_enabled: true
 talos_revision: 3ba1daa1ba418e1fa6bc0630770e7be76946f9e4
 talos_root: /srv/talos

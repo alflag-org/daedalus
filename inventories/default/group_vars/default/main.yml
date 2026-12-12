@@ -7,8 +7,8 @@ ansible_become: true
 
 network_primary_fqdn: "{{ inventory_hostname }}.srv.alflag.internal"
 
-# Package upgrades are handled by unattended-upgrades.
-apt_cache_valid_time: 86400
+os_distribution: Fedora
+fedora_release: "45"
 
 network_ipv4_address: "{{ ansible_host }}"
 network_prefix_length: "{{ network_cidr.split('/')[1] | int }}"

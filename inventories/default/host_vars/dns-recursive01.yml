@@ -1,8 +1,5 @@
 ---
 role: dns_recursive
-virtualization_type: lxc
-os_distribution: Ubuntu
-os_version: "26.04"
 
 dns_recursor_enabled: true
 dns_recursor_listen_addresses:
