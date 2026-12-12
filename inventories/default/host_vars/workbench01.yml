@@ -1,6 +1,4 @@
 ---
-role: workbench
-
 network_service_aliases:
   - workbench.access.internal
 

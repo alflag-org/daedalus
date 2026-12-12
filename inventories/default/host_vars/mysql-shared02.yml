@@ -1,8 +1,2 @@
 ---
-role: mysql
-purpose: shared
-
 mysql_server_id: 222
-
-ssh_server_enabled: true
-systemd_resolved_enabled: true
