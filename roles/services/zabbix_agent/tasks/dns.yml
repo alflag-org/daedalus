@@ -12,11 +12,6 @@
          if zabbix_dns_statistics == 'unbound' else
          dns_authoritative_control_socket | default('/run/nsd/nsd.ctl') }}
 
-- name: Inspect the enrolled agent prerequisite
-  ansible.builtin.stat:
-    path: /etc/zabbix/zabbix_agent2.conf
-  register: zabbix_agent_dns_config
-
 - name: Inspect the explicitly enabled local DNS control socket
   ansible.builtin.stat:
     path: "{{ zabbix_agent_dns_control_socket }}"
@@ -37,14 +32,6 @@
     group: root
     mode: "0440"
     validate: /usr/sbin/visudo -cf %s
-
-- name: Move the legacy inline parameter into the included DNS fragment
-  ansible.builtin.lineinfile:
-    path: /etc/zabbix/zabbix_agent2.conf
-    regexp: '^UserParameter=dns\.statistics,'
-    state: absent
-  notify: Restart Zabbix agent 2
-  when: zabbix_agent_dns_config.stat.isreg | default(false)
 
 - name: Configure statistics without reinstalling the enrolled agent
   ansible.builtin.copy:

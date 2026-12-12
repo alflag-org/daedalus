@@ -1,0 +1,16 @@
+[Unit]
+Description=Zabbix Agent 2
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=zabbix
+Group=zabbix
+RuntimeDirectory=zabbix
+StateDirectory=zabbix
+ExecStart={{ zabbix_agent_binary }} -f -c /etc/zabbix/zabbix_agent2.conf
+Restart=on-failure
+RestartSec=10s
+
+[Install]
+WantedBy=multi-user.target

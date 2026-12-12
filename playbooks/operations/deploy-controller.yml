@@ -1,28 +1,14 @@
 ---
-- name: Prepare language-scoped Atlas environments before activating the new CLI
+- name: Deploy the verified controller release and Atlas commands
   hosts: control01
   gather_facts: false
   tasks:
-    - name: Load Atlas paths and prepare operator-owned directories
-      ansible.builtin.include_role:
-        name: atlas_host
-        tasks_from: directories.yml
-        public: true
-
-    - name: Install the candidate Atlas without changing the active command
-      ansible.builtin.include_role:
-        name: atlas_host
-        tasks_from: cli.yml
-        apply:
-          environment:
-            TMPDIR: "{{ atlas_tmp_dir }}"
-
     - name: Require a verified controller source archive
       ansible.builtin.assert:
         that:
           - atlas_provisioning_archive is defined
           - atlas_provisioning_archive_sha256 is match('^[0-9a-f]{64}$')
-          - atlas.programs.provisioning.root != '/opt/provisioning'
+          - atlas.programs.provisioning.root is match('^/opt/provisioning-[a-z0-9][a-z0-9.-]+$')
         fail_msg: Supply the reviewed source archive and SHA-256 for the separate controller deployment.
 
     - name: Inspect the selected source deployment
@@ -47,6 +33,20 @@
           not atlas_source_deployment.stat.exists or
           (atlas_source_digest.content | default('') | b64decode | trim)
           == atlas_provisioning_archive_sha256
+
+    - name: Load Atlas paths and prepare operator-owned directories
+      ansible.builtin.include_role:
+        name: atlas_host
+        tasks_from: directories.yml
+        public: true
+
+    - name: Install the candidate Atlas without changing the active command
+      ansible.builtin.include_role:
+        name: atlas_host
+        tasks_from: cli.yml
+        apply:
+          environment:
+            TMPDIR: "{{ atlas_tmp_dir }}"
 
     - name: Copy the selected controller source archive
       ansible.builtin.copy:
@@ -96,6 +96,11 @@
         mode: "0644"
       when: not ansible_check_mode
 
+    - name: Prepare Talos from the matching inventory before discovering commands
+      ansible.builtin.include_role:
+        name: components/talos  # noqa role-name[path]
+        tasks_from: prepare.yml
+
     - name: Render the candidate configuration
       ansible.builtin.template:
         src: "{{ playbook_dir }}/../../roles/atlas_host/templates/config.yml.j2"
@@ -124,6 +129,20 @@
             requirements: "{{ atlas.programs.provisioning.root }}/requirements.txt"
             virtualenv: "{{ atlas_home }}/environments/python/provisioning"
 
+        - name: Install the declared collections in the reviewed release
+          ansible.builtin.command:
+            argv:
+              - "{{ atlas_home }}/environments/python/provisioning/bin/ansible-galaxy"
+              - collection
+              - install
+              - --requirements-file
+              - collections/requirements.yml
+              - --collections-path
+              - collections
+            chdir: "{{ atlas.programs.provisioning.root }}"
+          register: atlas_collection_install
+          changed_when: "'was installed successfully' in atlas_collection_install.stdout"
+
         - name: Prepare the Talos dependency environment and declared package
           ansible.builtin.include_role:
             name: components/talos  # noqa role-name[path]
@@ -136,14 +155,10 @@
             argv: ["{{ atlas_cli_venv }}/bin/atlas", check]
           changed_when: false
 
-        - name: Verify the Provisioning command through the new executor
+        - name: Verify controller commands without API requests
           ansible.builtin.command:
-            argv: ["{{ atlas_cli_venv }}/bin/atlas", run, provision, --help]
-          changed_when: false
-
-        - name: Verify the Talos command through the new executor
-          ansible.builtin.command:
-            argv: ["{{ atlas_cli_venv }}/bin/atlas", run, registry-sync, --help]
+            argv: ["{{ atlas_cli_venv }}/bin/atlas", run, "{{ item }}", --help]
+          loop: [provision, registry-sync, pve-status, pve-template, pve-vm]
           changed_when: false
 
     - name: Activate the verified registration configuration

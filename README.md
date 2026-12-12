@@ -14,6 +14,12 @@ mise run check
 CI uses the same setup and validation tasks. Unit tests cover custom program logic
 with synthetic data; verify Ansible changes and deployed behavior separately.
 
+## New guests
+
+Use [Fedora Cloud on Proxmox](docs/fedora.md) for new VMs. Existing Ubuntu VMs
+and containers retain their inventory assignments. Only explicit allocations
+can be created by Talos.
+
 ## Run
 
 Configure SSH and privilege escalation for the selected inventory. Register
@@ -30,7 +36,8 @@ required_secrets:
   service_password: service.password
 ```
 
-Replace the placeholders and inspect check-mode results before applying:
+Use [none.yml](inventories/default/secret-requirements/none.yml) for operations
+that need no secrets. Replace the placeholders and inspect check-mode results before applying:
 
 ```bash
 atlas run provision '<playbook>' --limit '<target>' --required-secrets required-secrets.yml --check
@@ -66,9 +73,9 @@ applies declared retired-resource removals; inspect the inventory declarations
 before running it. Removing a host from inventory does not destroy the machine.
 
 The [Talos deployment playbook](playbooks/components/talos.yml) prepares the control
-host's pinned Talos checkout, configuration, dedicated Atlas venv, and command shim.
+host's pinned Talos checkout, configuration, dedicated Atlas venv, and command shims.
 Foundation convergence prepares its sources before Atlas discovers commands.
-Deployment never runs registry synchronization. Configure external secrets and
+Deployment never runs Proxmox operations or registry synchronization. Configure external secrets and
 select a verified existing Registry Location before running `registry-sync`.
 
 The [DNS guide](docs/dns.md) covers inventory-generated records, static records
@@ -77,10 +84,11 @@ for unmanaged devices and services, optional reverse records, and DNS convergenc
 The [monitoring guide](docs/zabbix.md) covers the dedicated private Zabbix VM,
 explicit agent enrollment, API configuration, and rebuilding after data loss.
 
-The [Atlas runtime migration playbook](playbooks/operations/atlas-runtime-migrate.yml)
-prepares language-scoped dependency environments for the registered controller programs.
-Supply a reviewed controller source tar archive and its SHA-256. It verifies the candidate
-configuration and both commands before activating the new registrations and CLI.
+For a new controller release, select an unused `/opt/provisioning-<release>` root
+in controller inventory. Run [controller deployment](playbooks/operations/deploy-controller.yml)
+from that reviewed checkout with the source archive and SHA-256. It installs
+the matching dependencies and verifies command startup before activating the
+new registration. An existing release with a different digest is rejected.
 
 The [Atlas Cluster playbook](playbooks/components/atlas-cluster.yml) prepares the
 inventory-managed Linux peers without enrolling them. The separate
