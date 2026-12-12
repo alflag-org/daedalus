@@ -16,7 +16,7 @@ with synthetic data; verify Ansible changes and deployed behavior separately.
 
 ## New guests
 
-Use [Fedora Cloud on Proxmox](docs/fedora.md) for new VMs. Existing Ubuntu VMs
+Use [Fedora host recipes](docs/fedora.md) for new VMs and explicitly allocated preinstalled machines. Existing Ubuntu VMs
 and containers retain their inventory assignments. Only explicit allocations
 can be created by Talos.
 
@@ -75,7 +75,7 @@ before running it. Removing a host from inventory does not destroy the machine.
 The [Talos deployment playbook](playbooks/components/talos.yml) prepares the control
 host's pinned Talos checkout, configuration, dedicated Atlas venv, and command shims.
 Foundation convergence prepares its sources before Atlas discovers commands.
-Deployment never runs Proxmox operations or registry synchronization. Configure external secrets and
+Use `atlas run recipe list` to discover host and service operations. Deployment never runs a recipe or registry synchronization. Configure external secrets and
 select a verified existing Registry Location before running `registry-sync`.
 
 The [DNS guide](docs/dns.md) covers inventory-generated records, static records

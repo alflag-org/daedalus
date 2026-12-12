@@ -22,6 +22,7 @@
     - role: ssh_server
     - role: systemd_resolved
     - role: resource_cleanup  # noqa role-name[path]
+      when: recipe_component is not defined
 
   tasks:
     - name: Prepare Talos after Atlas runtime preparation

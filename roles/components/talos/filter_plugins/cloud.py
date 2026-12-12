@@ -1,8 +1,33 @@
-"""Translate explicit VM allocations from Ansible inventory into Talos inputs."""
+"""Project opted-in machine allocations and service bindings for Talos."""
 
-from ipaddress import IPv4Interface
+from ipaddress import IPv4Address, IPv4Interface
+from uuid import UUID
 
 from ansible.errors import AnsibleFilterError
+
+
+def operations(host, membership):
+    components = []
+    if "svc_dns_recursive" in membership:
+        components.append("dns-recursive")
+    if "svc_dns_authoritative" in membership:
+        components.append("dns-authoritative")
+    if len(components) > 1:
+        raise AnsibleFilterError("A recipe host cannot run both DNS roles")
+    if host.get("application_services"):
+        components.append("applications")
+    if "svc_zabbix_agent" in membership:
+        components.append("monitoring")
+    policy = {"components": components}
+    if any(component.startswith("dns-") for component in components):
+        policy["dns_zone"] = host["talos_dns_probe_zone"]
+    if "talos_services" in host:
+        if not isinstance(host["talos_services"], dict):
+            raise AnsibleFilterError("Service bindings must be a mapping")
+        policy["services"] = host["talos_services"]
+    if "talos_retirement_command" in host:
+        policy["retirement"] = host["talos_retirement_command"]
+    return policy
 
 
 def cloud_config(templates, images, hostvars, groups, dns, public_key):
@@ -25,18 +50,20 @@ def cloud_config(templates, images, hostvars, groups, dns, public_key):
         if "ansible_host" in host:
             used.setdefault(str(host["ansible_host"]), []).append(name)
 
+    machines = {}
+    identities = set()
     for name in groups["all"]:
         host = hostvars[name]
-        if "proxmox_vm" not in host:
+        if "proxmox_vm" not in host and "physical_uuid" not in host:
             continue
-        allocation = host["proxmox_vm"]
         membership = {group for group, members in groups.items() if name in members}
         if (
             host.get("os_distribution") != "Fedora"
-            or not {"provider_proxmox", "platform_vm", "default"} <= membership
+            or "default" not in membership
             or membership.intersection(
                 {
                     "os_ubuntu",
+                    "control_plane_nodes",
                     "platform_lxc",
                     "svc_mysql",
                     "mysql_router_clients",
@@ -44,9 +71,26 @@ def cloud_config(templates, images, hostvars, groups, dns, public_key):
                 }
             )
         ):
-            raise AnsibleFilterError(f"{name} is not a new Fedora VM")
+            raise AnsibleFilterError(f"{name} is not a new Fedora target")
         if len(membership.intersection({"mgmt", "infra", "dmz"})) != 1:
             raise AnsibleFilterError(f"{name} requires exactly one network zone")
+        policy = operations(host, membership)
+        if "physical_uuid" in host:
+            try:
+                uuid = UUID(str(host["physical_uuid"]))
+                ip = str(IPv4Address(host["ansible_host"]))
+            except (KeyError, ValueError):
+                raise AnsibleFilterError(f"{name} needs a machine UUID and IPv4 address") from None
+            if (not uuid.int or uuid in identities or used[ip] != [name] or "proxmox_vm" in host
+                    or "platform_physical" not in membership
+                    or membership.intersection({"platform_vm", "provider_proxmox"})):
+                raise AnsibleFilterError(f"{name} has a conflicting physical allocation")
+            identities.add(uuid)
+            machines[name] = {"uuid": str(uuid), "address": ip, "operations": policy}
+            continue
+        if not {"provider_proxmox", "platform_vm"} <= membership or "platform_physical" in membership:
+            raise AnsibleFilterError(f"{name} requires a Proxmox VM")
+        allocation = host["proxmox_vm"]
         if set(allocation) != {
             "template",
             "vmid",
@@ -74,8 +118,9 @@ def cloud_config(templates, images, hostvars, groups, dns, public_key):
             "gateway": host["network_gateway"],
             "dns": list(dns),
             "ssh_key": public_key,
+            "operations": policy,
         }
-    return result
+    return {"cloud": result, "machines": machines}
 
 
 class FilterModule:

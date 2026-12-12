@@ -135,3 +135,24 @@ class SecretExecutionTests(unittest.TestCase):
                 ]), 0)
             prompt.assert_not_called()
             self.assertEqual(run.call_args.kwargs['transient'], {})
+
+
+class RecipeTargetTests(unittest.TestCase):
+    def test_component_rejects_patterns_and_unbound_targets(self):
+        identity = "92bd45a2-b69d-4a1f-8fc9-09eeafdd14f6"
+        for target, address, uid in (
+            ("all", "192.0.2.5", identity),
+            ("vm:other", "192.0.2.5", identity),
+            ("vm", "192.0.2.0/24", identity),
+            ("vm", "192.0.2.5", None),
+        ):
+            with self.subTest(target=target, address=address, uid=uid), self.assertRaises(ValueError):
+                provision.component_inputs("foundation", target, address, uid)
+
+    def test_component_resolves_owned_paths_and_target_from_any_working_directory(self):
+        identity = "92bd45a2-b69d-4a1f-8fc9-09eeafdd14f6"
+        playbook, secrets, values = provision.component_inputs("monitoring", "vm", "192.0.2.5", identity)
+        self.assertTrue(playbook.is_absolute() and playbook.is_file())
+        self.assertTrue(secrets.is_absolute() and secrets.is_file())
+        self.assertTrue(provision.declarations(secrets))
+        self.assertEqual(values["recipe_machine_id"], identity)

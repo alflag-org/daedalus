@@ -51,7 +51,7 @@ class AllocationTest(TestCase):
     def test_only_explicit_guests_inherit_network_and_image(self):
         self.hosts["other"] = {"ansible_host": "192.0.2.11"}
         self.groups["all"].append("other")
-        result = self.render()
+        result = self.render()["cloud"]
         self.assertEqual(list(result["vms"]), ["worker"])
         self.assertEqual(result["vms"]["worker"]["address"], "192.0.2.10/24")
         self.assertEqual(result["templates"]["image"]["build"], "1.1")
@@ -79,3 +79,31 @@ class AllocationTest(TestCase):
     def test_do_not_render_private_keys(self):
         with self.assertRaises(AnsibleFilterError):
             self.render("-----BEGIN OPENSSH PRIVATE KEY-----")
+
+    def test_components_come_from_service_assignments_and_preserve_shutdown_opt_in(self):
+        self.groups.update(svc_dns_recursive=["worker"], svc_zabbix_agent=["worker"])
+        self.hosts["worker"]["talos_dns_probe_zone"] = "example.test."
+        policy = self.render()["cloud"]["vms"]["worker"]["operations"]
+        self.assertEqual(policy, {
+            "components": ["dns-recursive", "monitoring"], "dns_zone": "example.test."
+        })
+        self.hosts["worker"]["talos_services"] = {}
+        self.assertEqual(self.render()["cloud"]["vms"]["worker"]["operations"]["services"], {})
+        self.groups["svc_dns_authoritative"] = ["worker"]
+        with self.assertRaises(AnsibleFilterError):
+            self.render()
+
+    def test_preinstalled_machine_has_no_vm_or_image_authority(self):
+        uuid = "92bd45a2-b69d-4a1f-8fc9-09eeafdd14f6"
+        self.hosts["worker"]["physical_uuid"] = uuid
+        with self.assertRaises(AnsibleFilterError):
+            self.render()
+        del self.hosts["worker"]["proxmox_vm"]
+        del self.groups["platform_vm"], self.groups["provider_proxmox"]
+        self.groups["platform_physical"] = ["worker"]
+        result = self.render()
+        self.assertFalse(result["cloud"]["vms"])
+        self.assertEqual(result["machines"]["worker"]["uuid"], uuid)
+        self.groups["os_ubuntu"] = ["worker"]
+        with self.assertRaises(AnsibleFilterError):
+            self.render()

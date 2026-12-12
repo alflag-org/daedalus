@@ -1,14 +1,9 @@
 ---
-- name: Install Fedora Cloud guest packages
+- name: Install Fedora host packages
   ansible.builtin.dnf5:
-    name:
-      - dnf5-plugin-automatic
-      - git
-      - glibc-langpack-ja
-      - python3-libselinux
-      - systemd-resolved
-      - qemu-guest-agent
-      - sudo
+    name: >-
+      {{ ['dnf5-plugin-automatic', 'git', 'glibc-langpack-ja', 'python3-libselinux', 'systemd-resolved', 'sudo']
+         + (['qemu-guest-agent'] if 'platform_vm' in group_names else []) }}
     state: present
 
 - name: Configure Fedora security updates without unscheduled reboots

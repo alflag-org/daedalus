@@ -1,4 +1,4 @@
-# Adding Fedora Cloud guests
+# Preparing Fedora hosts
 
 [Inventory](../inventories/default/) owns addresses, placement and service
 assignments. [Talos](https://github.com/alflag-org/talos) creates individual
@@ -7,7 +7,7 @@ SSH. Keep Proxmox nodes out of the managed guest group.
 
 ## Allocate capacity
 
-Reserve a free VMID and address, including devices that configure their own IP.
+For Proxmox, reserve a free VMID and address, including devices that configure their own IP.
 Choose a node, import storage, image storage and a bridge or VNet for the zone.
 Use distinct Atlas credentials for audit, image import and guest creation.
 The [controller](../inventories/default/host_vars/control01.yml) pins reviewed
@@ -37,30 +37,54 @@ The controller derives the prefix, gateway, DNS and initial operator key.
 Review DNS publication and cluster membership before applying shared roles.
 Adding inventory alone does not create anything on Proxmox.
 
-## Verify the first guest
+## Build and verify a host
 
-Deploy the [controller release](../playbooks/operations/deploy-controller.yml)
-before using a new checkout. Supply `atlas_provisioning_archive` from
-`git archive --format=tar HEAD` and its `atlas_provisioning_archive_sha256`.
-Choose a fresh controller program root for each new archive and retain the
-previous release until acceptance.
+Deploy the [controller release](../playbooks/operations/deploy-controller.yml) from the reviewed checkout before using these recipes. For subsequent allocation changes, refresh [Talos](../playbooks/components/talos.yml) with [no injected secrets](../inventories/default/secret-requirements/none.yml). The controller renders the approved allocations and component assignments. Talos has no independent host database.
 
-For subsequent allocation changes deploy [Talos](../playbooks/components/talos.yml) with
-[no injected secrets](../inventories/default/secret-requirements/none.yml).
-Use the reviewed Provisioning checkout and its matching Python dependencies.
-Check `atlas run pve-status`. Review `atlas run pve-template fc45`, then issue
-the same command with `--apply` once. Repeat with `atlas run pve-vm worker01`
-after verifying the template. An uncertain result requires inspection in
-Proxmox. Avoid overlapping changes from other controllers.
+```sh
+atlas run recipe list
+atlas run recipe plan providers/status
+atlas run recipe plan images/prepare fc45
+atlas run recipe run images/prepare fc45
+atlas run recipe plan hosts/create worker01
+atlas run recipe run hosts/create worker01
+```
 
-Confirm Cloud-Init completion, the SSH host key through the console, operator
-sudo, routing and DNS. Record the verified key for the inventory address in the
-controller's known hosts. Run [foundation](../playbooks/components/foundation.yml)
-with an explicit limit to the new VM, first in check mode. Verify the guest
-agent, enforcing SELinux, the DNF security timer and a second convergence.
-Schedule any required reboots and release upgrades explicitly. Enroll the peer
-and [monitoring](zabbix.md) separately. Check firewall policy, service health
-and a restore before directing traffic to the new guest.
+Verify the SSH host key through the console and record the verified key for the inventory address on the controller. Confirm first boot, routing and operator sudo. Keep the template name, VMID, approved addresses and public key stable. Inspect the provider's task history after an uncertain response.
+
+```sh
+atlas run recipe plan hosts/configure worker01
+atlas run recipe run hosts/configure worker01
+```
+
+`hosts/build` composes creation and configuration. Use it for a new machine only when the controller can already authenticate the host key. Replaying a build never starts a matching stopped VM. Use `hosts/start` explicitly. Select `--provider proxmox` or `--provider physical` when both are configured.
+
+Each configuration step calls `provision --component` via Atlas. The controller selects the playbook and secret declaration. The [target guard](../playbooks/operations/recipe.yml) requires the exact host, address, machine UUID and Fedora release before applying roles. Foundation skips retired-resource cleanup. DNS, application and monitoring components follow explicit assignments. A resolver must return the expected SOA response directly before later steps run. Adding a recursive server leaves the client list in `network_dns_resolver_hosts` unchanged. Adding an agent still requires separate monitoring enrollment.
+
+Verify the second convergence, enforcing SELinux, automatic security updates, SSH, service behavior and recovery before admitting traffic. Schedule reboots and release upgrades separately.
+
+## Preinstalled physical machines
+
+Use `platform_physical` and one network zone for a preinstalled x86_64 Fedora host. Set `physical_uuid` to the verified SMBIOS UUID. Require the same operator and verified SSH key. Do not assign `proxmox_vm`. Talos can configure the host and operate service bindings. Hardware installation, erasure and power control remain outside this provider.
+
+## Service operations
+
+Declare only reviewed service bindings in the target's host variables. Each binding identifies a specific member. For example, an existing Atlas command can operate a queue consumer.
+
+```yaml
+talos_services:
+  queue:
+    type: atlas
+    command: queue-routing
+```
+
+```sh
+atlas run recipe plan service-out worker01 --service queue
+atlas run recipe run service-out worker01 --service queue
+atlas run recipe run service-in worker01 --service queue
+```
+
+Keep routing state under the service provider's control. Ordinary role convergence never calls these commands. Use `talos_services: {}` only for a host verified to have no bindings. Omitting the field blocks shutdown and deletion. Leave `talos_retirement_command` unset until there is an Atlas command enforcing site backup and allocation policy. See the [recipe contract](https://github.com/alflag-org/talos/blob/74c28915c6bd43ca44ceb5b14cd775e01db5e8b4/docs/recipes.md) for the supported adapters, read-only probes and retirement gates.
 
 ## Replace a service
 
