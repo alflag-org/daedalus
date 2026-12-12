@@ -1,6 +1,6 @@
 ---
 - name: Reload Cloudflare SSH sshd
   ansible.builtin.service:
-    name: ssh
+    name: "{{ 'sshd' if ansible_facts.distribution == 'Fedora' else 'ssh' }}"
     state: reloaded
   when: not ansible_check_mode

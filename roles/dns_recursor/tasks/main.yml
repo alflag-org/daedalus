@@ -3,11 +3,11 @@
   when: dns_recursor_enabled | bool
   block:
     - name: Install recursive DNS packages
-      ansible.builtin.apt:
+      ansible.builtin.package:
         name: "{{ dns_recursor_package }}"
         state: present
         update_cache: true
-        cache_valid_time: "{{ apt_cache_valid_time | default(86400) }}"
+        cache_valid_time: "{{ apt_cache_valid_time | default(omit) }}"
       become: true
 
     - name: Ensure Unbound configuration directory exists

@@ -1,11 +1,11 @@
 ---
 - name: Install Atlas Cluster prerequisites
-  ansible.builtin.apt:
-    name: [git, python3-venv, nftables]
+  ansible.builtin.package:
+    name: "{{ ['git', 'nftables'] + (['python3-venv'] if ansible_facts.distribution == 'Ubuntu' else ['python3-pip']) }}"
     state: present
     update_cache: true
-    cache_valid_time: "{{ apt_cache_valid_time }}"
-    policy_rc_d: 101
+    cache_valid_time: "{{ apt_cache_valid_time | default(omit) }}"
+    policy_rc_d: "{{ 101 if ansible_facts.distribution == 'Ubuntu' else omit }}"
 
 - name: Prepare existing Atlas directories
   ansible.builtin.include_role:

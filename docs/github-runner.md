@@ -26,7 +26,7 @@ on separate VMs; separate users and cleanup do not provide VM-level isolation.
 LXC shares the Proxmox host kernel. The role rejects containers that map root to
 host root; unprivileged mapping does not provide a separate kernel.
 
-Use a dedicated Ubuntu VM or unprivileged LXC with an operator-approved network.
+Use a dedicated Fedora VM for new capacity. Maintain existing Ubuntu VMs or unprivileged LXC guests with an operator-approved network.
 Verify **guest-external** isolation, including IPv6 and same-subnet traffic. Allow
 controller SSH and necessary outbound GitHub, registry, DNS and time traffic;
 deny unnecessary management, production and Proxmox API access. The inventory

@@ -15,15 +15,6 @@
           Cloudflare dashboard resources are not managed by this role.
       when: not ansible_check_mode
 
-    - name: Install cloudflared package
-      ansible.builtin.apt:
-        name: "{{ cloudflared_package }}"
-        state: present
-        update_cache: true
-        cache_valid_time: "{{ apt_cache_valid_time | default(86400) }}"
-      become: true
-      when: cloudflared_install_method == 'package'
-
     - name: Install cloudflared binary
       ansible.builtin.get_url:
         url: "{{ cloudflared_binary_url }}"
@@ -34,7 +25,6 @@
         mode: "0755"
       notify: Restart cloudflared
       tags: [cloudflared_binary]
-      when: cloudflared_install_method == 'binary'
 
     - name: Ensure cloudflared config directory exists
       ansible.builtin.file:

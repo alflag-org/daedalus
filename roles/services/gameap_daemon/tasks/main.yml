@@ -22,11 +22,11 @@
   when: services_gameap_daemon_data_device | length == 0
 
 - name: Install Daemon prerequisites
-  ansible.builtin.apt:
+  ansible.builtin.package:
     name: [ca-certificates, python3, python3-grpcio, python3-protobuf, tar, unzip]
     state: present
     update_cache: true
-    cache_valid_time: "{{ apt_cache_valid_time | default(86400) }}"
+    cache_valid_time: "{{ apt_cache_valid_time | default(omit) }}"
   become: true
 
 - name: Create game server group

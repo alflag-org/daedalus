@@ -13,12 +13,12 @@
                  mysql_role_dns_zone_name | default('srv.alflag.internal')) }}
 
     - name: Install authoritative DNS package
-      ansible.builtin.apt:
+      ansible.builtin.package:
         name: "{{ dns_authoritative_package }}"
         state: present
         update_cache: true
-        cache_valid_time: "{{ apt_cache_valid_time | default(86400) }}"
-        policy_rc_d: "{{ 101 if dns_authoritative_prepared_zones | length == 0 else omit }}"
+        cache_valid_time: "{{ apt_cache_valid_time | default(omit) }}"
+        policy_rc_d: "{{ 101 if ansible_facts.distribution == 'Ubuntu' and dns_authoritative_prepared_zones | length == 0 else omit }}"
       become: true
 
     - name: Ensure authoritative DNS zone directory exists

@@ -1,7 +1,7 @@
 ---
 - name: Trust the Cloudflare Access SSH certificate authority
   hosts: cloudflare_ssh_targets
-  gather_facts: false
+  gather_facts: true
   serial: 1
 
   roles:

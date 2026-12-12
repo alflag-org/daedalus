@@ -7,8 +7,6 @@ cloudflared_metrics_enabled: false
 cloudflared_metrics_address: "127.0.0.1"
 cloudflared_metrics_port: 60123
 
-cloudflared_install_method: binary
-cloudflared_package: cloudflared
 cloudflared_binary_path: /usr/local/bin/cloudflared
 cloudflared_version: "2026.11.2"
 cloudflared_binary_arch_assets:

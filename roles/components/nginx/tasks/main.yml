@@ -1,11 +1,11 @@
 ---
 - name: Install nginx without starting the distribution default site
-  ansible.builtin.apt:
+  ansible.builtin.package:
     name: "{{ nginx_package }}"
     state: present
     update_cache: true
-    cache_valid_time: "{{ apt_cache_valid_time | default(86400) }}"
-    policy_rc_d: 101
+    cache_valid_time: "{{ apt_cache_valid_time | default(omit) }}"
+    policy_rc_d: "{{ 101 if ansible_facts.distribution == 'Ubuntu' else omit }}"
   become: true
 
 - name: Ensure nginx service fragment directory exists

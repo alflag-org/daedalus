@@ -70,11 +70,11 @@
   when: services_gameap_daemon_mount_query.rc == 1
 
 - name: Install ext4 tooling
-  ansible.builtin.apt:
+  ansible.builtin.package:
     name: [e2fsprogs, util-linux]
     state: present
     update_cache: true
-    cache_valid_time: "{{ apt_cache_valid_time | default(86400) }}"
+    cache_valid_time: "{{ apt_cache_valid_time | default(omit) }}"
   become: true
 
 - name: Initialize only the declared empty data disk
