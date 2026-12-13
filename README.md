@@ -82,10 +82,12 @@ The [Talos deployment playbook](playbooks/components/talos.yml) prepares the con
 host's Talos checkout, configuration, dedicated Atlas venv, and command shims.
 Foundation convergence prepares its sources before Atlas discovers commands.
 Use `host-ctl ACTION HOST` for a declared [Fedora host](docs/fedora.md).
-The action takes effect immediately. The recipe supplies the provider, services
-and initial membership. Deployment uses `--help` to check startup without
-operating a guest. Configure external secrets and select a verified existing
-Registry Location before running `registry-sync`.
+The recipe supplies the provider, services and initial membership.
+Use `provider-ctl status` and `image-ctl status` for inspection. Mutating commands
+take effect immediately. Controller deployment tests startup with `--help`.
+It never builds images, operates a guest or synchronizes assets. Configure
+the [registry bindings](docs/fedora.md#registry-synchronization) and external
+secrets before running `registry-ctl sync`.
 
 The [DNS guide](docs/dns.md) covers inventory-generated records, static records
 for unmanaged devices and services, optional reverse records, and DNS convergence.

@@ -15,13 +15,31 @@ Fedora images. Verify [Fedora signatures](https://fedoraproject.org/security/)
 and the signed Cloud checksum before adding a release. Give each new image a
 fresh template name and VMID. Keep older pins while guests reference them.
 
-For example, declare a template on the controller, replacing the sample
-identifiers with reviewed allocations.
+## Image lifecycle
+
+Each key in `fedora_images` pins one release, build and SHA-256. Two builds of
+the same release can coexist. Add the reviewed key to the chosen provider's
+`templates` in `talos_config.providers`. For example, an entry under
+`talos_config.providers.proxmox.templates` could be
 
 ```yaml
-proxmox_templates:
-  fc45: {release: 45, node: node1, storage: fast, import_storage: local, vmid: 9000}
+fedora-45-1-4: {node: node1, storage: fast, import_storage: local, vmid: 9000}
 ```
+
+After deploying the controller, use `provider-ctl status` to inspect all
+providers or `provider-ctl status kng01-pve` to inspect one cluster.
+`image-ctl status` lists the declared placements and consumers.
+`image-ctl create fedora-45-1-4` prepares every placement of that generation.
+A host build prepares its own placement automatically.
+
+For an upgrade, add a new generation and allocate new hosts against it. Keep
+existing hosts on their original pins. After retiring the old hosts, remove
+their allocations and refresh the controller. Keep the old image placements
+until `image-ctl delete fedora-45-1-4` succeeds. Then remove the unused pins.
+See the [image contract](https://github.com/alflag-org/talos/blob/master/docs/recipes.md#image-recipes)
+for access requirements and recovery.
+
+## VM allocation
 
 Add the guest to one network group with its reserved `ansible_host`, plus
 `platform_vm` and `provider_proxmox`. In that guest's host variables, declare
@@ -30,7 +48,14 @@ default changes.
 
 ```yaml
 fedora_release: "45"
-proxmox_vm: {template: fc45, vmid: 110, cores: 2, memory_mib: 2048, disk_gib: 16, bridge: vnet1}
+proxmox_vm:
+  provider: proxmox
+  template: fedora-45-1-4
+  vmid: 110
+  cores: 2
+  memory_mib: 2048
+  disk_gib: 16
+  bridge: vnet1
 talos_recipe:
   services: {}
 ```
@@ -130,3 +155,13 @@ new service and its backups. Removing an allocation never destroys a VM.
 New Fedora allocations exclude LXC, MySQL, Router clients and Zabbix Server.
 Keep these on their validated platforms until their respective recovery and
 upgrade procedures have been tested.
+
+## Registry synchronization
+
+Map each participating Proxmox provider alias to a verified existing Location
+slug under `talos_config.registry.locations`. Keep the mapping empty to disable
+synchronization. Adding a provider alone never opts it in. Provision the
+[Atlas credentials](https://github.com/alflag-org/talos#controller-configuration)
+and refresh the controller before running `registry-ctl sync`. This command
+creates and updates managed fields immediately. It retains missing assets and
+operator notes. Registry synchronization is independent of host deletion.
