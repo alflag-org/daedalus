@@ -27,6 +27,7 @@ class AllocationTest(TestCase):
                 "ansible_host": "192.0.2.10",
                 "network_address": "192.0.2.10/24",
                 "network_gateway": "192.0.2.1",
+                "talos_recipe": {"services": {}},
                 "proxmox_vm": {
                     "template": "image",
                     "vmid": 111,
@@ -80,16 +81,33 @@ class AllocationTest(TestCase):
         with self.assertRaises(AnsibleFilterError):
             self.render("-----BEGIN OPENSSH PRIVATE KEY-----")
 
-    def test_components_come_from_service_assignments_and_preserve_shutdown_opt_in(self):
+    def test_recipe_uses_inventory_components_and_all_declared_bindings(self):
         self.groups.update(svc_dns_recursive=["worker"], svc_zabbix_agent=["worker"])
         self.hosts["worker"]["talos_dns_probe_zone"] = "example.test."
+        recipe = {
+            "on_create": "serving",
+            "services": {"api": {"type": "atlas", "command": "api-routing"}},
+            "monitoring": "monitor",
+            "lifecycle": "allocation",
+        }
+        self.hosts["worker"]["talos_recipe"] = recipe
         policy = self.render()["cloud"]["vms"]["worker"]["operations"]
         self.assertEqual(policy, {
-            "components": ["dns-recursive", "monitoring"], "dns_zone": "example.test."
+            **recipe, "components": ["dns-recursive", "monitoring"], "dns_zone": "example.test."
         })
-        self.hosts["worker"]["talos_services"] = {}
-        self.assertEqual(self.render()["cloud"]["vms"]["worker"]["operations"]["services"], {})
         self.groups["svc_dns_authoritative"] = ["worker"]
+        with self.assertRaises(AnsibleFilterError):
+            self.render()
+
+    def test_refuse_incomplete_or_conflicting_recipe(self):
+        for recipe in [None, {}, {"services": []}, {"services": {}, "on_create": "serving"},
+                       {"services": {}, "components": ["monitoring"]}]:
+            self.hosts["worker"]["talos_recipe"] = recipe
+            with self.subTest(recipe=recipe), self.assertRaises(AnsibleFilterError):
+                self.render()
+
+    def test_monitoring_assignment_requires_enrollment_binding(self):
+        self.groups["svc_zabbix_agent"] = ["worker"]
         with self.assertRaises(AnsibleFilterError):
             self.render()
 

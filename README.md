@@ -76,11 +76,11 @@ before running it. Removing a host from inventory does not destroy the machine.
 The [Talos deployment playbook](playbooks/components/talos.yml) prepares the control
 host's pinned Talos checkout, configuration, dedicated Atlas venv, and command shims.
 Foundation convergence prepares its sources before Atlas discovers commands.
-Run commands such as `host-build worker01` or `service-out worker01 web` directly
-to preview Talos changes. Append `--apply` to execute them. The controller
-deployment uses `--help` to verify command startup without contacting providers.
-Configure external secrets and select a verified existing Registry Location
-before running `registry-sync`.
+Use `host-ctl ACTION HOST` for a declared [Fedora host](docs/fedora.md).
+The action takes effect immediately. The recipe supplies the provider, services
+and initial membership. Deployment uses `--help` to check startup without
+operating a guest. Configure external secrets and select a verified existing
+Registry Location before running `registry-sync`.
 
 The [DNS guide](docs/dns.md) covers inventory-generated records, static records
 for unmanaged devices and services, optional reverse records, and DNS convergence.

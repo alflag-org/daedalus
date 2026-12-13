@@ -18,15 +18,21 @@ def operations(host, membership):
         components.append("applications")
     if "svc_zabbix_agent" in membership:
         components.append("monitoring")
-    policy = {"components": components}
+    recipe = host.get("talos_recipe")
+    if (not isinstance(recipe, dict)
+            or set(recipe) - {"on_create", "services", "monitoring", "lifecycle"}
+            or not isinstance(recipe.get("services"), dict)):
+        raise AnsibleFilterError("Declare a Talos recipe with explicit service bindings")
+    goal = recipe.get("on_create", "standby")
+    if goal not in ("standby", "serving") or (goal == "serving" and not recipe["services"]):
+        raise AnsibleFilterError("Select standby or declare services for initial admission")
+    if "monitoring" in components and not recipe.get("monitoring"):
+        raise AnsibleFilterError("Agent enrollment requires a monitoring command")
+    if "physical_uuid" in host and "lifecycle" in recipe:
+        raise AnsibleFilterError("VM lifecycle operations require a VM allocation")
+    policy = {**recipe, "components": components}
     if any(component.startswith("dns-") for component in components):
         policy["dns_zone"] = host["talos_dns_probe_zone"]
-    if "talos_services" in host:
-        if not isinstance(host["talos_services"], dict):
-            raise AnsibleFilterError("Service bindings must be a mapping")
-        policy["services"] = host["talos_services"]
-    if "talos_retirement_command" in host:
-        policy["retirement"] = host["talos_retirement_command"]
     return policy
 
 
