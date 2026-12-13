@@ -222,7 +222,7 @@ def run(playbook, required, arguments, *, provider=None, executable=None, transi
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(prog="provision", description=__doc__)
     selection = parser.add_mutually_exclusive_group(required=True)
     selection.add_argument("playbook", type=Path, nargs="?")
     selection.add_argument("--component", choices=COMPONENTS)

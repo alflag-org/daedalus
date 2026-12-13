@@ -45,10 +45,10 @@ Obtain a short-lived token for that exact organization or repository in GitHub's
 Runner settings. Do not paste it into chat, inventory, shell arguments or history.
 
 ```sh
-atlas run provision playbooks/operations/github-runner-register.yml \
+provision playbooks/operations/github-runner-register.yml \
   --limit '<runner-host>' \
   --required-secrets inventories/default/secret-requirements/none.yml --check
-atlas run provision playbooks/operations/github-runner-register.yml \
+provision playbooks/operations/github-runner-register.yml \
   --limit '<runner-host>' \
   --required-secrets inventories/default/secret-requirements/none.yml \
   --prompt-secret services_github_runner_token

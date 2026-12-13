@@ -35,19 +35,19 @@ command arguments.
 Monitoring deployment is separate from `site.yml`. For the prepared VM:
 
 ```bash
-atlas run provision playbooks/components/services/zabbix-server.yml \
+provision playbooks/components/services/zabbix-server.yml \
   --limit monitor01 \
   --required-secrets inventories/default/secret-requirements/zabbix-server.yml --check
-atlas run provision playbooks/components/services/zabbix-server.yml \
+provision playbooks/components/services/zabbix-server.yml \
   --limit monitor01 \
   --required-secrets inventories/default/secret-requirements/zabbix-server.yml
-atlas run provision playbooks/components/services/zabbix-agent.yml \
+provision playbooks/components/services/zabbix-agent.yml \
   --limit monitor01 \
   --required-secrets inventories/default/secret-requirements/zabbix-agent.yml --check
-atlas run provision playbooks/components/services/zabbix-agent.yml \
+provision playbooks/components/services/zabbix-agent.yml \
   --limit monitor01 \
   --required-secrets inventories/default/secret-requirements/zabbix-agent.yml
-atlas run provision playbooks/operations/zabbix-configure.yml \
+provision playbooks/operations/zabbix-configure.yml \
   --limit monitor01 \
   --required-secrets inventories/default/secret-requirements/zabbix-api.yml
 ```
@@ -124,10 +124,10 @@ change users, actions or global settings.
 Use the restricted credential for subsequent inventory enrollment:
 
 ```bash
-atlas run provision playbooks/operations/zabbix-sync-hosts.yml \
+provision playbooks/operations/zabbix-sync-hosts.yml \
   --limit monitor01 \
   --required-secrets inventories/default/secret-requirements/zabbix-sync-hosts.yml --check
-atlas run provision playbooks/operations/zabbix-sync-hosts.yml \
+provision playbooks/operations/zabbix-sync-hosts.yml \
   --limit monitor01 \
   --required-secrets inventories/default/secret-requirements/zabbix-sync-hosts.yml
 ```

@@ -4,7 +4,7 @@ ansible_python_interpreter: /usr/bin/python3
 
 atlas_role: control
 talos_enabled: true
-talos_revision: 74c28915c6bd43ca44ceb5b14cd775e01db5e8b4
+talos_revision: 24637a98982adcad6a9e0c60f46f42602d94c906
 talos_root: /srv/talos
 talos_python_version: "3.14.6"
 # SHA-256 from the signed Fedora Cloud x86_64 CHECKSUM.

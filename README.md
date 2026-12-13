@@ -26,7 +26,8 @@ Configure SSH and privilege escalation for the selected inventory. Register
 this repository as an Atlas Python program using [requirements.txt](requirements.txt)
 and runtime fields `type`, `version`, and `environment`. Create its dependency environment
 with `atlas env create`, install its requirements there, and generate command shims.
-Configure secret providers on the control host.
+Put the Atlas shim directory on the operator's `PATH` and configure secret
+providers on the control host.
 
 Select a [playbook](playbooks/) and an explicit target. Declare the secrets
 required by its roles as variable-to-provider-name mappings, without values:
@@ -40,8 +41,8 @@ Use [none.yml](inventories/default/secret-requirements/none.yml) for operations
 that need no secrets. Replace the placeholders and inspect check-mode results before applying:
 
 ```bash
-atlas run provision '<playbook>' --limit '<target>' --required-secrets required-secrets.yml --check
-atlas run provision '<playbook>' --limit '<target>' --required-secrets required-secrets.yml
+provision '<playbook>' --limit '<target>' --required-secrets required-secrets.yml --check
+provision '<playbook>' --limit '<target>' --required-secrets required-secrets.yml
 ```
 
 Missing secrets stop execution. Ansible stdout and stderr remain suppressed.
@@ -75,8 +76,11 @@ before running it. Removing a host from inventory does not destroy the machine.
 The [Talos deployment playbook](playbooks/components/talos.yml) prepares the control
 host's pinned Talos checkout, configuration, dedicated Atlas venv, and command shims.
 Foundation convergence prepares its sources before Atlas discovers commands.
-Use `atlas run recipe list` to discover host and service operations. Deployment never runs a recipe or registry synchronization. Configure external secrets and
-select a verified existing Registry Location before running `registry-sync`.
+Run commands such as `host-build worker01` or `service-out worker01 web` directly
+to preview Talos changes. Append `--apply` to execute them. The controller
+deployment uses `--help` to verify command startup without contacting providers.
+Configure external secrets and select a verified existing Registry Location
+before running `registry-sync`.
 
 The [DNS guide](docs/dns.md) covers inventory-generated records, static records
 for unmanaged devices and services, optional reverse records, and DNS convergence.
