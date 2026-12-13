@@ -26,9 +26,9 @@ the same release can coexist. Add the reviewed key to the chosen provider's
 fedora-45-1-4: {node: node1, storage: fast, import_storage: local, vmid: 9000}
 ```
 
-After deploying the controller, use `provider-ctl status` to inspect all
-providers or `provider-ctl status kng01-pve` to inspect one cluster.
-`image-ctl status` lists the declared placements and consumers.
+After deploying the controller, run `image-ctl status` to inspect the declared
+placements and consumers. Talos verifies the target cluster, quorum and node
+availability during host and image operations.
 `image-ctl create fedora-45-1-4` prepares every placement of that generation.
 A host build prepares its own placement automatically.
 
@@ -155,13 +155,3 @@ new service and its backups. Removing an allocation never destroys a VM.
 New Fedora allocations exclude LXC, MySQL, Router clients and Zabbix Server.
 Keep these on their validated platforms until their respective recovery and
 upgrade procedures have been tested.
-
-## Registry synchronization
-
-Map each participating Proxmox provider alias to a verified existing Location
-slug under `talos_config.registry.locations`. Keep the mapping empty to disable
-synchronization. Adding a provider alone never opts it in. Provision the
-[Atlas credentials](https://github.com/alflag-org/talos#controller-configuration)
-and refresh the controller before running `registry-ctl sync`. This command
-creates and updates managed fields immediately. It retains missing assets and
-operator notes. Registry synchronization is independent of host deletion.

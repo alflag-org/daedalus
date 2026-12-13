@@ -21,9 +21,6 @@ talos_config:
       cluster: kng01-pve
       tls_server_name: proxmox.alflag.org
       templates: {}
-  registry:
-    url: https://registry.alflag.org
-    locations: {}
 atlas:
   programs:
     provisioning:

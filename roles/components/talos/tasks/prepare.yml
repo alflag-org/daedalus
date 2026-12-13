@@ -3,12 +3,8 @@
   ansible.builtin.assert:
     that:
       - talos_root is match('^/')
-      - talos_config.keys() | sort == ['providers', 'registry']
+      - talos_config.keys() | list == ['providers']
       - talos_config.providers is mapping
-      - talos_config.registry.keys() | sort == ['locations', 'url']
-      - talos_config.registry.locations is mapping
-      - talos_config.registry.locations.keys() | difference(talos_config.providers.keys()) | length == 0
-      - talos_config.registry.locations.values() | reject('match', '^[a-z0-9]+(-[a-z0-9]+)*$') | list | length == 0
     fail_msg: Talos requires an absolute path and non-secret endpoint settings.
 
 - name: Resolve explicitly allocated recipe targets
@@ -49,9 +45,7 @@
 - name: Render Talos non-secret configuration
   ansible.builtin.copy:
     content: >-
-      {{ {'atlas': atlas_cli_bin,
-          'providers': talos_targets,
-          'registry': talos_config.registry} | to_nice_yaml }}
+      {{ {'atlas': atlas_cli_bin, 'providers': talos_targets} | to_nice_yaml }}
     dest: /etc/talos/config.yml
     owner: "{{ talos_owner }}"
     group: "{{ talos_group }}"
