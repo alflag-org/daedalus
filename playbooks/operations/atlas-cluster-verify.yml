@@ -1,4 +1,7 @@
 ---
+- name: Select source revisions
+  ansible.builtin.import_playbook: ../components/revisions.yml
+
 - name: Verify every Cluster peer against current inventory membership
   hosts: default
   gather_facts: false

@@ -1,4 +1,9 @@
 ---
+- name: Select source revisions
+  ansible.builtin.import_playbook: revisions.yml
+  vars:
+    resolve_talos: true
+
 - name: Converge shared foundation
   hosts: default
   gather_facts: true

@@ -1,4 +1,10 @@
 ---
+- name: Select source revisions
+  ansible.builtin.import_playbook: ../components/revisions.yml
+  vars:
+    revision_hosts: control01
+    resolve_talos: true
+
 - name: Deploy the verified controller release and Atlas commands
   hosts: control01
   gather_facts: false
@@ -124,10 +130,18 @@
             argv: ["{{ atlas_cli_venv }}/bin/atlas", env, create, provisioning]
             creates: "{{ atlas_home }}/environments/python/provisioning/bin/python"
 
-        - name: Install the declared Provisioning requirements including its SDK
+        - name: Install the declared Ansible requirements
           ansible.builtin.pip:
-            requirements: "{{ atlas.programs.provisioning.root }}/requirements.txt"
+            requirements: "{{ atlas.programs.provisioning.root }}/requirements-ansible.txt"
             virtualenv: "{{ atlas_home }}/environments/python/provisioning"
+
+        - name: Install the same Atlas commit in the Provisioning environment
+          ansible.builtin.include_role:
+            name: atlas_host
+            tasks_from: install.yml
+          vars:
+            atlas_install_venv: "{{ atlas_home }}/environments/python/provisioning"
+            atlas_install_extras: secrets
 
         - name: Install the declared collections in the reviewed release
           ansible.builtin.command:

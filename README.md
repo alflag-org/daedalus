@@ -73,8 +73,13 @@ considerations. The [cleanup playbook](playbooks/operations/resource-cleanup.yml
 applies declared retired-resource removals; inspect the inventory declarations
 before running it. Removing a host from inventory does not destroy the machine.
 
+Atlas and Talos deployments resolve each repository's `master` on the controller
+at the start of the run. All batches use the same commit. A separate check or
+apply resolves the branch again, so it can select a newer commit. The controller
+needs Git and read access to the selected repositories.
+
 The [Talos deployment playbook](playbooks/components/talos.yml) prepares the control
-host's pinned Talos checkout, configuration, dedicated Atlas venv, and command shims.
+host's Talos checkout, configuration, dedicated Atlas venv, and command shims.
 Foundation convergence prepares its sources before Atlas discovers commands.
 Use `host-ctl ACTION HOST` for a declared [Fedora host](docs/fedora.md).
 The action takes effect immediately. The recipe supplies the provider, services
@@ -103,5 +108,5 @@ credential; peers have equal roles. The
 [verification playbook](playbooks/operations/atlas-cluster-verify.yml) checks each
 selected peer's observations against current inventory membership. Existing credentials and membership
 in another Cluster are never replaced automatically. See the
-[Atlas operator reference](https://github.com/alflag-org/atlas/blob/9709d545171d1c745bf0c93e99e36fbfc2dc8e50/docs/reference.rst#cluster-membership)
+[Atlas operator reference](https://github.com/alflag-org/atlas/blob/master/docs/reference.rst#cluster-membership)
 for membership semantics and network requirements.

@@ -1,4 +1,11 @@
 ---
+- name: Select source revisions
+  ansible.builtin.import_playbook: revisions.yml
+  vars:
+    revision_hosts: control01
+    resolve_atlas: false
+    resolve_talos: true
+
 - name: Deploy Talos on the control host without running synchronization
   hosts: control01
   gather_facts: true

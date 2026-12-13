@@ -1,4 +1,7 @@
 ---
+- name: Select source revisions
+  ansible.builtin.import_playbook: ../components/revisions.yml
+
 - name: Initialize the selected Cluster and enroll its prepared peers
   hosts: default
   gather_facts: false

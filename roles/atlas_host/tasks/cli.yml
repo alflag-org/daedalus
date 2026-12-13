@@ -28,57 +28,8 @@
   become: "{{ atlas_become_operator }}"
   become_user: "{{ atlas_operator_user }}"
 
-- name: Inspect the CLI interpreter for source verification
-  ansible.builtin.stat:
-    path: "{{ atlas_cli_venv }}/bin/python"
-  register: atlas_cli_interpreter
-  when: atlas_cli_revision | length > 0
-
-- name: Read the installed Atlas source revision
-  ansible.builtin.command:
-    argv:
-      - "{{ atlas_cli_venv }}/bin/python"
-      - -c
-      - |
-        import importlib.metadata
-        import json
-        try:
-            source = importlib.metadata.distribution("atlas").read_text("direct_url.json")
-        except importlib.metadata.PackageNotFoundError:
-            source = None
-        print(json.loads(source or "{}").get("vcs_info", {}).get("commit_id", ""))
-  register: atlas_cli_installed_revision
-  changed_when: false
-  check_mode: false
-  become: "{{ atlas_become_operator }}"
-  become_user: "{{ atlas_operator_user }}"
-  when:
-    - atlas_cli_revision | length > 0
-    - atlas_cli_interpreter.stat.exists
-
-# Atlas follows the configured source; retain its existing upgrade policy.
-- name: Upgrade pip in Atlas CLI venv  # noqa package-latest
-  ansible.builtin.pip:
-    name: pip
-    state: latest
-    virtualenv: "{{ atlas_cli_venv }}"
-    virtualenv_command: "{{ atlas_cli_python }} -m venv"
-  become: "{{ atlas_become_operator }}"
-  become_user: "{{ atlas_operator_user }}"
-
-- name: Install Atlas CLI  # noqa package-latest
-  ansible.builtin.pip:
-    name: "{{ atlas_cli_source }}"
-    state: latest
-    # pip otherwise retains a different Git commit with the same package version.
-    extra_args: >-
-      {{ '--force-reinstall'
-         if atlas_cli_revision | length > 0
-            and atlas_cli_installed_revision.stdout | default('') != atlas_cli_revision
-         else omit }}
-    virtualenv: "{{ atlas_cli_venv }}"
-    virtualenv_command: "{{ atlas_cli_python }} -m venv"
-  become: "{{ atlas_become_operator }}"
-  become_user: "{{ atlas_operator_user }}"
-
-  register: atlas_cli_install
+- name: Install the host CLI and Cluster dependencies
+  ansible.builtin.include_tasks: install.yml
+  vars:
+    atlas_install_venv: "{{ atlas_cli_venv }}"
+    atlas_install_extras: cluster,secrets

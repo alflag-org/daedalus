@@ -1,0 +1,35 @@
+---
+# Resolve before any serial batches. site.yml also reuses the foundation result.
+- name: Select master commits for this run
+  hosts: "{{ revision_hosts | default('default') }}"
+  gather_facts: false
+  any_errors_fatal: true
+  tags: always
+  tasks:
+    - name: Resolve Atlas master once for all selected hosts
+      ansible.builtin.set_fact:
+        atlas_cli_revision: >-
+          {{ lookup('ansible.builtin.pipe',
+                    'git ls-remote --exit-code ' ~ (atlas_repository | quote) ~ ' refs/heads/master').split()[0] }}
+      run_once: true  # noqa run-once[task]
+      when:
+        - resolve_atlas | default(true)
+        - atlas_cli_revision is not defined
+
+    - name: Resolve Talos master on the controller for the selected Talos host
+      ansible.builtin.set_fact:
+        talos_revision: >-
+          {{ lookup('ansible.builtin.pipe',
+                    'git ls-remote --exit-code ' ~ (talos_repository | quote) ~ ' refs/heads/master').split()[0] }}
+      when:
+        - resolve_talos | default(false)
+        - talos_enabled | default(false)
+        - talos_revision is not defined
+
+    - name: Require full commit IDs before using them in paths and package sources
+      ansible.builtin.assert:
+        that:
+          - not (resolve_atlas | default(true)) or atlas_cli_revision is match('^[0-9a-f]{40}$')
+          - >-
+            not (resolve_talos | default(false) and talos_enabled | default(false))
+            or talos_revision is match('^[0-9a-f]{40}$')

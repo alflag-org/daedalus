@@ -1,4 +1,7 @@
 ---
+- name: Select source revisions
+  ansible.builtin.import_playbook: components/revisions.yml
+
 - name: Bootstrap new hosts for configuration management
   hosts: default
   gather_facts: true

@@ -58,7 +58,7 @@ talos_recipe:
 ```
 
 These names refer to site-installed Atlas commands. See the
-[recipe contract](https://github.com/alflag-org/talos/blob/ce6100b0445bd45ca3a1889fc24e3865ae60e1e9/docs/recipes.md)
+[recipe contract](https://github.com/alflag-org/talos/blob/master/docs/recipes.md)
 for adapter inputs, evidence and recovery rules. The controller derives
 Provisioning components from service assignments. A Zabbix agent assignment
 also needs a monitoring command for enrollment and health checks. The optional
