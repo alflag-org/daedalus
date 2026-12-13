@@ -103,5 +103,5 @@ credential; peers have equal roles. The
 [verification playbook](playbooks/operations/atlas-cluster-verify.yml) checks each
 selected peer's observations against current inventory membership. Existing credentials and membership
 in another Cluster are never replaced automatically. See the
-[Atlas operator reference](https://github.com/alflag-org/atlas/blob/b50e6b3431428d29c33211ce38064f4756e3d171/docs/reference.rst#cluster-membership)
+[Atlas operator reference](https://github.com/alflag-org/atlas/blob/9709d545171d1c745bf0c93e99e36fbfc2dc8e50/docs/reference.rst#cluster-membership)
 for membership semantics and network requirements.
