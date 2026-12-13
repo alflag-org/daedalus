@@ -1,0 +1,50 @@
+---
+- name: Verify the selected recipe target before convergence
+  hosts: all
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Require one matching Fedora allocation and service assignment
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all == [recipe_host]
+          - inventory_hostname == recipe_host
+          - "'default' in group_names and 'control_plane_nodes' not in group_names"
+          - ansible_host == recipe_address
+          - ansible_connection | default('ssh') in ['ssh', 'smart']
+          - ansible_host_key_checking | bool
+          - os_distribution == 'Fedora'
+          - >-
+            ('platform_vm' in group_names and proxmox_vm is defined) or
+            ('platform_physical' in group_names and physical_uuid | lower == recipe_machine_id)
+          - recipe_component != 'dns-recursive' or ('svc_dns_recursive' in group_names and dns_recursor_enabled | bool)
+          - recipe_component != 'dns-authoritative' or ('svc_dns_authoritative' in group_names and dns_authoritative_enabled | bool)
+          - recipe_component != 'monitoring' or 'svc_zabbix_agent' in group_names
+          - recipe_component != 'applications' or application_services | default([]) | length > 0
+        fail_msg: Recipe allocation or component differs from the controller inventory.
+
+    - name: Wait for the verified SSH endpoint
+      ansible.builtin.wait_for_connection:
+        timeout: 180
+      when: not ansible_check_mode
+
+    - name: Read the machine identity and platform
+      ansible.builtin.setup:
+
+    - name: Reject replaced hardware or a different operating system
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.product_uuid | lower == recipe_machine_id
+          - ansible_facts.distribution == 'Fedora'
+          - ansible_facts.distribution_major_version == fedora_release | string
+          - ansible_facts.selinux.mode | default('') == 'enforcing'
+        fail_msg: Verify the machine UUID, Fedora release and SELinux mode.
+
+    - name: Require successful Cloud Init completion before configuring a new guest
+      ansible.builtin.command:
+        argv: [timeout, 600, cloud-init, status, --wait]
+      changed_when: false
+      when: "'platform_vm' in group_names and not ansible_check_mode"
+
+- name: Apply the selected component to the verified host
+  ansible.builtin.import_playbook: "{{ recipe_playbook | default('../components/foundation.yml') }}"

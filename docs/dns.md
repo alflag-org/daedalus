@@ -109,8 +109,8 @@ The DNS role needs no injected secrets; supply a declaration file containing
 `required_secrets: {}` to the command's required option:
 
 ```bash
-atlas run provision playbooks/components/services/dns.yml --limit 'svc_dns_authoritative:svc_dns_recursive' --required-secrets /path/to/empty-secrets.yml --check
-atlas run provision playbooks/components/services/dns.yml --limit 'svc_dns_authoritative:svc_dns_recursive' --required-secrets /path/to/empty-secrets.yml
+provision playbooks/components/services/dns.yml --limit 'svc_dns_authoritative:svc_dns_recursive' --required-secrets /path/to/empty-secrets.yml --check
+provision playbooks/components/services/dns.yml --limit 'svc_dns_authoritative:svc_dns_recursive' --required-secrets /path/to/empty-secrets.yml
 ```
 
 Inspect the intended changes before apply. Repeat the same targeted check after

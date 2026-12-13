@@ -2,12 +2,14 @@
 
 import argparse
 import getpass
+from ipaddress import IPv4Address
 import os
 import re
 import signal
 import subprocess
 import sys
 import tempfile
+from uuid import UUID
 import warnings
 from pathlib import Path
 from contextlib import nullcontext
@@ -20,6 +22,35 @@ from atlas_core.secrets import (
     SecretResolutionError,
     load_provider,
 )
+
+
+ROOT = Path(__file__).resolve().parents[1]
+COMPONENTS = {
+    "foundation": ("foundation", "none"),
+    "applications": ("services/applications", "none"),
+    "dns-recursive": ("services/dns", "none"),
+    "dns-authoritative": ("services/dns", "none"),
+    "monitoring": ("services/zabbix-agent", "zabbix-agent"),
+}
+
+
+def component_inputs(component, host, address, machine_id):
+    """Bind a selected operation to one inventory host and a live hardware identity."""
+    if (not re.fullmatch(r"[a-z][a-z0-9-]{0,62}", host) or host in {"all", "default", "localhost"}
+            or not address or not machine_id or not UUID(machine_id).int):
+        raise ValueError("invalid component target")
+    play, secrets = COMPONENTS[component]
+    return (
+        ROOT / "playbooks/operations/recipe.yml",
+        ROOT / f"inventories/default/secret-requirements/{secrets}.yml",
+        {
+            "recipe_host": host,
+            "recipe_address": str(IPv4Address(address)),
+            "recipe_machine_id": str(UUID(machine_id)),
+            "recipe_component": component,
+            "recipe_playbook": f"../components/{play}.yml",
+        },
+    )
 
 
 class SecretText(str):
@@ -138,7 +169,7 @@ def run(playbook, required, arguments, *, provider=None, executable=None, transi
                 yaml.dump(values, handle, Dumper=SecretDumper)
             del values, resolved
             environment = {key: value for key, value in os.environ.items() if not key.startswith("ANSIBLE_")}
-            root = Path(__file__).resolve().parents[1]
+            root = ROOT
             environment.update({
                 "ANSIBLE_CONFIG": str(root / "ansible.cfg"),
                 "ANSIBLE_LOG_PATH": os.devnull,
@@ -149,6 +180,9 @@ def run(playbook, required, arguments, *, provider=None, executable=None, transi
                 "ANSIBLE_STDOUT_CALLBACK": "ansible.builtin.default",
                 "ANSIBLE_LOAD_CALLBACK_PLUGINS": "False",
             })
+            if "recipe_host" in transient:
+                environment["ANSIBLE_HOST_PATTERN_MISMATCH"] = "error"
+                environment["ANSIBLE_HOST_KEY_CHECKING"] = "True"
             bin_dir = (Path(os.environ["ATLAS_ENVIRONMENT"]) / "bin"
                        if os.environ.get("ATLAS_ENVIRONMENT") else Path(sys.executable).parent)
             binary = str(bin_dir / "ansible-playbook") if executable is None else executable
@@ -188,9 +222,13 @@ def run(playbook, required, arguments, *, provider=None, executable=None, transi
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("playbook", type=Path)
-    parser.add_argument("--required-secrets", type=Path, required=True)
+    parser = argparse.ArgumentParser(prog="provision", description=__doc__)
+    selection = parser.add_mutually_exclusive_group(required=True)
+    selection.add_argument("playbook", type=Path, nargs="?")
+    selection.add_argument("--component", choices=COMPONENTS)
+    parser.add_argument("--address")
+    parser.add_argument("--machine-id")
+    parser.add_argument("--required-secrets", type=Path)
     parser.add_argument("--limit", required=True)
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--prompt-secret", action="append", default=[], metavar="VARIABLE",
@@ -200,13 +238,21 @@ def main(argv=None):
         arguments = ["--limit", args.limit]
         if args.check:
             arguments.append("--check")
+        transient = {}
+        if args.component:
+            if args.required_secrets or args.prompt_secret:
+                parser.error("components own their secret declarations")
+            args.playbook, args.required_secrets, transient = component_inputs(
+                args.component, args.limit, args.address, args.machine_id
+            )
+        elif not args.required_secrets or args.address is not None or args.machine_id is not None:
+            parser.error("playbooks require --required-secrets and no component options")
         required = declarations(args.required_secrets)
         if (len(set(args.prompt_secret)) != len(args.prompt_secret)
                 or any(not re.fullmatch(r"[a-z][a-z0-9_]*", key)
                        or key.startswith(("ansible_", "atlas_")) or key in required
                        for key in args.prompt_secret)):
             raise SecretConfigurationError("invalid transient secret declaration")
-        transient = {}
         if not args.check:
             # Fail closed if getpass cannot disable echo; never fall back to stdin echo.
             with warnings.catch_warnings():

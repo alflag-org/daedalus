@@ -5,8 +5,9 @@
       - ansible_facts.system == 'Linux'
       - ansible_facts.architecture == 'x86_64'
       - ansible_facts.service_mgr == 'systemd'
-      - ansible_facts.distribution == 'Ubuntu'
-      - ansible_facts.distribution_version is version('24.04', '>=')
+      - >-
+        (ansible_facts.distribution == 'Ubuntu' and ansible_facts.distribution_version is version('24.04', '>=')) or
+        (ansible_facts.distribution == 'Fedora' and 'platform_vm' in group_names)
       - services_yomiage_version is match('^[0-9]+\.[0-9]+\.[0-9]+\Z')
       - services_yomiage_release_checksum is match('^[a-f0-9]{64}\Z')
 
@@ -67,11 +68,11 @@
       check_mode: false
 
     - name: Install yomiage runtime libraries
-      ansible.builtin.apt:
-        name: [ca-certificates, libssl3t64, libopus0]
+      ansible.builtin.package:
+        name: "{{ ['ca-certificates', 'openssl-libs', 'opus'] if ansible_facts.distribution == 'Fedora' else ['ca-certificates', 'libssl3t64', 'libopus0'] }}"
         state: present
         update_cache: true
-        cache_valid_time: "{{ apt_cache_valid_time | default(86400) }}"
+        cache_valid_time: "{{ apt_cache_valid_time | default(omit) }}"
 
     - name: Create yomiage release directories
       ansible.builtin.file:

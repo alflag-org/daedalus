@@ -1,5 +1,5 @@
 ---
-- name: Install Atlas host packages
+- name: Install Ubuntu Atlas host packages
   ansible.builtin.apt:
     name:
       - git
@@ -31,3 +31,29 @@
     update_cache: true
     cache_valid_time: "{{ apt_cache_valid_time | default(86400) }}"
   become: "{{ atlas_become_root }}"
+  when: ansible_facts.distribution == 'Ubuntu'
+
+- name: Install Fedora Atlas and Python build dependencies
+  ansible.builtin.dnf5:
+    name:
+      - bzip2-devel
+      - ca-certificates
+      - gcc
+      - git
+      - libffi-devel
+      - libuuid-devel
+      - make
+      - ncurses-devel
+      - openssh-clients
+      - openssl-devel
+      - patch
+      - python3
+      - python3-pip
+      - readline-devel
+      - rsync
+      - sqlite-devel
+      - tk-devel
+      - xz-devel
+      - zlib-ng-compat-devel
+    state: present
+  when: ansible_facts.distribution == 'Fedora'

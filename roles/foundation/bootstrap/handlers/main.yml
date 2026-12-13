@@ -1,5 +1,5 @@
 ---
-- name: Restart VM unattended-upgrades
+- name: Restart Ubuntu unattended-upgrades
   ansible.builtin.systemd_service:
     name: unattended-upgrades
     state: restarted
@@ -7,7 +7,7 @@
   become: true
   when: not ansible_check_mode
 
-- name: Generate VM ja_JP.UTF-8 locale
+- name: Generate Ubuntu ja_JP.UTF-8 locale
   ansible.builtin.command:
     cmd: locale-gen ja_JP.UTF-8
   changed_when: true

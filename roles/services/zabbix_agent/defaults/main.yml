@@ -1,0 +1,7 @@
+---
+zabbix_agent_release: "8.0.0"
+zabbix_agent_sha256: 55469ac599fd1443370ecf4288655d4d62109ad3a686711c4f3e0d428338ca77
+zabbix_agent_archive: "/var/cache/zabbix-{{ zabbix_agent_release }}.tar.gz"
+zabbix_agent_binary: >-
+  {{ '/usr/local/libexec/zabbix_agent2-' ~ zabbix_agent_release
+     if os_distribution == 'Fedora' else '/usr/sbin/zabbix_agent2' }}

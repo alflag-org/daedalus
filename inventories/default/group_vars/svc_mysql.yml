@@ -1,4 +1,7 @@
 ---
+ssh_server_enabled: true
+systemd_resolved_enabled: true
+
 mysql_server_bind_address: "{{ network_ipv4_address | default(ansible_host) }}"
 mysql_server_report_host: "{{ network_primary_fqdn }}"
 mysql_server_binlog_expire_logs_seconds: 604800

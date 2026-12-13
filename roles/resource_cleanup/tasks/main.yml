@@ -46,7 +46,9 @@
   register: resource_cleanup_present_packages
   changed_when: false
   check_mode: false
-  when: resource_cleanup_packages | length > 0
+  when:
+    - ansible_facts.distribution == 'Ubuntu'
+    - resource_cleanup_packages | length > 0
 
 - name: Purge retired packages without removing unrelated dependencies
   ansible.builtin.apt:
@@ -56,7 +58,17 @@
     autoremove: false
   when:
     - resource_cleanup_packages | length > 0
+    - ansible_facts.distribution == 'Ubuntu'
     - resource_cleanup_present_packages.stdout | from_json | length > 0
+
+- name: Remove retired Fedora packages without removing unrelated dependencies
+  ansible.builtin.dnf5:
+    name: "{{ resource_cleanup_packages }}"
+    state: absent
+    autoremove: false
+  when:
+    - ansible_facts.distribution == 'Fedora'
+    - resource_cleanup_packages | length > 0
 
 - name: Apply service-specific resource cleanup
   ansible.builtin.include_tasks:

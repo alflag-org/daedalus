@@ -2,7 +2,7 @@
 - name: Enable local DNS statistics on enrolled DNS hosts one peer at a time
   hosts: svc_dns_recursive:svc_dns_authoritative
   serial: 1
-  gather_facts: false
+  gather_facts: true
   pre_tasks:
     - name: Inspect the enrolled agent prerequisite
       ansible.builtin.stat:

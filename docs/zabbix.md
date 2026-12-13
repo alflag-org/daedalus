@@ -7,11 +7,10 @@ definitions and history. Retire resources explicitly after reviewing retention.
 
 ## Prepare the VM and access
 
-Create the guest separately in Proxmox. This repository configures existing
-guests and does not create the monitoring VM. Use Ubuntu 24.04 or 26.04 amd64, initially
+The monitoring server stays on its dedicated Ubuntu VM. Use Ubuntu 24.04 or 26.04 amd64, initially
 2 vCPU, 4 GiB memory and 40 GiB SSD. Verify the template, MGMT VLAN, guest address,
 SSH access and available storage before adding `monitor01` to inventory under
-`mgmt`, `provider_proxmox`, `platform_vm` and `svc_zabbix_server`.
+`mgmt`, `os_ubuntu`, `provider_proxmox`, `platform_vm` and `svc_zabbix_server`.
 The agent group includes the server group automatically.
 Select the supported PostgreSQL/PHP combination in server inventory; convergence
 rejects a runtime selection that disagrees with the guest's Ubuntu release.
@@ -36,19 +35,19 @@ command arguments.
 Monitoring deployment is separate from `site.yml`. For the prepared VM:
 
 ```bash
-atlas run provision playbooks/components/services/zabbix-server.yml \
+provision playbooks/components/services/zabbix-server.yml \
   --limit monitor01 \
   --required-secrets inventories/default/secret-requirements/zabbix-server.yml --check
-atlas run provision playbooks/components/services/zabbix-server.yml \
+provision playbooks/components/services/zabbix-server.yml \
   --limit monitor01 \
   --required-secrets inventories/default/secret-requirements/zabbix-server.yml
-atlas run provision playbooks/components/services/zabbix-agent.yml \
+provision playbooks/components/services/zabbix-agent.yml \
   --limit monitor01 \
   --required-secrets inventories/default/secret-requirements/zabbix-agent.yml --check
-atlas run provision playbooks/components/services/zabbix-agent.yml \
+provision playbooks/components/services/zabbix-agent.yml \
   --limit monitor01 \
   --required-secrets inventories/default/secret-requirements/zabbix-agent.yml
-atlas run provision playbooks/operations/zabbix-configure.yml \
+provision playbooks/operations/zabbix-configure.yml \
   --limit monitor01 \
   --required-secrets inventories/default/secret-requirements/zabbix-api.yml
 ```
@@ -79,6 +78,12 @@ and expose no passive listener. Normal foundation cleanup preserves resources
 on explicitly enrolled monitoring hosts. Removing group membership alone is not
 a retirement workflow: review both monitoring history and cleanup declarations.
 
+Fedora guests build Agent 2 from the checksum-pinned upstream source on first
+enrollment. Allow space for Fedora build tools and the private build directory.
+The transient build has no network access. Update the release and checksum
+together after reviewing server compatibility. The agent uses the same PSK
+and active checks as Ubuntu hosts. Check a fresh value before adding more VMs.
+
 The default Linux template supplies resource, disk and network checks. The
 supplement adds Linux pressure metrics. Service selection follows existing
 inventory service assignments and can be overridden per host. Only explicitly
@@ -96,7 +101,7 @@ collection windows; the correction does not rewrite those historical values.
 For existing Cloudflare connectors, the
 [monitoring-only component](../playbooks/components/services/cloudflared-monitoring.yml)
 selects an explicit loopback metrics listener while preserving the installed
-binary and credential file. Use its empty secret declaration and an explicit
+binary and credential file. Use the shared `none.yml` declaration and an explicit
 connector limit. It activates peers one at a time and requires a connected
 ready response before continuing. The
 [Cloudflare API operation](../playbooks/operations/zabbix-cloudflare.yml) uses its
@@ -119,10 +124,10 @@ change users, actions or global settings.
 Use the restricted credential for subsequent inventory enrollment:
 
 ```bash
-atlas run provision playbooks/operations/zabbix-sync-hosts.yml \
+provision playbooks/operations/zabbix-sync-hosts.yml \
   --limit monitor01 \
   --required-secrets inventories/default/secret-requirements/zabbix-sync-hosts.yml --check
-atlas run provision playbooks/operations/zabbix-sync-hosts.yml \
+provision playbooks/operations/zabbix-sync-hosts.yml \
   --limit monitor01 \
   --required-secrets inventories/default/secret-requirements/zabbix-sync-hosts.yml
 ```
@@ -182,7 +187,7 @@ bootstrap agents or rotate their keys.
 
 Backup status collection is independent of that SQL account. Use the
 [backup monitoring component](../playbooks/components/services/zabbix-mysql-backup.yml)
-with its empty secret declaration and a selected MySQL member, followed by the
+with the shared `none.yml` declaration and a selected MySQL member, followed by the
 [backup API operation](../playbooks/operations/zabbix-mysql-backup.yml) with its
 administrator declaration and the `monitor01` limit. These operations read
 existing records and timer state; they do not run or schedule backups.

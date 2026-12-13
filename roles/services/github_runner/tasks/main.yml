@@ -14,13 +14,12 @@
         owner: root
         group: root
         mode: "0755"
-      loop:
-        - /opt/github-actions-runner
-        - /var/lib/github-actions-runner
-        - /usr/local/libexec/github-runner
-        - /etc/needrestart/conf.d
+      loop: >-
+        {{ ['/opt/github-actions-runner', '/var/lib/github-actions-runner', '/usr/local/libexec/github-runner']
+           + (['/etc/needrestart/conf.d'] if ansible_facts.distribution == 'Ubuntu' else []) }}
 
     - name: Exclude Runner instances from automatic package-service restarts
+      when: ansible_facts.distribution == 'Ubuntu'
       ansible.builtin.copy:
         content: "$nrconf{override_rc}{qr(^github-runner-.+\\.service$)} = 0;\n"
         dest: /etc/needrestart/conf.d/github-runner.conf
@@ -29,11 +28,11 @@
         mode: "0644"
 
     - name: Install Runner prerequisites without upgrading installed packages
-      ansible.builtin.apt:
+      ansible.builtin.package:
         name: "{{ services_github_runner_packages }}"
         state: present
         update_cache: true
-        cache_valid_time: 86400
+        cache_valid_time: "{{ apt_cache_valid_time | default(omit) }}"
 
 - name: Manage Runner instances independently
   ansible.builtin.include_tasks: instance.yml

@@ -1,4 +1,9 @@
 ---
+- name: Require Ubuntu before using the distribution-specific service packages
+  ansible.builtin.assert:
+    that: ansible_facts.distribution == 'Ubuntu'
+    fail_msg: This service requires the Ubuntu package and recovery workflow.
+
 - name: Validate shared MySQL platform secrets and inventory
   ansible.builtin.assert:
     that:

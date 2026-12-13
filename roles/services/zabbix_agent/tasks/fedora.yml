@@ -1,0 +1,73 @@
+---
+- name: Check for a completed local agent build
+  ansible.builtin.stat:
+    path: "{{ zabbix_agent_binary }}"
+  register: zabbix_agent_installed
+
+- name: Build the pinned agent from verified upstream sources
+  when: not zabbix_agent_installed.stat.exists
+  block:
+    - name: Install Fedora build prerequisites
+      ansible.builtin.dnf5:
+        name: [gcc, make, golang, glibc-devel, openssl-devel, pcre2-devel, zlib-ng-compat-devel, gzip, tar]
+        state: present
+
+    - name: Fetch the pinned release
+      ansible.builtin.get_url:
+        url: "https://cdn.zabbix.com/zabbix/sources/stable/{{ zabbix_agent_release.rsplit('.', 1)[0] }}/zabbix-{{ zabbix_agent_release }}.tar.gz"
+        checksum: "sha256:{{ zabbix_agent_sha256 }}"
+        dest: "{{ zabbix_agent_archive }}"
+        owner: root
+        group: root
+        mode: "0644"
+        timeout: 120
+
+    - name: Prepare the local agent installation directory
+      ansible.builtin.file:
+        path: "{{ zabbix_agent_binary | dirname }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Compile the OpenSSL agent in an isolated transient unit
+      ansible.builtin.script:
+        cmd: "build-agent2.sh {{ zabbix_agent_archive | quote }} {{ zabbix_agent_binary | quote }}"
+        executable: /usr/bin/bash
+        creates: "{{ zabbix_agent_binary }}"
+      notify: Restart Zabbix agent 2
+
+- name: Create the monitoring group
+  ansible.builtin.group:
+    name: zabbix
+    system: true
+
+- name: Create the monitoring account
+  ansible.builtin.user:
+    name: zabbix
+    group: zabbix
+    home: /var/lib/zabbix
+    shell: /usr/sbin/nologin
+    system: true
+    create_home: false
+
+- name: Prepare agent configuration
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: zabbix
+    mode: "0750"
+  loop:
+    - /etc/zabbix
+    - /etc/zabbix/zabbix_agent2.d
+  when: not ansible_check_mode or zabbix_agent_installed.stat.exists
+
+- name: Install the Fedora agent unit
+  ansible.builtin.template:
+    src: zabbix-agent2.service.j2
+    dest: /etc/systemd/system/zabbix-agent2.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart Zabbix agent 2

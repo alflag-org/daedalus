@@ -1,4 +1,7 @@
 ---
+dns_recursor_listen_addresses:
+  - "127.0.0.1"
+  - "{{ network_ipv4_address }}"
 dns_recursor_enabled: true
 dns_recursor_allowed_cidrs:
   - 127.0.0.0/8

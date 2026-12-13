@@ -1,0 +1,27 @@
+---
+- name: Install Fedora host packages
+  ansible.builtin.dnf5:
+    name: >-
+      {{ ['dnf5-plugin-automatic', 'git', 'glibc-langpack-ja', 'python3-libselinux', 'systemd-resolved', 'sudo']
+         + (['qemu-guest-agent'] if 'platform_vm' in group_names else []) }}
+    state: present
+
+- name: Configure Fedora security updates without unscheduled reboots
+  ansible.builtin.copy:
+    dest: /etc/dnf/automatic.conf
+    content: |
+      [commands]
+      upgrade_type = security
+      download_updates = yes
+      apply_updates = yes
+      reboot = never
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Enable the Fedora security update timer
+  ansible.builtin.systemd_service:
+    name: dnf5-automatic.timer
+    enabled: true
+    state: started
+  when: not ansible_check_mode

@@ -26,11 +26,11 @@
   no_log: true
 
 - name: Install Panel prerequisites
-  ansible.builtin.apt:
+  ansible.builtin.package:
     name: [ca-certificates, python3, tar]
     state: present
     update_cache: true
-    cache_valid_time: "{{ apt_cache_valid_time | default(86400) }}"
+    cache_valid_time: "{{ apt_cache_valid_time | default(omit) }}"
   become: true
 
 - name: Create Panel group

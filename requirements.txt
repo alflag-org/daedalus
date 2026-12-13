@@ -1,2 +1,2 @@
-ansible-core==2.21.2
+ansible-core==2.22.1
 atlas[secrets] @ git+https://github.com/alflag-org/atlas.git@b50e6b3431428d29c33211ce38064f4756e3d171#subdirectory=src/python

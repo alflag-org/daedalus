@@ -1,11 +1,2 @@
 ---
-role: mysql
-purpose: shared
-virtualization_type: vm
-os_distribution: Ubuntu
-os_version: "26.04"
-
 mysql_server_id: 221
-
-ssh_server_enabled: true
-systemd_resolved_enabled: true

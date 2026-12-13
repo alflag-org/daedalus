@@ -3,11 +3,11 @@
   when: ssh_server_enabled | bool
   block:
     - name: Install OpenSSH server
-      ansible.builtin.apt:
+      ansible.builtin.package:
         name: openssh-server
         state: present
         update_cache: true
-        cache_valid_time: "{{ apt_cache_valid_time | default(86400) }}"
+        cache_valid_time: "{{ apt_cache_valid_time | default(omit) }}"
       become: true
 
     - name: Manage SSH server policy

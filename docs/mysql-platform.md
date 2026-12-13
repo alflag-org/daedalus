@@ -49,10 +49,10 @@ execution workflow in the README. It configures backups without converging MySQL
 Server, Router, topology, or DNS:
 
 ```bash
-atlas run provision playbooks/components/mysql-backup.yml \
+provision playbooks/components/mysql-backup.yml \
   --limit '<database-hosts>' \
   --required-secrets inventories/default/secret-requirements/mysql-backup.yml --check
-atlas run provision playbooks/components/mysql-backup.yml \
+provision playbooks/components/mysql-backup.yml \
   --limit '<database-hosts>' \
   --required-secrets inventories/default/secret-requirements/mysql-backup.yml
 ```

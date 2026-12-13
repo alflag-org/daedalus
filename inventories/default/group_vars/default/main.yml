@@ -3,17 +3,20 @@ site_name: default
 site_short_name: default
 
 ansible_user: ops
+ansible_host_key_checking: "{{ os_distribution == 'Fedora' }}"
 ansible_become: true
 
 network_primary_fqdn: "{{ inventory_hostname }}.srv.alflag.internal"
 
-# Package upgrades are handled by unattended-upgrades.
-apt_cache_valid_time: 86400
+os_distribution: Fedora
+fedora_release: "45"
 
 network_ipv4_address: "{{ ansible_host }}"
 network_prefix_length: "{{ network_cidr.split('/')[1] | int }}"
 network_address: "{{ network_ipv4_address }}/{{ network_prefix_length }}"
-network_dns_resolvers: "{{ groups['svc_dns_recursive'] | sort | map('extract', hostvars, 'ansible_host') | list }}"
+# Adding a resolver for provisioning must not direct existing clients to it.
+network_dns_resolver_hosts: [dns-recursive01, dns-recursive02]
+network_dns_resolvers: "{{ network_dns_resolver_hosts | map('extract', hostvars, 'ansible_host') | list }}"
 systemd_resolved_dns: "{{ network_dns_resolvers }}"
 systemd_resolved_domains:
   - srv.alflag.internal

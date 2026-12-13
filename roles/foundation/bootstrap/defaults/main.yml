@@ -1,2 +1,3 @@
 ---
-foundation_bootstrap_platform: "{{ 'lxc' if ansible_facts.get('virtualization_type', '') == 'lxc' else 'vm' }}"
+foundation_vm_swap_file_path: /swapfile
+foundation_vm_swap_file_size_mb: 8192
