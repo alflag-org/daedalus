@@ -24,12 +24,9 @@ talos_config:
       templates: {}
 atlas:
   programs:
-    provisioning:
-      root: /opt/provisioning-atlas-b50e6b3
-      runtime:
-        type: python
-        version: "3.14.6"
-        environment: provisioning
+    daedalus:
+      root: /opt/daedalus-recipes-v1
+      runtime: "{{ (lookup('ansible.builtin.file', inventory_dir ~ '/../../manifest.yml') | from_yaml).commands.runtime }}"
     talos:
       root: "{{ talos_root }}"
       runtime:

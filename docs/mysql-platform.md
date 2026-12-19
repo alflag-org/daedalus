@@ -13,7 +13,7 @@ routing decisions. Use the write endpoint for migrations and work requiring one
 writable backend. Replica reads can be stale, and a read endpoint may fall back
 to the primary. Connection endpoints and policies are defined in the Router role.
 
-Provisioning manages database accounts and access; application repositories own
+Daedalus manages database accounts and access; application repositories own
 their schema migrations. Runtime and migration accounts should have separate
 responsibilities.
 
@@ -51,7 +51,7 @@ Server, Router, topology, or DNS:
 ```bash
 provision playbooks/components/mysql-backup.yml \
   --limit '<database-hosts>' \
-  --required-secrets inventories/default/secret-requirements/mysql-backup.yml --check
+  --required-secrets inventories/default/secret-requirements/mysql-backup.yml --dry-run
 provision playbooks/components/mysql-backup.yml \
   --limit '<database-hosts>' \
   --required-secrets inventories/default/secret-requirements/mysql-backup.yml

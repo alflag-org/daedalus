@@ -2,7 +2,7 @@
 
 [Inventory](../inventories/default/) owns addresses, placement and service
 assignments. [Talos](https://github.com/alflag-org/talos) creates individual
-QEMU guests through the Proxmox API. Provisioning configures the guest over
+QEMU guests through the Proxmox API. Daedalus configures the guest over
 SSH. Keep Proxmox nodes out of the managed guest group.
 
 ## Allocate capacity
@@ -85,7 +85,7 @@ talos_recipe:
 These names refer to site-installed Atlas commands. See the
 [recipe contract](https://github.com/alflag-org/talos/blob/master/docs/recipes.md)
 for adapter inputs, evidence and recovery rules. The controller derives
-Provisioning components from service assignments. A Zabbix agent assignment
+Daedalus components from service assignments. A Zabbix agent assignment
 also needs a monitoring command for enrollment and health checks. The optional
 VM lifecycle command owns reservation and backup policy. Deletion is disabled
 without it.
@@ -116,6 +116,26 @@ Check a second convergence, enforcing SELinux, updates, service behavior and
 recovery before transferring production traffic. Use a standby recipe for
 manual acceptance. Use `host-ctl in worker01` when ready. Ordinary Ansible
 convergence never changes service membership.
+
+## Reapply configuration
+
+```sh
+provision worker01 --dry-run
+provision worker01
+```
+
+Run these commands on the controller with the same inventory and operator
+public key used to render Talos. They share the Talos recipe lock, check
+the deployed allocation against inventory and run the same guarded components
+as `host-ctl create`. For a VM, the Talos environment uses the provider's
+audit credentials to verify a running guest and read its SMBIOS UUID.
+Physical machines use the reserved UUID. Each component checks the UUID on
+the SSH target. Refresh a stale deployment before retrying.
+
+Manual convergence leaves power, allocation, enrollment and traffic unchanged.
+It can restart managed services. Withdraw traffic with `host-ctl out` first
+when the change requires maintenance. The `--component` form is the delegation
+interface used by Talos during creation.
 
 ## Maintenance and removal
 

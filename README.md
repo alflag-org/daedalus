@@ -1,7 +1,8 @@
-# Provisioning
+# Daedalus
 
-Ansible desired state for managed hosts. Host configuration lives in
-[inventory](inventories/); reusable behavior lives in [roles](roles/).
+Daedalus runs Ansible through Atlas. The `provision` command applies the
+[configuration](inventories/) of one existing host. Talos owns host and image
+lifecycle, monitoring enrollment and service membership.
 
 ## Set up
 
@@ -20,40 +21,45 @@ Use [Fedora host recipes](docs/fedora.md) for new VMs and explicitly allocated p
 and containers retain their inventory assignments. Only explicit allocations
 can be created by Talos.
 
-## Run
+## Configure one host
 
-Configure SSH and privilege escalation for the selected inventory. Register
-this repository as an Atlas Python program using [requirements.txt](requirements.txt)
-and runtime fields `type`, `version`, and `environment`. Create its dependency environment
-with `atlas env create`, install its requirements there, and generate command shims.
-Put the Atlas shim directory on the operator's `PATH` and configure secret
-providers on the control host.
+Use the [controller deployment](playbooks/operations/deploy-controller.yml)
+to install the versioned Daedalus release and Talos in separate Atlas Python
+environments. Put the Atlas shims on `PATH`, configure the Atlas secret provider
+and verify the SSH host key for each inventory address before recording it
+in the operator's `known_hosts`. Ubuntu hosts also require verified keys.
 
-Select a [playbook](playbooks/) and an explicit target. Declare the secrets
-required by its roles as variable-to-provider-name mappings, without values:
-
-```yaml
-required_secrets:
-  service_password: service.password
+```sh
+provision app01 --dry-run
+provision app01
 ```
 
-Use [none.yml](inventories/default/secret-requirements/none.yml) for operations
-that need no secrets. Replace the placeholders and inspect check-mode results before applying:
+Supply an exact managed hostname. A host run resolves all declared secrets
+before starting the first component and passes each component only its own
+inputs. The first failed component stops the run. A dry run uses Ansible
+check mode with the same selection and identity checks. The command reports
+the selected components and exit status. Raw output, diffs and task results
+stay private. A successful dry run can include skipped tasks or pending changes.
+Verify service behavior after applying.
 
-```bash
-provision '<playbook>' --limit '<target>' --required-secrets required-secrets.yml --check
-provision '<playbook>' --limit '<target>' --required-secrets required-secrets.yml
+[Fedora recipes](docs/fedora.md) use the deployed Talos allocation. Existing
+Ubuntu hosts use their inventory assignments, including the enrolled agent.
+Host runs leave controller releases, Atlas Cluster, shared MySQL and Router
+operations, enrollment and resource retirement to their explicit playbooks.
+
+## Run an explicit operation
+
+Select a [playbook](playbooks/), limit and [secret declaration](inventories/default/secret-requirements/).
+Use `none.yml` for operations without secrets. For example, inspect the scope of
+a DNS change and then apply it from the reviewed release.
+
+```sh
+provision playbooks/components/services/dns.yml --limit svc_dns_recursive --required-secrets inventories/default/secret-requirements/none.yml --dry-run
+provision playbooks/components/services/dns.yml --limit svc_dns_recursive --required-secrets inventories/default/secret-requirements/none.yml
 ```
 
-Missing secrets stop execution. Ansible stdout and stderr remain suppressed.
-Provision reports only Ansible's exit status. It does not collect execution
-counts or task details.
-
-Review the selected inventory and roles before applying. After applying, repeat
-the same check and verify the target's configuration and service behavior directly.
-An exit status of zero does not establish that no changes were needed. Check mode
-may skip operations whose prerequisites are absent. Use local validation without
-secret injection for syntax diagnostics.
+An explicit playbook controls its own targets and effects. Use the host form
+for routine configuration. One-shot prompts are disabled during dry runs.
 
 The [GameAP guide](docs/gameap.md) explains enrollment and recovery decisions.
 
@@ -93,11 +99,15 @@ for unmanaged devices and services, optional reverse records, and DNS convergenc
 The [monitoring guide](docs/zabbix.md) covers the dedicated private Zabbix VM,
 explicit agent enrollment, API configuration, and rebuilding after data loss.
 
-For a new controller release, select an unused `/opt/provisioning-<release>` root
+For a new controller release, select an unused `/opt/daedalus-<release>` root
 in controller inventory. Run [controller deployment](playbooks/operations/deploy-controller.yml)
 from that reviewed checkout with the source archive and SHA-256. It installs
 the matching dependencies and verifies command startup before activating the
 new registration. An existing release with a different digest is rejected.
+The controller uses the runtime in [manifest.yml](manifest.yml) for its single
+inline registration. Do not also install it under `$ATLAS_HOME/packages` or
+retain a second program exporting `provision`. Deploy this release before
+running broader controller convergence.
 
 The [Atlas Cluster playbook](playbooks/components/atlas-cluster.yml) prepares the
 inventory-managed Linux peers without enrolling them. The separate

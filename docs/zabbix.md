@@ -1,6 +1,6 @@
 # Private infrastructure monitoring
 
-Provisioning configures a dedicated `monitor01` VM running Zabbix, PostgreSQL,
+Daedalus configures a dedicated `monitor01` VM running Zabbix, PostgreSQL,
 PHP and nginx. Monitoring is independent of the shared MySQL ReplicaSet.
 Inventory selects monitored hosts; removing an assignment retains its Zabbix
 definitions and history. Retire resources explicitly after reviewing retention.
@@ -37,13 +37,13 @@ Monitoring deployment is separate from `site.yml`. For the prepared VM:
 ```bash
 provision playbooks/components/services/zabbix-server.yml \
   --limit monitor01 \
-  --required-secrets inventories/default/secret-requirements/zabbix-server.yml --check
+  --required-secrets inventories/default/secret-requirements/zabbix-server.yml --dry-run
 provision playbooks/components/services/zabbix-server.yml \
   --limit monitor01 \
   --required-secrets inventories/default/secret-requirements/zabbix-server.yml
 provision playbooks/components/services/zabbix-agent.yml \
   --limit monitor01 \
-  --required-secrets inventories/default/secret-requirements/zabbix-agent.yml --check
+  --required-secrets inventories/default/secret-requirements/zabbix-agent.yml --dry-run
 provision playbooks/components/services/zabbix-agent.yml \
   --limit monitor01 \
   --required-secrets inventories/default/secret-requirements/zabbix-agent.yml
@@ -126,7 +126,7 @@ Use the restricted credential for subsequent inventory enrollment:
 ```bash
 provision playbooks/operations/zabbix-sync-hosts.yml \
   --limit monitor01 \
-  --required-secrets inventories/default/secret-requirements/zabbix-sync-hosts.yml --check
+  --required-secrets inventories/default/secret-requirements/zabbix-sync-hosts.yml --dry-run
 provision playbooks/operations/zabbix-sync-hosts.yml \
   --limit monitor01 \
   --required-secrets inventories/default/secret-requirements/zabbix-sync-hosts.yml
