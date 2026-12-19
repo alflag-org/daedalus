@@ -3,6 +3,7 @@ from unittest import TestCase
 from ansible.errors import AnsibleFilterError
 
 from roles.components.talos.filter_plugins.cloud import providers
+from scripts.target import select
 
 
 class AllocationTest(TestCase):
@@ -158,3 +159,32 @@ class AllocationTest(TestCase):
         self.groups["os_ubuntu"] = ["worker"]
         with self.assertRaises(AnsibleFilterError):
             self.render()
+
+    def test_manual_plan_tracks_the_deployed_generation_and_component_order(self):
+        self.groups.update(svc_dns_recursive=["worker"], svc_zabbix_agent=["worker"])
+        self.hosts["worker"].update(
+            ansible_host_key_checking=True, application_services=["api"],
+            talos_dns_probe_zone="example.test.", talos_recipe={"services": {}, "monitoring": "monitor"},
+        )
+        deployed = self.render()
+        plan = select("worker", self.hosts, self.groups, deployed, self.render)
+        self.assertEqual(plan["components"], ["dns-recursive", "applications", "monitoring"])
+        self.images["image"]["build"] = "1.2"
+        with self.assertRaises(ValueError):
+            select("worker", self.hosts, self.groups, deployed, self.render)
+
+    def test_only_unallocated_ubuntu_hosts_can_use_the_legacy_path(self):
+        deployed = self.render()
+        self.groups.update(os_ubuntu=["worker"], svc_zabbix_agent=["worker"])
+        host = self.hosts["worker"]
+        host.update(os_distribution="Ubuntu", ansible_host_key_checking=True,
+                    ubuntu_components={}, group_names=list(self.groups))
+        with self.assertRaises(ValueError):
+            select("worker", self.hosts, self.groups, {}, self.render)
+        del host["proxmox_vm"], host["talos_recipe"]
+        with self.assertRaises(ValueError):
+            select("worker", self.hosts, self.groups, deployed, self.render)
+        self.assertEqual(select("worker", self.hosts, self.groups, {}, self.render)["components"], ["monitoring"])
+        self.groups["worker"] = ["worker"]
+        with self.assertRaises(ValueError):
+            select("worker", self.hosts, self.groups, {}, self.render)

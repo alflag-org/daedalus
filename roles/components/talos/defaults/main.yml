@@ -6,4 +6,3 @@ talos_python_version: "3.14.6"
 talos_owner: ops
 talos_group: "{{ talos_owner }}"
 talos_environment: /opt/atlas/environments/python/talos
-talos_operator_key_file: "{{ lookup('env', 'HOME') ~ '/.ssh/infra.pub' }}"

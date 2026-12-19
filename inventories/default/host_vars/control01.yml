@@ -7,6 +7,7 @@ talos_enabled: true
 talos_repository: https://github.com/alflag-org/talos.git
 talos_root: /srv/talos
 talos_python_version: "3.14.6"
+talos_operator_key_file: "{{ lookup('env', 'HOME') ~ '/.ssh/infra.pub' }}"
 # SHA-256 from the signed Fedora Cloud x86_64 CHECKSUM.
 fedora_images:
   fedora-45-1-4:

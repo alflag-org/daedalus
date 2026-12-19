@@ -66,11 +66,11 @@ class SecretExecutionTests(unittest.TestCase):
                 provision, 'temporary_run_directory', side_effect=lambda: tempfile.TemporaryDirectory(dir=directory)
             ), patch.object(provision.subprocess, 'Popen', side_effect=spawn), patch.object(
                 provision, '_stop', side_effect=stop
-            ) as stopped, patch.dict(os.environ, {
+            ) as stopped, patch.object(provision, 'load_provider', return_value=provider), patch.dict(os.environ, {
                 'ATLAS_ENVIRONMENT': '/synthetic-venv', 'ANSIBLE_CALLBACK_PLUGINS': 'untrusted',
             }), redirect_stdout(output), redirect_stderr(output):
                 result = provision.run(
-                    Path('unused'), {'password': 'fixture.secret'}, [], provider=provider,
+                    Path('unused'), {'password': 'fixture.secret'}, [],
                     transient={'setup_url': 'one-shot {{ literal }}'},
                 )
             self.assertEqual(result, 2)
@@ -81,9 +81,9 @@ class SecretExecutionTests(unittest.TestCase):
 
     def test_unresolved_secrets_and_invalid_transient_inputs_never_start_a_child(self):
         with patch.object(provision.subprocess, 'Popen') as spawn:
-            with self.assertRaises(SecretResolutionError):
-                provision.run(Path('unused'), {'password': 'fixture.secret'}, [],
-                              provider=Mock(get_many=Mock(return_value={})))
+            with patch.object(provision, 'load_provider') as provider, self.assertRaises(SecretResolutionError):
+                provider.return_value.get_many.return_value = {}
+                provision.run(Path('unused'), {'password': 'fixture.secret'}, [])
             for transient in ({'password': 'one-shot'}, {'ansible_connection': 'local'}, {'setup_url': ''}):
                 with self.subTest(transient=transient), self.assertRaises(SecretConfigurationError):
                     provision.run(Path('unused'), {'password': 'fixture.secret'}, [], transient=transient)
@@ -122,7 +122,7 @@ class SecretExecutionTests(unittest.TestCase):
             call(child.pid, signal.SIGTERM), call(child.pid, signal.SIGKILL),
         ])
 
-    def test_check_mode_does_not_prompt_for_one_shot_credentials(self):
+    def test_dry_run_does_not_prompt_for_one_shot_credentials(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'required.yml'
             path.write_text('required_secrets: {}\n')
@@ -130,14 +130,26 @@ class SecretExecutionTests(unittest.TestCase):
                 provision, 'run', return_value=0,
             ) as run:
                 self.assertEqual(provision.main([
-                    'unused', '--limit', 'fixture', '--required-secrets', str(path),
-                    '--check', '--prompt-secret', 'setup_url',
+                    'operation.yml', '--limit', 'fixture', '--required-secrets', str(path),
+                    '--dry-run', '--prompt-secret', 'setup_url',
                 ]), 0)
             prompt.assert_not_called()
+            self.assertEqual(run.call_args.args[2], ['--limit', 'fixture', '--check'])
             self.assertEqual(run.call_args.kwargs['transient'], {})
 
 
 class RecipeTargetTests(unittest.TestCase):
+    def setUp(self):
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        config = Path(directory) / "config.yml"
+        config.touch()
+        self.enterContext(patch.object(provision, "TALOS_CONFIG", config))
+
+    def test_manual_run_refuses_an_active_recipe_before_resolving_anything(self):
+        with provision.recipe_lock(False), patch.object(provision, "read_target") as read, redirect_stderr(io.StringIO()):
+            self.assertEqual(provision.main(["worker"]), 2)
+        read.assert_not_called()
+
     def test_component_rejects_patterns_and_unbound_targets(self):
         identity = "92bd45a2-b69d-4a1f-8fc9-09eeafdd14f6"
         for target, address, uid in (
@@ -153,6 +165,48 @@ class RecipeTargetTests(unittest.TestCase):
         identity = "92bd45a2-b69d-4a1f-8fc9-09eeafdd14f6"
         playbook, secrets, values = provision.component_inputs("monitoring", "vm", "192.0.2.5", identity)
         self.assertTrue(playbook.is_absolute() and playbook.is_file())
-        self.assertTrue(secrets.is_absolute() and secrets.is_file())
-        self.assertTrue(provision.declarations(secrets))
+        self.assertTrue(secrets)
         self.assertEqual(values["recipe_machine_id"], identity)
+
+    def test_missing_late_secret_stops_before_foundation_without_printing_values(self):
+        target = {"platform": "ubuntu", "address": "192.0.2.1", "components": ["monitoring"]}
+        output = io.StringIO()
+        with patch.object(provision, "read_target", return_value=target), patch.object(
+            provision, "load_provider"
+        ) as provider, patch.object(provision, "run") as run, redirect_stderr(output):
+            provider.return_value.get_many.return_value = {"unrelated": "private"}
+            self.assertEqual(provision.main(["worker"]), 2)
+        run.assert_not_called()
+        self.assertNotIn("private", output.getvalue())
+
+    def test_manual_vm_reuses_one_live_uuid_and_stops_at_first_failed_component(self):
+        target = {"platform": "vm", "address": "192.0.2.1", "components": ["dns-recursive", "applications"]}
+        identity = "92bd45a2-b69d-4a1f-8fc9-09eeafdd14f6"
+        with patch.object(provision, "read_target", return_value=target), patch.object(
+            provision, "guest_uuid", return_value=identity
+        ) as observe, patch.object(provision, "run", side_effect=[0, 4]) as run, redirect_stdout(io.StringIO()):
+            self.assertEqual(provision.main(["worker", "--dry-run"]), 4)
+        observe.assert_called_once_with("worker")
+        steps = [step.kwargs["transient"] for step in run.call_args_list]
+        self.assertEqual([step["recipe_component"] for step in steps], ["foundation", "dns-recursive"])
+        for step, invocation in zip(steps, run.call_args_list):
+            self.assertEqual(step["recipe_machine_id"], identity)
+            self.assertEqual(invocation.args[2], ["--limit", "worker", "--check"])
+
+    def test_delegation_is_bound_to_the_declared_component_address_and_machine(self):
+        target = {"platform": "physical", "address": "192.0.2.1", "components": ["applications"],
+                  "machine_id": "92bd45a2-b69d-4a1f-8fc9-09eeafdd14f6"}
+        with patch.object(provision, "read_target", return_value=target), patch.object(
+            provision, "run", return_value=0
+        ) as run, redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):
+            for component, address, identity, expected in (
+                ("applications", "192.0.2.1", target["machine_id"], 0),
+                ("monitoring", "192.0.2.1", target["machine_id"], 2),
+                ("applications", "192.0.2.2", target["machine_id"], 2),
+                ("applications", "192.0.2.1", "369bd7e1-ac09-49d0-b27b-cb3241ea36aa", 2),
+            ):
+                status = provision.main(["--component", component, "--limit", "worker",
+                                         "--address", address, "--machine-id", identity])
+                self.assertEqual(status, expected)
+        run.assert_called_once()
+        self.assertEqual(run.call_args.kwargs["transient"]["recipe_component"], "applications")

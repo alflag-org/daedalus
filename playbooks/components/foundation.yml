@@ -2,7 +2,8 @@
 - name: Select source revisions
   ansible.builtin.import_playbook: revisions.yml
   vars:
-    resolve_talos: true
+    resolve_talos: "{{ recipe_component is not defined }}"
+    resolve_atlas: "{{ recipe_component is not defined or not (talos_enabled | default(false)) }}"
 
 - name: Converge shared foundation
   hosts: default
@@ -18,10 +19,12 @@
       ansible.builtin.include_role:
         name: components/talos  # noqa role-name[path]
         tasks_from: prepare.yml
-      when: talos_enabled | default(false)
+      when: talos_enabled | default(false) and recipe_component is not defined
 
   roles:
     - role: atlas_host
+      # Never replace the running controller or its registration during a host recipe.
+      when: recipe_component is not defined or not (talos_enabled | default(false))
       vars:
         atlas_manage_shims: "{{ not (talos_enabled | default(false)) }}"
     - role: ssh_server
@@ -31,7 +34,7 @@
 
   tasks:
     - name: Prepare Talos after Atlas runtime preparation
-      when: talos_enabled | default(false)
+      when: talos_enabled | default(false) and recipe_component is not defined
       environment:
         PATH: "{{ atlas_pyenv_root }}/bin:{{ atlas_cli_bin_dir }}:{{ atlas_home }}/shims:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
         PYENV_ROOT: "{{ atlas_pyenv_root }}"
