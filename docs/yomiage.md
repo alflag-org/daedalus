@@ -1,6 +1,6 @@
 # Deploy and operate yomiage
 
-Provisioning prepares the yomiage release and environment, then runs it through
+Daedalus prepares the yomiage release and environment, then runs it through
 the shared `application@yomiage.service` instance. The controller needs an
 authenticated `gh` command to download the private release. Host assignment and
 release integrity inputs belong to [inventory](../inventories/default/group_vars/svc_yomiage.yml).
@@ -37,11 +37,11 @@ provider token nor resolved application inputs belong in inventory, Git,
 command arguments, or chat.
 
 `atlas secret check` verifies retrieval without displaying values. Missing
-mappings, inaccessible records, and empty values stop Provisioning before
+mappings, inaccessible records, and empty values stop Daedalus before
 Ansible starts.
 
 The [environment template](../roles/services/yomiage/templates/environment.j2)
-maps the resolved inputs to yomiage's environment variables. Provisioning writes
+maps the resolved inputs to yomiage's environment variables. Daedalus writes
 a root-readable environment file under `no_log` without diff output. systemd
 reads it before switching to the application user; that user does not need
 permission to read the file. This is a persistent credential copy on the managed
@@ -70,5 +70,5 @@ exercise the billing/settings API, Google TTS, and Discord voice connection.
 Update the relevant Bitwarden record while retaining its mapping, check retrieval,
 and repeat check/apply. A changed environment restarts an existing active instance.
 For HMAC rotation, coordinate the API's key ID and secret with the inventory and
-provider record so both endpoints agree. Provisioning retains mutable application
+provider record so both endpoints agree. Daedalus retains mutable application
 state under `/var/lib/yomiage`; removing assignment does not delete it.

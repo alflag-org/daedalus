@@ -1,0 +1,7 @@
+---
+version: 1
+commands:
+  runtime:
+    type: python
+    version: "3.14.6"
+    environment: daedalus

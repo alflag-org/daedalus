@@ -14,22 +14,23 @@
         that:
           - atlas_provisioning_archive is defined
           - atlas_provisioning_archive_sha256 is match('^[0-9a-f]{64}$')
-          - atlas.programs.provisioning.root is match('^/opt/provisioning-[a-z0-9][a-z0-9.-]+$')
+          - atlas.programs.daedalus.root is match('^/opt/daedalus-[a-z0-9][a-z0-9.-]+$')
+          - atlas.programs.daedalus.runtime.environment == 'daedalus'
         fail_msg: Supply the reviewed source archive and SHA-256 for the separate controller deployment.
 
     - name: Inspect the selected source deployment
       ansible.builtin.stat:
-        path: "{{ atlas.programs.provisioning.root }}"
+        path: "{{ atlas.programs.daedalus.root }}"
       register: atlas_source_deployment
 
     - name: Inspect the existing source archive identity
       ansible.builtin.stat:
-        path: "{{ atlas.programs.provisioning.root }}/.source-archive-sha256"
+        path: "{{ atlas.programs.daedalus.root }}/.source-archive-sha256"
       register: atlas_source_identity
 
     - name: Read the existing source archive identity
       ansible.builtin.slurp:
-        src: "{{ atlas.programs.provisioning.root }}/.source-archive-sha256"
+        src: "{{ atlas.programs.daedalus.root }}/.source-archive-sha256"
       register: atlas_source_digest
       when: atlas_source_identity.stat.exists
 
@@ -57,14 +58,14 @@
     - name: Copy the selected controller source archive
       ansible.builtin.copy:
         src: "{{ atlas_provisioning_archive }}"
-        dest: "{{ atlas_tmp_dir }}/provisioning-{{ atlas_provisioning_archive_sha256 }}.tar"
+        dest: "{{ atlas_tmp_dir }}/daedalus-{{ atlas_provisioning_archive_sha256 }}.tar"
         owner: "{{ atlas_operator_user }}"
         group: "{{ atlas_operator_group }}"
         mode: "0644"
 
     - name: Verify the transferred source archive
       ansible.builtin.stat:
-        path: "{{ atlas_tmp_dir }}/provisioning-{{ atlas_provisioning_archive_sha256 }}.tar"
+        path: "{{ atlas_tmp_dir }}/daedalus-{{ atlas_provisioning_archive_sha256 }}.tar"
         checksum_algorithm: sha256
       register: atlas_provisioning_archive_state
       when: not ansible_check_mode
@@ -76,7 +77,7 @@
 
     - name: Create the separate controller source directory
       ansible.builtin.file:
-        path: "{{ atlas.programs.provisioning.root }}"
+        path: "{{ atlas.programs.daedalus.root }}"
         state: directory
         owner: "{{ atlas_operator_user }}"
         group: "{{ atlas_operator_group }}"
@@ -84,8 +85,8 @@
 
     - name: Extract the selected controller source
       ansible.builtin.unarchive:
-        src: "{{ atlas_tmp_dir }}/provisioning-{{ atlas_provisioning_archive_sha256 }}.tar"
-        dest: "{{ atlas.programs.provisioning.root }}"
+        src: "{{ atlas_tmp_dir }}/daedalus-{{ atlas_provisioning_archive_sha256 }}.tar"
+        dest: "{{ atlas.programs.daedalus.root }}"
         remote_src: true
         owner: "{{ atlas_operator_user }}"
         group: "{{ atlas_operator_group }}"
@@ -96,7 +97,7 @@
     - name: Record the installed source archive identity
       ansible.builtin.copy:
         content: "{{ atlas_provisioning_archive_sha256 }}\n"
-        dest: "{{ atlas.programs.provisioning.root }}/.source-archive-sha256"
+        dest: "{{ atlas.programs.daedalus.root }}/.source-archive-sha256"
         owner: "{{ atlas_operator_user }}"
         group: "{{ atlas_operator_group }}"
         mode: "0644"
@@ -125,35 +126,35 @@
         ATLAS_CONFIG_FILE: "{{ atlas_tmp_dir }}/config-{{ atlas_cli_revision }}.yml"
         TMPDIR: "{{ atlas_tmp_dir }}"
       block:
-        - name: Create the Provisioning dependency environment through Atlas
+        - name: Create the Daedalus dependency environment through Atlas
           ansible.builtin.command:
-            argv: ["{{ atlas_cli_venv }}/bin/atlas", env, create, provisioning]
-            creates: "{{ atlas_home }}/environments/python/provisioning/bin/python"
+            argv: ["{{ atlas_cli_venv }}/bin/atlas", env, create, daedalus]
+            creates: "{{ atlas_home }}/environments/python/daedalus/bin/python"
 
         - name: Install the declared Ansible requirements
           ansible.builtin.pip:
-            requirements: "{{ atlas.programs.provisioning.root }}/requirements-ansible.txt"
-            virtualenv: "{{ atlas_home }}/environments/python/provisioning"
+            requirements: "{{ atlas.programs.daedalus.root }}/requirements-ansible.txt"
+            virtualenv: "{{ atlas_home }}/environments/python/daedalus"
 
-        - name: Install the same Atlas commit in the Provisioning environment
+        - name: Install the same Atlas commit in the Daedalus environment
           ansible.builtin.include_role:
             name: atlas_host
             tasks_from: install.yml
           vars:
-            atlas_install_venv: "{{ atlas_home }}/environments/python/provisioning"
+            atlas_install_venv: "{{ atlas_home }}/environments/python/daedalus"
             atlas_install_extras: secrets
 
         - name: Install the declared collections in the reviewed release
           ansible.builtin.command:
             argv:
-              - "{{ atlas_home }}/environments/python/provisioning/bin/ansible-galaxy"
+              - "{{ atlas_home }}/environments/python/daedalus/bin/ansible-galaxy"
               - collection
               - install
               - --requirements-file
               - collections/requirements.yml
               - --collections-path
               - collections
-            chdir: "{{ atlas.programs.provisioning.root }}"
+            chdir: "{{ atlas.programs.daedalus.root }}"
           register: atlas_collection_install
           changed_when: "'was installed successfully' in atlas_collection_install.stdout"
 
@@ -163,6 +164,16 @@
             tasks_from: runtime.yml
           vars:
             atlas_cli_bin: "{{ atlas_cli_venv }}/bin/atlas"
+
+        - name: Verify the read-only Talos guest adapter can load in its own environment
+          ansible.builtin.command:
+            argv:
+              - "{{ atlas_home }}/environments/python/talos/bin/python"
+              - -I
+              - -c
+              - "import runpy, sys; runpy.run_path(sys.argv[1])"
+              - "{{ atlas.programs.daedalus.root }}/scripts/talos_identity.py"
+          changed_when: false
 
         - name: Check the candidate registrations and interpreter identities
           ansible.builtin.command:

@@ -7,7 +7,7 @@ from uuid import UUID
 from ansible.errors import AnsibleFilterError
 
 
-def operations(host, membership):
+def service_components(host, membership):
     components = []
     if "svc_dns_recursive" in membership:
         components.append("dns-recursive")
@@ -19,6 +19,11 @@ def operations(host, membership):
         components.append("applications")
     if "svc_zabbix_agent" in membership:
         components.append("monitoring")
+    return components
+
+
+def operations(host, membership):
+    components = service_components(host, membership)
     recipe = host.get("talos_recipe")
     if (not isinstance(recipe, dict)
             or set(recipe) - {"on_create", "services", "monitoring", "lifecycle"}

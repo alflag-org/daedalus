@@ -47,7 +47,7 @@ Runner settings. Do not paste it into chat, inventory, shell arguments or histor
 ```sh
 provision playbooks/operations/github-runner-register.yml \
   --limit '<runner-host>' \
-  --required-secrets inventories/default/secret-requirements/none.yml --check
+  --required-secrets inventories/default/secret-requirements/none.yml --dry-run
 provision playbooks/operations/github-runner-register.yml \
   --limit '<runner-host>' \
   --required-secrets inventories/default/secret-requirements/none.yml \
