@@ -16,6 +16,7 @@
       ansible.builtin.assert:
         that:
           - ansible_play_hosts_all | length == 1
+          - not (services_gameap_daemon_install_only | default(false))
           - groups.get('svc_gameap_panel', []) | length == 1
           - inventory_hostname not in groups['svc_gameap_panel']
           - "'/srv/gameap' in (ansible_facts.mounts | map(attribute='mount') | list)"
