@@ -15,6 +15,10 @@ def service_components(host, membership):
         components.append("dns-authoritative")
     if len(components) > 1:
         raise AnsibleFilterError("A recipe host cannot run both DNS roles")
+    if "svc_gameap_daemon" in membership:
+        if "svc_gameap_panel" in membership:
+            raise AnsibleFilterError("GameAP Panel and Daemon require separate hosts")
+        components.append("gameap-daemon")
     if host.get("application_services"):
         components.append("applications")
     if "svc_zabbix_agent" in membership:
@@ -32,6 +36,9 @@ def operations(host, membership):
     goal = recipe.get("on_create", "standby")
     if goal not in ("standby", "serving") or (goal == "serving" and not recipe["services"]):
         raise AnsibleFilterError("Select standby or declare services for initial admission")
+    if "gameap-daemon" in components and host.get("services_gameap_daemon_install_only") and (
+            goal != "standby" or recipe["services"]):
+        raise AnsibleFilterError("Install the Daemon in standby without service bindings")
     if "monitoring" in components and not recipe.get("monitoring"):
         raise AnsibleFilterError("Agent enrollment requires a monitoring command")
     if "physical_uuid" in host and "lifecycle" in recipe:
@@ -125,7 +132,7 @@ def providers(sources, images, hostvars, groups, dns, public_key):
         if provider not in result:
             raise AnsibleFilterError(f"{name} requires a declared Proxmox provider")
         cloud = result[provider]["cloud"]
-        if set(allocation) != {
+        if set(allocation) - {"external_scsi1"} != {
             "template",
             "vmid",
             "cores",
@@ -134,6 +141,8 @@ def providers(sources, images, hostvars, groups, dns, public_key):
             "bridge",
         }:
             raise AnsibleFilterError(f"{name} has invalid Proxmox allocation fields")
+        if allocation["vmid"] is None or not allocation["bridge"]:
+            raise AnsibleFilterError(f"{name} requires a reserved VMID and network bridge")
         template = cloud["templates"].get(allocation["template"])
         if not template or str(template["release"]) != str(host["fedora_release"]):
             raise AnsibleFilterError(f"{name} requires a matching Fedora template")

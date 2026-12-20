@@ -19,6 +19,9 @@
             ('platform_physical' in group_names and physical_uuid | lower == recipe_machine_id)
           - recipe_component != 'dns-recursive' or ('svc_dns_recursive' in group_names and dns_recursor_enabled | bool)
           - recipe_component != 'dns-authoritative' or ('svc_dns_authoritative' in group_names and dns_authoritative_enabled | bool)
+          - >-
+            recipe_component != 'gameap-daemon' or
+            ('svc_gameap_daemon' in group_names and 'svc_gameap_panel' not in group_names)
           - recipe_component != 'monitoring' or 'svc_zabbix_agent' in group_names
           - recipe_component != 'applications' or application_services | default([]) | length > 0
         fail_msg: Recipe allocation or component differs from the controller inventory.
