@@ -1,0 +1,16 @@
+---
+# Inactive host variables. Reserve the address under infra in hosts.yml at cutover.
+fedora_release: "45"
+proxmox_vm:
+  provider: proxmox
+  template: fedora-45-1-4
+  vmid: null
+  cores: 4
+  memory_mib: 8192
+  disk_gib: 20
+  bridge: null
+talos_recipe:
+  on_create: standby
+  services: {}
+
+services_gameap_daemon_install_only: true

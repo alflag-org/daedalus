@@ -35,12 +35,12 @@ COMPONENTS = {
     "applications": ("services/applications", "none"),
     "dns-recursive": ("services/dns", "none"),
     "dns-authoritative": ("services/dns", "none"),
+    "gameap-daemon": ("services/gameap", "none"),
     "monitoring": ("services/zabbix-agent", "zabbix-agent"),
 }
 UBUNTU_COMPONENTS = {
     "nginx": ("nginx", "none"),
     "gameap-panel": ("services/gameap", "gameap-panel"),
-    "gameap-daemon": ("services/gameap", "none"),
     "yomiage": ("services/yomiage", "yomiage"),
     "github-runner": ("services/github-runner", "none"),
     "zabbix-server": ("services/zabbix-server", "zabbix-server"),

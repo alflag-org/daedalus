@@ -140,6 +140,27 @@ class AllocationTest(TestCase):
             with self.subTest(recipe=recipe), self.assertRaises(AnsibleFilterError):
                 self.render()
 
+    def test_unallocated_vm_cannot_enter_the_controller_config(self):
+        guest = self.hosts["worker"]["proxmox_vm"]
+        for field in ("vmid", "bridge"):
+            with self.subTest(field=field):
+                self.hosts["worker"]["proxmox_vm"] = {**guest, field: None}
+                with self.assertRaises(AnsibleFilterError):
+                    self.render()
+
+    def test_daemon_is_selected_without_panel_or_admission(self):
+        self.groups["svc_gameap_daemon"] = ["worker"]
+        policy = self.render()["east"]["cloud"]["vms"]["worker"]["operations"]
+        self.assertEqual(policy, {"services": {}, "components": ["gameap-daemon"]})
+        self.hosts["worker"]["services_gameap_daemon_install_only"] = True
+        self.hosts["worker"]["talos_recipe"]["services"] = {"game": {"type": "atlas", "command": "admit"}}
+        with self.assertRaises(AnsibleFilterError):
+            self.render()
+        self.hosts["worker"]["talos_recipe"]["services"] = {}
+        self.groups["svc_gameap_panel"] = ["worker"]
+        with self.assertRaises(AnsibleFilterError):
+            self.render()
+
     def test_monitoring_assignment_requires_enrollment_binding(self):
         self.groups["svc_zabbix_agent"] = ["worker"]
         with self.assertRaises(AnsibleFilterError):

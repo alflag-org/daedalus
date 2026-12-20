@@ -11,6 +11,29 @@
       - services_gameap_daemon_checksum is match('^sha256:[a-f0-9]{64}$')
     fail_msg: The Daemon requires a VM with systemd and a separately mounted /srv/gameap data volume.
 
+- name: Inspect enrollment configuration
+  ansible.builtin.stat:
+    path: /etc/gameap-daemon/gameap-daemon.yaml
+  register: services_gameap_daemon_config_stat
+
+- name: Inspect enrollment certificates
+  ansible.builtin.stat:
+    path: /etc/gameap-daemon/certs
+  register: services_gameap_daemon_certs_stat
+
+- name: Refuse partial enrollment
+  ansible.builtin.assert:
+    that:
+      - services_gameap_daemon_config_stat.stat.exists == services_gameap_daemon_certs_stat.stat.exists
+    fail_msg: Incomplete enrollment requires operator inspection; credentials will not be consumed again automatically.
+
+- name: Limit installation without storage to an unregistered node
+  ansible.builtin.assert:
+    that:
+      - not services_gameap_daemon_config_stat.stat.exists
+      - services_gameap_daemon_data_device | length == 0
+  when: services_gameap_daemon_install_only
+
 - name: Converge the explicitly declared data volume
   ansible.builtin.include_tasks: storage.yml
   when: services_gameap_daemon_data_device | length > 0
@@ -19,7 +42,7 @@
   ansible.builtin.assert:
     that:
       - "'/srv/gameap' in (ansible_facts.mounts | map(attribute='mount') | list)"
-  when: services_gameap_daemon_data_device | length == 0
+  when: not services_gameap_daemon_install_only and services_gameap_daemon_data_device | length == 0
 
 - name: Install Daemon prerequisites
   ansible.builtin.package:
@@ -52,12 +75,22 @@
     mode: "{{ item.mode }}"
   loop:
     - {path: /etc/gameap-daemon, owner: root, mode: '0700'}
-    - {path: /srv/gameap, owner: gameap, mode: '0755'}
-    - {path: /srv/gameap/servers, owner: root, mode: '0755'}
-    - {path: /srv/gameap/steamcmd, owner: gameap, mode: '0755'}
     - {path: /var/log/gameap-daemon, owner: root, mode: '0700'}
     - {path: /usr/local/libexec, owner: root, mode: '0755'}
   when: not ansible_check_mode
+
+- name: Create game directories only on the mounted data volume
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.owner }}"
+    mode: "0755"
+  loop:
+    - {path: /srv/gameap, owner: gameap}
+    - {path: /srv/gameap/servers, owner: root}
+    - {path: /srv/gameap/steamcmd, owner: gameap}
+  when: not ansible_check_mode and not services_gameap_daemon_install_only
 
 - name: Install pinned Daemon release
   ansible.builtin.include_tasks: release.yml
@@ -70,22 +103,6 @@
     group: root
     mode: "0755"
   when: not ansible_check_mode or services_gameap_daemon_binary.stat.exists
-
-- name: Inspect enrollment configuration
-  ansible.builtin.stat:
-    path: /etc/gameap-daemon/gameap-daemon.yaml
-  register: services_gameap_daemon_config_stat
-
-- name: Inspect enrollment certificates
-  ansible.builtin.stat:
-    path: /etc/gameap-daemon/certs
-  register: services_gameap_daemon_certs_stat
-
-- name: Refuse partial enrollment
-  ansible.builtin.assert:
-    that:
-      - services_gameap_daemon_config_stat.stat.exists == services_gameap_daemon_certs_stat.stat.exists
-    fail_msg: Incomplete enrollment requires operator inspection; credentials will not be consumed again automatically.
 
 - name: Configure Daemon service
   ansible.builtin.template:
@@ -102,5 +119,5 @@
 
 - name: Explain required initial enrollment
   ansible.builtin.debug:
-    msg: Daemon installed but not enrolled. Run the separate gameap-enroll-daemon operation before runtime acceptance.
+    msg: Prepare the dedicated /srv/gameap mount and finish configuration before the separate gameap-enroll-daemon operation.
   when: not services_gameap_daemon_config_stat.stat.exists
