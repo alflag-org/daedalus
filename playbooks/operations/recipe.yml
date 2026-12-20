@@ -15,7 +15,7 @@
           - ansible_host_key_checking | bool
           - os_distribution == 'Fedora'
           - >-
-            ('platform_vm' in group_names and proxmox_vm is defined) or
+            ('platform_vm' in group_names and proxmox_vmid is defined) or
             ('platform_physical' in group_names and physical_uuid | lower == recipe_machine_id)
           - recipe_component != 'dns-recursive' or ('svc_dns_recursive' in group_names and dns_recursor_enabled | bool)
           - recipe_component != 'dns-authoritative' or ('svc_dns_authoritative' in group_names and dns_authoritative_enabled | bool)

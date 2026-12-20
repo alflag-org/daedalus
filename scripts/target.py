@@ -1,21 +1,39 @@
-"""Select one host using the same inventory and provider projection as Talos deployment."""
+"""Resolve effective Ansible settings for a single verified inventory target."""
 
 import json
-from pathlib import Path
 import sys
+from uuid import UUID
 
 from ansible.inventory.manager import InventoryManager
 from ansible.parsing.dataloader import DataLoader
 from ansible.plugins.loader import init_plugin_loader
-from ansible.template import Templar
 from ansible.vars.hostvars import HostVars
 from ansible.vars.manager import VariableManager
-import yaml
 
-from roles.components.talos.filter_plugins.cloud import providers, service_components
+from inventories.default.machines import Guest, SERVERS
+from inventories.default.network import UBUNTU
 
 
-def select(name, hostvars, groups, deployed, project):
+def service_components(host, membership):
+    components = []
+    if "svc_dns_recursive" in membership:
+        components.append("dns-recursive")
+    if "svc_dns_authoritative" in membership:
+        components.append("dns-authoritative")
+    if len(components) > 1:
+        raise ValueError("A recipe host cannot run both DNS roles")
+    if "svc_gameap_daemon" in membership:
+        if "svc_gameap_panel" in membership:
+            raise ValueError("GameAP Panel and Daemon require separate hosts")
+        components.append("gameap-daemon")
+    if host.get("application_services"):
+        components.append("applications")
+    if "svc_zabbix_agent" in membership:
+        components.append("monitoring")
+    return components
+
+
+def select(name, hostvars, groups, servers):
     if name in groups or name not in groups["default"]:
         raise ValueError("expected a managed host")
     host = hostvars[name]
@@ -25,60 +43,47 @@ def select(name, hostvars, groups, deployed, project):
             or host.get("ansible_connection", "ssh") != "ssh"):
         raise ValueError("ambiguous address or unverified connection")
 
+    server = next((item for item in servers if item.name == name), None)
+    membership = host["group_names"]
+    components = service_components(host, membership)
     if name in groups.get("os_ubuntu", []):
-        if (host["os_distribution"] != "Ubuntu"
-                or any(key in host for key in ("proxmox_vm", "physical_uuid", "talos_recipe"))
-                or any(name in p.get("cloud", {}).get("vms", {}) or name in p.get("machines", {})
-                       for p in deployed.values())):
-            raise ValueError("conflicting Ubuntu and Talos assignments")
-        components = [component for group, component in host["ubuntu_components"].items()
-                      if name in groups.get(group, [])]
-        components.extend(service_components(host, host["group_names"]))
-        return {"address": address, "platform": "ubuntu", "components": components}
+        if (server or name not in UBUNTU or address != UBUNTU[name][0] or host["os_distribution"] != "Ubuntu"
+                or any(key in host for key in ("proxmox_vmid", "physical_uuid"))):
+            raise ValueError("conflicting Ubuntu and Fedora assignments")
+        legacy = [component for group, component in host["ubuntu_components"].items()
+                  if name in groups.get(group, [])]
+        return {"address": address, "platform": "ubuntu", "components": legacy + components}
 
-    # Rebuild the complete deployment, including template generation and network
-    # settings. Never silently converge a guest against a stale controller.
-    if "proxmox_vm" not in host and "physical_uuid" not in host:
-        raise ValueError("missing Fedora allocation")
-    expected = project()
-    if expected != deployed:
-        raise ValueError("controller and inventory disagree")
-    if "physical_uuid" in host:
-        machine = expected["physical"]["machines"][name]
-        platform = "physical"
+    if not server or address != server.address or host["os_distribution"] != "Fedora":
+        raise ValueError("missing or conflicting allocation")
+    if host.get("services_gameap_daemon_install_only", False) is not server.recipe.install_only:
+        raise ValueError("conflicting GameAP installation policy")
+    result = {"address": address, "components": components}
+    expected = {"default", server.zone, *server.groups}
+    if isinstance(server, Guest):
+        expected.update(("provider_proxmox", "platform_vm"))
+        if host["proxmox_vmid"] != server.vmid or "physical_uuid" in host:
+            raise ValueError("unexpected VM identity")
+        release = server.template.release
+        result["platform"] = "vm"
     else:
-        machine = expected[host["proxmox_vm"]["provider"]]["cloud"]["vms"][name]
-        platform = "vm"
-    return {
-        "address": address,
-        "platform": platform,
-        "components": machine["operations"]["components"],
-        "machine_id": machine.get("uuid"),
-    }
+        expected.add("platform_physical")
+        release = server.release
+        if UUID(host["physical_uuid"]) != UUID(server.uuid) or "proxmox_vmid" in host:
+            raise ValueError("unexpected hardware identity")
+        result.update(platform="physical", machine_id=str(UUID(server.uuid)))
+    if set(membership) != expected or str(host["fedora_release"]) != str(release):
+        raise ValueError("unexpected groups or release")
+    return result
 
 
 def target(name):
     init_plugin_loader()
     loader = DataLoader()
-    inventory = InventoryManager(loader=loader, sources=["inventories/default/hosts.yml"])
+    inventory = InventoryManager(loader=loader, sources=["inventories/default/hosts.py"])
     variables = VariableManager(loader=loader, inventory=inventory)
     hostvars = HostVars(inventory, variables, loader)
-    groups = inventory.get_groups_dict()
-    config = Path("/etc/talos/config.yml")
-    deployed = yaml.safe_load(config.read_text())["providers"] if config.exists() else {}
-
-    def project():
-        (controller,) = groups["control_plane_nodes"]
-        settings = variables.get_vars(host=inventory.get_host(controller))
-        template = Templar(loader=loader, variables=settings)
-        key = Path(hostvars[controller]["talos_operator_key_file"])
-        return providers(
-            settings["talos_config"]["providers"], settings["fedora_images"], hostvars, groups,
-            template.template(settings["network_dns_resolvers"]),
-            key.read_text().strip() if key.is_file() else "",
-        )
-
-    return select(name, hostvars, groups, deployed, project)
+    return select(name, hostvars, inventory.get_groups_dict(), SERVERS)
 
 
 if __name__ == "__main__":
