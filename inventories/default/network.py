@@ -18,7 +18,6 @@ RESOLVERS = ("dns-recursive01", "dns-recursive02")
 UBUNTU = {
     "monitor01": ("10.10.10.250", "mgmt"),
     "app01": ("10.10.21.21", "infra"),
-    "web01": ("10.10.30.21", "dmz"),
     "game-control01": ("10.10.20.63", "infra"),
     "runner01": ("10.10.20.64", "infra"),
     "dns-recursive01": ("10.10.20.240", "infra"),
@@ -39,7 +38,7 @@ GROUPS = {
         "dns-authoritative02", "connector01", "connector02",
     ),
     "platform_vm": (
-        "monitor01", "app01", "web01", "game-control01",
+        "monitor01", "app01", "game-control01",
         "control01", "mysql-shared01", "mysql-shared02",
         "workbench01",
     ),
@@ -69,9 +68,7 @@ GROUPS = {
     "mysql_router_clients": (
         "workbench01", "control01",
     ),
-    "web_hosts": (
-        "web01",
-    ),
+    "web_hosts": (),
     "app_hosts": (
         "app01",
     ),
@@ -91,7 +88,7 @@ GROUPS = {
         "app01", "connector01", "connector02", "control01",
         "dns-authoritative01", "dns-authoritative02", "dns-recursive01", "dns-recursive02",
         "game-control01", "mysql-shared01", "mysql-shared02",
-        "runner01", "web01", "workbench01",
+        "runner01", "workbench01",
     ),
     "svc_zabbix_mysql": (
         "mysql-shared01", "mysql-shared02",
