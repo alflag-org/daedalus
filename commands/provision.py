@@ -37,6 +37,8 @@ COMPONENTS = {
     "applications": ("services/applications", "none"),
     "dns-recursive": ("services/dns", "none"),
     "dns-authoritative": ("services/dns", "none"),
+    "connector": ("services/connector", "none"),
+    "github-runner": ("services/github-runner", "none"),
     "gameap-daemon": ("services/gameap", "none"),
     "restored-agent": ("services/restored-agent", "none"),
     "monitoring": ("services/zabbix-agent", "zabbix-agent"),
@@ -47,7 +49,6 @@ UBUNTU_COMPONENTS = {
     "nginx": ("nginx", "none"),
     "gameap-panel": ("services/gameap", "gameap-panel"),
     "yomiage": ("services/yomiage", "yomiage"),
-    "github-runner": ("services/github-runner", "none"),
 }
 
 

@@ -28,6 +28,11 @@ def service_components(host, membership):
         components.append("dns-authoritative")
     if len(components) > 1:
         raise ValueError("A recipe host cannot run both DNS roles")
+    if "platform_lxc" in membership and "os_ubuntu" not in membership:
+        if "svc_connector" in membership:
+            components.append("connector")
+        if "svc_github_runner" in membership:
+            components.append("github-runner")
     if "svc_gameap_daemon" in membership:
         if "svc_gameap_panel" in membership:
             raise ValueError("GameAP Panel and Daemon require separate hosts")

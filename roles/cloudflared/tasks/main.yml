@@ -2,6 +2,24 @@
 - name: Converge cloudflared
   when: cloudflared_enabled | bool
   block:
+    - name: Verify the local tunnel credential before maintaining an existing connector
+      when: cloudflared_use_existing_token | bool
+      block:
+        - name: Inspect the token environment file without reading its contents
+          ansible.builtin.stat:
+            path: "{{ cloudflared_tunnel_token_env_file }}"
+            get_checksum: false
+            get_mime: false
+          register: cloudflared_token_file
+
+        - name: Require a protected nonempty credential file
+          ansible.builtin.assert:
+            that:
+              - cloudflared_token_file.stat.isreg | default(false)
+              - cloudflared_token_file.stat.uid == 0
+              - cloudflared_token_file.stat.mode == cloudflared_env_file_mode
+              - cloudflared_token_file.stat.size > 0
+
     - name: Require cloudflared tunnel token for apply runs
       ansible.builtin.assert:
         that:
@@ -13,7 +31,7 @@
           operator secret store, a local untracked vars file, or an
           operator-provided extra var.
           Cloudflare dashboard resources are not managed by this role.
-      when: not ansible_check_mode
+      when: not ansible_check_mode and not cloudflared_use_existing_token
 
     - name: Install cloudflared binary
       ansible.builtin.get_url:
@@ -43,7 +61,7 @@
         mode: "{{ cloudflared_env_file_mode }}"
       no_log: true
       notify: Restart cloudflared
-      when: not ansible_check_mode
+      when: not ansible_check_mode and not cloudflared_use_existing_token
 
     - name: Render cloudflared systemd service
       ansible.builtin.template:
