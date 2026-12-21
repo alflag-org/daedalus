@@ -9,6 +9,12 @@
     follow: false
   become: "{{ atlas_become_root }}"
 
+- name: Check whether Git is available before simulating a checkout
+  ansible.builtin.stat:
+    path: /usr/bin/git
+  register: atlas_git
+  when: ansible_check_mode
+
 - name: Install pyenv
   ansible.builtin.git:
     repo: https://github.com/pyenv/pyenv.git
@@ -17,3 +23,4 @@
     update: true
   become: "{{ atlas_become_operator }}"
   become_user: "{{ atlas_operator_user }}"
+  when: not ansible_check_mode or atlas_git.stat.exists
