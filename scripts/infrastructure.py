@@ -43,6 +43,7 @@ def infrastructure(providers, servers, key):
                 name=server.name, template=server.template, vmid=server.vmid,
                 cores=server.cores, memory_mib=server.memory_mib, disk_gib=server.disk_gib,
                 bridge=server.bridge, address=f"{server.address}/{subnet.prefixlen}",
+                vlan_id=ZONES[server.zone]["vlan_id"] if server.tagged else None,
                 gateway=ZONES[server.zone]["gateway"], dns=dns, ssh_key=operator_key,
                 external_scsi1=server.external_scsi1,
             )

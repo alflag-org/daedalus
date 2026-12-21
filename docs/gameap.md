@@ -7,14 +7,12 @@ data volume through the [service roles](../roles/services/).
 
 ## Prepare a new Fedora VM
 
-The [game_node factory](../inventories/default/machines.py) is inactive until its result is added to `SERVERS`. It installs the Daemon in standby without creating game
+The [game-node01 allocation](../inventories/default/machines.py) installs
+the Daemon in standby without creating game
 directories, starting the service or contacting the Panel.
 
-Reserve the address, VMID and VLAN 120 VNet and configure the
-[Fedora template placement](fedora.md#image-lifecycle). Resolve the old
-guest's name and preserve its data and registration before reusing the name.
-At cutover remove the old name from `UBUNTU` and its entries in `GROUPS`.
-Add the completed factory result to `SERVERS`. Keep the storage settings in host variables. Leave the replacement out of
+Verify the [Fedora template placement](fedora.md#image-lifecycle) and resolve
+any existing guest with the same name before creation. Leave the replacement out of
 `svc_zabbix_agent` until its monitoring adapter is ready. Review existing
 monitoring separately, as removing membership preserves its history.
 

@@ -36,7 +36,9 @@ for access requirements and recovery.
 ## VM allocation
 
 Add a `Guest` to `SERVERS` using its declared provider and template. The
-[inactive GameAP example](../inventories/default/machines.py) shows the inputs.
+[GameAP allocation](../inventories/default/machines.py) shows the inputs.
+Set `tagged=True` on a VLAN-aware bridge to use the zone's VLAN ID.
+Leave it unset for an untagged interface or a VNet.
 Select a reserved IPv4 address from one [network zone](../inventories/default/network.py).
 The controller derives its prefix, gateway, production resolvers and the
 operator's Cloud-Init key from `~/.ssh/infra.pub`. Keep this key stable.
