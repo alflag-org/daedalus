@@ -99,7 +99,7 @@ SERVERS: tuple[Guest | Physical, ...] = (
         name="monitor02", address="10.10.20.250", zone="infra", groups=("svc_zabbix_recovery",),
         recipe=StandardRecipe(services={}),
         provider=PROXMOX, template=FEDORA, vmid=133, bridge="vmbr0", tagged=True,
-        cores=4, memory_mib=8192, disk_gib=50,
+        cores=4, memory_mib=4096, disk_gib=50,
     ),
 )
 
