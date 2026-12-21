@@ -2,7 +2,7 @@
 - name: Require the declared network monitoring endpoint and target set
   ansible.builtin.assert:
     that:
-      - groups['svc_zabbix_server'] == ['monitor01']
+      - groups['svc_zabbix_server'] == [inventory_hostname]
       - inventory_hostname in groups['svc_zabbix_server']
       - groups['zabbix_network_devices'] | length > 0
 
@@ -251,7 +251,7 @@
             that:
               - zabbix_network_hc_verified | default(false) | bool
             fail_msg: >-
-              Verify authenticated ifHCInOctets/ifHCOutOctets GETs from monitor01 for every discovered interface on each SNMP target,
+              Verify authenticated ifHCInOctets/ifHCOutOctets GETs from the selected monitoring server for every discovered interface on each SNMP target,
               then set ZABBIX_NETWORK_HC_VERIFIED=true for this operation invocation.
           when:
             - not ansible_check_mode

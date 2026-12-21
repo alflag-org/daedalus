@@ -9,7 +9,8 @@ SSH. Keep Proxmox nodes out of the managed guest group.
 
 For Proxmox, reserve a free VMID and address, including devices that configure their own IP.
 Choose a node, import storage, image storage and a bridge or VNet for the zone.
-Use distinct Atlas credentials for audit, image import and guest creation.
+Register one [Proxmox API token](https://github.com/alflag-org/talos#provider-credentials)
+per provider in Atlas. Scope permissions to the managed resources and operations.
 Pin the release, build and checksum in the [Python inventory](../inventories/default/machines.py).
 Verify the [Fedora signature](https://fedoraproject.org/security/) and signed
 Cloud checksum before adding a generation. Keep its name and placement stable.
@@ -86,7 +87,7 @@ provision worker01
 ```
 
 The host command and manual convergence share one lock and the same
-configuration function. For a VM, manual convergence uses audit credentials
+configuration function. For a VM, manual convergence uses the provider token
 to verify a running guest and read its SMBIOS UUID. Physical machines use
 the reserved UUID. Each component checks the UUID on the SSH target.
 
@@ -128,6 +129,7 @@ at a time. If acceptance fails, route traffic back to the previous guest and
 inspect any writes before resuming. Retire resources only after accepting the
 new service and its backups. Removing an allocation never destroys a VM.
 
-New Fedora allocations exclude LXC, MySQL, Router clients and Zabbix Server.
-Keep these on their validated platforms until their respective recovery and
-upgrade procedures have been tested.
+New Fedora allocations exclude LXC, MySQL and Router clients.
+The [Zabbix recovery recipe](zabbix.md#stage-a-fedora-replacement) prepares a
+standby VM. The active server recipe requires a verified restored database and
+the existing agent identity before starting services.

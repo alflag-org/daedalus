@@ -1,0 +1,28 @@
+---
+- name: Inspect the enrolled agent configuration
+  ansible.builtin.slurp:
+    src: /etc/zabbix/zabbix_agent2.conf
+  register: zabbix_agent_existing
+  no_log: true
+
+- name: Require one active endpoint and the enrolled identity
+  ansible.builtin.assert:
+    that:
+      - groups['svc_zabbix_server'] | length == 1
+      - lines | select('match', '^ServerActive=') | list | length == 1
+      - "'Hostname=' ~ inventory_hostname in lines"
+      - "'TLSConnect=psk' in lines"
+      - "'TLSPSKIdentity=' ~ zabbix_agent_psk_identity in lines"
+      - "'TLSPSKFile=/etc/zabbix/agent2.psk' in lines"
+    fail_msg: Inspect the enrolled agent before migrating its endpoint.
+  vars:
+    lines: "{{ (zabbix_agent_existing.content | b64decode).splitlines() }}"
+  no_log: true
+
+- name: Select the active monitoring server and validate before replacement
+  ansible.builtin.lineinfile:
+    path: /etc/zabbix/zabbix_agent2.conf
+    regexp: ^ServerActive=
+    line: "ServerActive={{ zabbix_agent_server }}:10051"
+    validate: "{{ zabbix_agent_binary }} -T -c %s"
+  notify: Restart Zabbix agent 2

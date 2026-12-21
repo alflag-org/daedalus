@@ -16,7 +16,10 @@
          ansible_facts.selinux.mode | default('') == 'enforcing')
       - >-
         os_distribution == 'Ubuntu' or
-        group_names | intersect(['svc_mysql', 'mysql_router_clients', 'svc_zabbix_server']) | length == 0
+        (group_names | intersect(['svc_mysql', 'mysql_router_clients']) | length == 0 and
+         ('svc_zabbix_server' not in group_names or
+          ('platform_vm' in group_names and 'infra' in group_names and
+           groups['svc_zabbix_server'] == [inventory_hostname])))
     fail_msg: Check OS, platform and service assignments. Fedora hosts require enforcing SELinux and a qualified service stack.
 
 - name: Configure distribution packages, locale and updates

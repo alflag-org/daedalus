@@ -1,0 +1,36 @@
+worker_processes 2;
+pid /tmp/nginx.pid;
+error_log stderr warn;
+events { worker_connections 1024; }
+http {
+    include /etc/nginx/mime.types;
+    access_log off;
+    server_tokens off;
+    client_body_temp_path /tmp/client_body;
+    fastcgi_temp_path /tmp/fastcgi;
+    proxy_temp_path /tmp/proxy;
+    uwsgi_temp_path /tmp/uwsgi;
+    scgi_temp_path /tmp/scgi;
+    server {
+        listen {{ ansible_host }}:80;
+        server_name {{ zabbix_frontend_name }};
+{% for cidr in zabbix_frontend_allow %}
+        allow {{ cidr }};
+{% endfor %}
+        deny all;
+        root /usr/share/zabbix;
+        index index.php;
+        client_max_body_size 16m;
+        location / { try_files $uri $uri/ =404; }
+        location ~ ^/(app|conf|data|include|local|locale|vendor)/ { deny all; }
+        location ~ /\. { deny all; }
+        location ~ \.php$ {
+            try_files $uri =404;
+            include /etc/nginx/fastcgi_params;
+            fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+            fastcgi_param HTTP_AUTHORIZATION $http_authorization;
+            fastcgi_pass unix:/run/zabbix-web/php-fpm.sock;
+            fastcgi_read_timeout 300;
+        }
+    }
+}

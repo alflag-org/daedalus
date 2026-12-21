@@ -4,7 +4,7 @@ zabbix_postgresql_version: "18"
 zabbix_php_version: "8.5"
 zabbix_monitor_services:
   - zabbix-server.service
-  - "postgresql@{{ zabbix_postgresql_version }}-main.service"
+  - postgresql.service
   - "php{{ zabbix_php_version }}-fpm.service"
   - nginx.service
 zabbix_frontend_name: monitor.access.internal

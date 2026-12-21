@@ -1,0 +1,27 @@
+---
+- name: Verify the existing server agent credential before use
+  ansible.builtin.stat:
+    path: /etc/zabbix/agent2.psk
+    get_checksum: false
+  register: server_agent_key
+
+- name: Require a restored PSK without opening an enrollment path
+  ansible.builtin.assert:
+    that:
+      - server_agent_key.stat.isreg | default(false)
+      - server_agent_key.stat.pw_name == 'root'
+      - server_agent_key.stat.gr_name == 'zabbix'
+      - server_agent_key.stat.mode == '0640'
+
+- name: Maintain the pinned agent binary and unit
+  ansible.builtin.import_tasks: fedora.yml
+
+- name: Configure the restored monitoring agent
+  ansible.builtin.template:
+    src: zabbix_agent2.conf.j2
+    dest: /etc/zabbix/zabbix_agent2.conf
+    owner: root
+    group: zabbix
+    mode: "0640"
+    validate: "{{ zabbix_agent_binary }} -T -c %s"
+  notify: Restart Zabbix agent 2

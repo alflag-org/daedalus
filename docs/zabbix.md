@@ -1,19 +1,18 @@
 # Private infrastructure monitoring
 
-Daedalus configures a dedicated `monitor01` VM running Zabbix, PostgreSQL,
+Daedalus configures a dedicated `monitor02` VM running Zabbix, PostgreSQL,
 PHP and nginx. Monitoring is independent of the shared MySQL ReplicaSet.
 Inventory selects monitored hosts; removing an assignment retains its Zabbix
 definitions and history. Retire resources explicitly after reviewing retention.
 
 ## Prepare the VM and access
 
-The monitoring server stays on its dedicated Ubuntu VM. Use Ubuntu 24.04 or 26.04 amd64, initially
-2 vCPU, 4 GiB memory and 40 GiB SSD. Verify the template, MGMT VLAN, guest address,
-SSH access and available storage before adding `monitor01` to inventory under
-`mgmt`, `os_ubuntu`, `provider_proxmox`, `platform_vm` and `svc_zabbix_server`.
-The agent group includes the server group automatically.
-Select the supported PostgreSQL/PHP combination in server inventory; convergence
-rejects a runtime selection that disagrees with the guest's Ubuntu release.
+The [Fedora allocation](../inventories/default/machines.py) runs native PostgreSQL
+and Agent 2. Separate systemd services run the server, nginx and PHP-FPM from
+pinned Podman images. The server uses its own configuration and executable
+directly to avoid the image's database initialization path.
+Use a separate [recovery VM](#stage-a-fedora-replacement) for a restore.
+Only the active server belongs to `svc_zabbix_server`. It inherits agent membership.
 
 The UI and API use HTTP on the inventory IPv4 address, restricted to the
 allowed private source networks. Local access does not require a frontend
@@ -32,30 +31,20 @@ PSK secret is a JSON object mapping inventory host names to distinct random
 hexadecimal PSKs of at least 256 bits. Do not place values in inventory or
 command arguments.
 
-Monitoring deployment is separate from `site.yml`. For the prepared VM:
+For routine convergence of the restored server, use the verified host recipe.
+PostgreSQL must already be running with the restored database and owner,
+matching schema, local peer access and loopback-only TCP with SCRAM.
+The server requires the existing enrolled identity and its protected local
+agent key. The recipe never resets that key or the administrator password.
 
 ```bash
-provision playbooks/components/services/zabbix-server.yml \
-  --limit monitor01 \
-  --required-secrets inventories/default/secret-requirements/zabbix-server.yml --dry-run
-provision playbooks/components/services/zabbix-server.yml \
-  --limit monitor01 \
-  --required-secrets inventories/default/secret-requirements/zabbix-server.yml
-provision playbooks/components/services/zabbix-agent.yml \
-  --limit monitor01 \
-  --required-secrets inventories/default/secret-requirements/zabbix-agent.yml --dry-run
-provision playbooks/components/services/zabbix-agent.yml \
-  --limit monitor01 \
-  --required-secrets inventories/default/secret-requirements/zabbix-agent.yml
-provision playbooks/operations/zabbix-configure.yml \
-  --limit monitor01 \
-  --required-secrets inventories/default/secret-requirements/zabbix-api.yml
+provision monitor02 --dry-run
+provision monitor02
 ```
 
-A fresh check defers work that needs installed packages. API checks require a
+Use the API operations separately. API checks require a
 running frontend and existing template/group prerequisites; they are not an
-installation simulation. After initial configuration, repeat all three checks
-with the same targets. Identity bootstrap skips the permissions module and its
+installation simulation. Identity bootstrap skips the permissions module and its
 dependent user/token setup in check mode because the permissions module does not
 support it. Atlas suppresses
 Ansible output, so verify actual target state separately from exit status.
@@ -63,7 +52,7 @@ The collection's item and trigger modules report planned changes during check
 mode even for unchanged objects. Use an unchanged real API reapply to establish
 convergence; those preview change flags are not a reliable drift count.
 
-The initial schema is imported into an empty database only. Partial unrelated
+The Ubuntu bootstrap imports its initial schema into an empty database only. Partial unrelated
 schemas and release/schema mismatches stop deployment. The initial administrator
 password is replaced through a loopback-only API before publishing the private
 HTTP frontend.
@@ -93,7 +82,7 @@ unregistered Runner based on an assumed service name.
 The active Linux template's disk utilization and completed-operation rates use
 the same kernel-stat sample as the read/write time rates. The
 [disk correction operation](../playbooks/operations/zabbix-linux-disks.yml), with
-its matching administrator secret declaration and the `monitor01` limit, updates
+its matching administrator secret declaration and the `monitor02` limit, updates
 only the three existing prototypes. It preserves item identities and history.
 Earlier utilization values used weighted I/O time, and earlier await values mixed
 collection windows; the correction does not rewrite those historical values.
@@ -105,7 +94,7 @@ binary and credential file. Use the shared `none.yml` declaration and an explici
 connector limit. It activates peers one at a time and requires a connected
 ready response before continuing. The
 [Cloudflare API operation](../playbooks/operations/zabbix-cloudflare.yml) uses its
-matching administrator secret declaration with the `monitor01` limit to collect
+matching administrator secret declaration with the `monitor02` limit to collect
 readiness and edge connection counts through existing active agents.
 [Cloudflare readiness](https://github.com/cloudflare/cloudflared/blob/master/metrics/readiness.go)
 measures connectivity to the edge. StatusFrame continues to cover independent
@@ -125,10 +114,10 @@ Use the restricted credential for subsequent inventory enrollment:
 
 ```bash
 provision playbooks/operations/zabbix-sync-hosts.yml \
-  --limit monitor01 \
+  --limit monitor02 \
   --required-secrets inventories/default/secret-requirements/zabbix-sync-hosts.yml --dry-run
 provision playbooks/operations/zabbix-sync-hosts.yml \
-  --limit monitor01 \
+  --limit monitor02 \
   --required-secrets inventories/default/secret-requirements/zabbix-sync-hosts.yml
 ```
 
@@ -142,7 +131,7 @@ SNMP passphrase into an interface field; reference a secret macro there.
 
 ## Add service and device measurements
 
-DNS success, timing and record checks run from `monitor01`, independently of
+DNS success, timing and record checks run from `monitor02`, independently of
 the DNS hosts' agents. Separate triggers distinguish one failed peer from a
 complete recursive or authoritative service failure. Complete failure suppresses
 the corresponding individual notifications. Recursive peers additionally resolve
@@ -155,7 +144,7 @@ For DNS counters on already enrolled agents, use the dedicated
 an empty `required_secrets` mapping and an explicit DNS host limit. It configures
 local control and the existing agent's collector one peer at a time. The
 [DNS API operation](../playbooks/operations/zabbix-dns.yml) uses its matching
-administrator secret declaration with the `monitor01` limit. No agent reinstall
+administrator secret declaration with the `monitor02` limit. No agent reinstall
 or PSK transfer is needed. Recursive DNS additionally enables extended cumulative
 statistics. The agent gets permission only for `stats_noreset`, not other DNS
 administration commands.
@@ -166,7 +155,7 @@ and [NSD counters](https://nsd.docs.nlnetlabs.nl/en/latest/manpages/nsd-control.
 
 Observe existing MySQL Router clients with the
 [Router API operation](../playbooks/operations/zabbix-mysql-router.yml), its
-administrator secret declaration and the `monitor01` limit. It uses the existing
+administrator secret declaration and the `monitor02` limit. It uses the existing
 agents to read service and kernel listening-socket state from inventory-selected
 clients. These observations preserve Router processes and configuration;
 authenticated routing requires separate SQL credential acceptance.
@@ -180,7 +169,7 @@ status and performance schema, but cannot read application table data. The
 official active MySQL template uses a local Unix-socket session; the supplemental
 query reports runtime read-only flags without treating inventory names as roles.
 After both local sessions work, use the [MySQL API operation](../playbooks/operations/zabbix-mysql.yml)
-with its matching administrator secret declaration and the `monitor01` limit.
+with its matching administrator secret declaration and the `monitor02` limit.
 It updates only the two declared members and requires both existing hosts to
 match their provider-managed agent PSK tags before any changes. It does not
 bootstrap agents or rotate their keys.
@@ -189,7 +178,7 @@ Backup status collection is independent of that SQL account. Use the
 [backup monitoring component](../playbooks/components/services/zabbix-mysql-backup.yml)
 with the shared `none.yml` declaration and a selected MySQL member, followed by the
 [backup API operation](../playbooks/operations/zabbix-mysql-backup.yml) with its
-administrator declaration and the `monitor01` limit. These operations read
+administrator declaration and the `monitor02` limit. These operations read
 existing records and timer state; they do not run or schedule backups.
 Completion and failure timestamps are evaluated across both members because a
 normal Primary skip preserves an earlier completion while clearing current
@@ -200,10 +189,10 @@ validation steps; restoration and off-site recovery require separate evidence.
 Declare Proxmox and verified network devices under `zabbix_remote_targets`.
 The [network playbook](../playbooks/operations/zabbix-network.yml) synchronizes
 only the declared network devices using its matching secret declaration and
-`monitor01` limit. Device accounts and source restrictions require separate
+`monitor02` limit. Device accounts and source restrictions require separate
 approval and setup; this operation changes Zabbix only. Before initial Zabbix SNMP
 enrollment, verify authenticated high-capacity interface-counter GETs from
-`monitor01` for every interface selected by discovery on each SNMP target, then supply
+`monitor02` for every interface selected by discovery on each SNMP target, then supply
 `ZABBIX_NETWORK_HC_VERIFIED=true` in that operation invocation's environment.
 This acknowledgement requires separate actual GET evidence; the API operation
 does not test SNMP connectivity. It changes only the standard
@@ -224,7 +213,7 @@ macros through inventory. Use the packaged
 [Proxmox VE by HTTP template](https://www.zabbix.com/integrations/proxmox)
 with a separately verified read-only API token. Before enrolling the token, use
 the [Proxmox template operation](../playbooks/operations/zabbix-proxmox.yml) with
-its administrator secret declaration and the `monitor01` limit. It prepares
+its administrator secret declaration and the `monitor02` limit. It prepares
 cluster/node, VM/LXC resource and storage measurements in the packaged template
 without registering a Proxmox host. Users, hardware, SMART, certificates, updates
 and guest-agent queries are excluded at their collectors or discovery rules;
@@ -242,7 +231,7 @@ macro references. VRRP, vendor CPU/memory, UPS runtime and Proxmox backup result
 must be checked against actual supported items; this repository assigns no
 unverified OIDs or device addresses. Declare private application HTTP responses and TCP endpoints in inventory and apply
 [zabbix-service-checks.yml](../playbooks/operations/zabbix-service-checks.yml) with
-its matching secret declaration and `monitor01` limit. These checks verify the
+its matching secret declaration and `monitor02` limit. These checks verify the
 expected HTTP status and response body, or TCP connection availability, from the
 monitoring server. TCP unavailability notifications follow the declared uptime
 policy; collection continues for services whose stop notifications are disabled. They complement
@@ -261,7 +250,7 @@ maintenance. Review the standard templates' initial thresholds against collected
 baselines.
 
 Apply the [dashboard playbook](../playbooks/operations/zabbix-dashboard.yml) with
-its matching administrator secret declaration and the `monitor01` limit to create
+its matching administrator secret declaration and the `monitor02` limit to create
 the inventory-managed infrastructure dashboard. Inventory owns its pages and
 widgets; applying again replaces manual changes to that dashboard. The host
 navigator opens packaged dashboards for individual hosts. Additional service
@@ -282,14 +271,75 @@ local server and PostgreSQL are ready. The external service must deliver alerts
 without relying on the monitored site or Zabbix. No provider is selected
 implicitly, and existing StatusFrame configuration is untouched.
 
+## Stage a Fedora replacement
+
+Reserve the candidate address and VMID before deploying the reviewed
+[allocation](../inventories/default/machines.py). Follow the [Fedora host
+workflow](fedora.md) for the recovery guest. Its recipe stages PostgreSQL tools
+and the [pinned server and web images](../inventories/default/group_vars/default/zabbix-images.yml)
+in root's Podman store. The [official containers](https://www.zabbix.com/documentation/8.0/en/manual/installation/install/containers)
+can initialize an empty database. The recovery component never starts them,
+initializes a database or requests Zabbix credentials. Keep the active server, frontend
+alias and agent destinations unchanged. Review the additional guest's DNS
+records and Atlas peer membership before applying either shared configuration.
+
+### Preserve history
+
+Rehearse with an isolated copy before scheduling downtime. Keep production
+credentials, agents and notification destinations inaccessible to the rehearsal.
+Match the source PostgreSQL major, encoding, locale and extensions. Require
+both Zabbix schema versions to match the selected release. Use a new local
+PostgreSQL cluster with peer authentication and no TCP listener. Create an
+unprivileged database owner named `zabbix` and an empty UTF-8 database from
+`template0` owned by that role. Never import the initial Zabbix schema here.
+
+For the final copy, stop the old server and quiesce frontend and API writes.
+Take a full `pg_dump -Fc` of the monitoring database on the source. Stream
+it through authenticated SSH with pipeline error handling, or treat a saved
+archive as a secret. For saved files, use restricted storage and authenticated
+transfer. Compare the SHA-256 digest with the source before restoring. Keep the old VM and its disks intact.
+On the isolated target, as the local PostgreSQL administrator, restore only
+into the newly created database. Set `verified_archive` to the verified file
+path. The following example uses a database named `zabbix`.
+
+```sh
+pg_restore --single-transaction --exit-on-error --no-owner --no-privileges \
+  --role=zabbix --dbname=zabbix < "$verified_archive"
+```
+
+Run the [read-only comparison](../roles/services/zabbix_server/files/recovery-check.sql)
+with `psql -XqAt -d zabbix` on the frozen source and the restored copy using
+the SQL file as standard input. Require both commands to succeed and their
+outputs to match. The queries scan history and trends. Compare representative
+historical values as well. On any failure, keep the target offline and inspect
+it before retrying with a fresh database. Do not use `--clean` or overwrite a
+previous restore. See [pg_restore](https://www.postgresql.org/docs/18/app-pgrestore.html).
+
+Promote only after the previous server is stopped and the final copy is verified.
+Configure the restored owner's password
+through Atlas and verify the existing administrator login without resetting it.
+Validate the private frontend, agent PSKs, source ACLs for monitored devices,
+server ingress and notification routing before switching clients. Preserve
+Zabbix host and interface IDs using `host.update`. Update the
+self-monitoring identity, address, PostgreSQL service item and calculated
+expressions referencing the old name. Retain the previous installation
+until data and service checks pass. Change the server assignment and
+the private DNS alias together.
+For enrolled clients that keep their keys, use the [agent endpoint
+operation](../playbooks/operations/zabbix-agent-endpoint.yml) with an explicit
+client limit and `none.yml`. It follows the single inventory server, excludes
+the server itself and validates the existing identity before replacing the
+active destination. Use the previous inventory to reverse that change.
+Only one server may poll devices or deliver alerts. Confirm fresh samples as
+well as retained history. For rollback, isolate the replacement first and
+reconcile any new writes before routing clients back to the old VM.
+
 ## Rebuild after data loss
 
-Monitoring history and UI/API changes outside inventory are disposable. This
-service does not take backups or require external backup storage. After loss,
-create a fresh monitoring VM and reapply the server, agent and API configuration
-from inventory using the existing Atlas secrets. History starts again from the
-new deployment. Inventory-managed definitions are recreated; manual changes are
-not restored. MySQL backup monitoring remains independent of this policy.
+The service does not schedule database backups. The Fedora recipe requires
+a restored database and cannot initialize an empty replacement. Without a
+usable copy, confirm the loss of history and manual settings before using a
+separate bootstrap workflow.
 
 ## Update a release explicitly
 

@@ -38,7 +38,7 @@ class Server:
         forbidden = {
             "default", "all", "ungrouped", "os_ubuntu", "control_plane_nodes",
             "platform_lxc", "platform_vm", "platform_physical", "provider_proxmox",
-            "svc_mysql", "mysql_router_clients", "svc_zabbix_server", "svc_zabbix_mysql",
+            "svc_mysql", "mysql_router_clients", "svc_zabbix_mysql",
             "zabbix_remote_targets", "zabbix_network_devices", "mgmt", "infra", "dmz",
         }
         if (not re.fullmatch(r"[a-z][a-z0-9-]{0,62}", self.name)
@@ -48,6 +48,17 @@ class Server:
             raise ValueError("invalid Fedora target or conflicting placement")
         if "svc_zabbix_agent" in self.groups and not self.recipe.monitoring:
             raise ValueError("agent enrollment requires a monitoring adapter")
+        if "svc_zabbix_server" in self.groups and (
+            not isinstance(self, Guest) or self.groups != ("svc_zabbix_server",)
+            or self.zone != "infra" or self.recipe.services or self.recipe.monitoring
+            or self.recipe.on_create != "standby"
+        ):
+            raise ValueError("A restored Zabbix server requires a dedicated infrastructure VM")
+        if "svc_zabbix_recovery" in self.groups and (
+            not isinstance(self, Guest) or self.groups != ("svc_zabbix_recovery",)
+            or self.recipe.services or self.recipe.monitoring or self.recipe.on_create != "standby"
+        ):
+            raise ValueError("Zabbix recovery requires a dedicated standby VM without traffic or enrollment")
         if {"svc_gameap_daemon", "svc_gameap_panel"} <= set(self.groups):
             raise ValueError("GameAP Panel and Daemon require separate hosts")
         if self.recipe.install_only and (
@@ -89,6 +100,12 @@ SERVERS: tuple[Guest | Physical, ...] = (
         recipe=StandardRecipe(services={}, install_only=True),
         provider=PROXMOX, template=FEDORA, vmid=132, bridge="vmbr0", tagged=True,
         cores=4, memory_mib=8192, disk_gib=20,
+    ),
+    Guest(
+        name="monitor02", address="10.10.20.250", zone="infra", groups=("svc_zabbix_server",),
+        recipe=StandardRecipe(services={}),
+        provider=PROXMOX, template=FEDORA, vmid=133, bridge="vmbr0", tagged=True,
+        cores=4, memory_mib=4096, disk_gib=50,
     ),
 )
 

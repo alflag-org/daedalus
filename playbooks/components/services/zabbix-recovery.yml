@@ -1,0 +1,23 @@
+---
+- name: Prepare a verified replacement without starting a second monitoring server
+  hosts: svc_zabbix_recovery
+  gather_facts: false
+  pre_tasks:
+    - name: Require the Fedora recipe and an isolated VM
+      ansible.builtin.assert:
+        that:
+          - recipe_component | default('') == 'zabbix-recovery'
+          - ansible_play_hosts_all == [recipe_host]
+          - ansible_facts.product_uuid | lower == recipe_machine_id
+          - ansible_facts.distribution == 'Fedora'
+          - ansible_facts.architecture == 'x86_64'
+          - "'infra' in group_names and 'platform_vm' in group_names"
+          - "'svc_zabbix_server' not in group_names and 'svc_zabbix_agent' not in group_names"
+          - groups['svc_zabbix_server'] | length == 1
+          - ansible_host != hostvars[groups['svc_zabbix_server'] | first].ansible_host
+        fail_msg: Use the verified Fedora host recipe on a separate monitoring recovery VM.
+  tasks:
+    - name: Stage monitoring dependencies without database initialization
+      ansible.builtin.import_role:
+        name: services/zabbix_server  # noqa role-name[path]
+        tasks_from: recovery
