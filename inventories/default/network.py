@@ -21,7 +21,6 @@ UBUNTU = {
     "web01": ("10.10.30.21", "dmz"),
     "game-control01": ("10.10.20.63", "infra"),
     "runner01": ("10.10.20.64", "infra"),
-    "game-node01": ("10.10.30.30", "dmz"),
     "dns-recursive01": ("10.10.20.240", "infra"),
     "dns-recursive02": ("10.10.20.241", "infra"),
     "dns-authoritative01": ("10.10.20.242", "infra"),
@@ -41,7 +40,7 @@ GROUPS = {
     ),
     "platform_vm": (
         "monitor01", "app01", "web01", "game-control01",
-        "game-node01", "control01", "mysql-shared01", "mysql-shared02",
+        "control01", "mysql-shared01", "mysql-shared02",
         "workbench01",
     ),
     "control_plane_nodes": (
@@ -82,9 +81,6 @@ GROUPS = {
     "svc_gameap_panel": (
         "game-control01",
     ),
-    "svc_gameap_daemon": (
-        "game-node01",
-    ),
     "svc_github_runner": (
         "runner01",
     ),
@@ -94,7 +90,7 @@ GROUPS = {
     "svc_zabbix_agent": (
         "app01", "connector01", "connector02", "control01",
         "dns-authoritative01", "dns-authoritative02", "dns-recursive01", "dns-recursive02",
-        "game-control01", "game-node01", "mysql-shared01", "mysql-shared02",
+        "game-control01", "mysql-shared01", "mysql-shared02",
         "runner01", "web01", "workbench01",
     ),
     "svc_zabbix_mysql": (

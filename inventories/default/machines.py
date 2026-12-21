@@ -19,9 +19,10 @@ def fedora45(*, node, storage, import_storage, vmid):
     )
 
 
+FEDORA = fedora45(node="kng01-pve01", storage="local-lvm", import_storage="local", vmid=9002)
 PROXMOX = ProxmoxProvider(
     alias="proxmox", cluster="kng01-pve", url="https://proxmox.access.internal:8006",
-    tls_server_name="proxmox.alflag.org", templates=(),
+    tls_server_name="proxmox.alflag.org", templates=(FEDORA,),
 )
 
 
@@ -71,6 +72,7 @@ class Guest(Server):
     memory_mib: int
     disk_gib: int
     bridge: str
+    tagged: bool = False
     external_scsi1: str | None = None
 
 
@@ -80,18 +82,15 @@ class Physical(Server):
     release: int
 
 
-def game_node(*, address, vmid, bridge, template):
-    """Inactive until the old machine is retired and the replacement is reserved."""
-    return Guest(
-        name="game-node01", address=address, zone="infra", groups=("svc_gameap_daemon",),
-        recipe=StandardRecipe(services={}, install_only=True),
-        provider=PROXMOX, template=template, vmid=vmid, bridge=bridge,
-        cores=4, memory_mib=8192, disk_gib=20,
-    )
-
-
 PROVIDERS = (PROXMOX,)
-SERVERS: tuple[Guest | Physical, ...] = ()
+SERVERS: tuple[Guest | Physical, ...] = (
+    Guest(
+        name="game-node01", address="10.10.20.65", zone="infra", groups=("svc_gameap_daemon",),
+        recipe=StandardRecipe(services={}, install_only=True),
+        provider=PROXMOX, template=FEDORA, vmid=132, bridge="vmbr0", tagged=True,
+        cores=4, memory_mib=8192, disk_gib=20,
+    ),
+)
 
 
 def addresses(servers):
