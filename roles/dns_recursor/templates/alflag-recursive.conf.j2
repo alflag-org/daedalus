@@ -2,6 +2,9 @@ server:
 {% for address in dns_recursor_listen_addresses | unique %}
   interface: {{ address }}
 {% endfor %}
+{% if os_distribution == 'Fedora' %}
+  ip-freebind: yes
+{% endif %}
   port: 53
   do-ip4: yes
   do-ip6: no

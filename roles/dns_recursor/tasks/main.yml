@@ -10,8 +10,6 @@
         cache_valid_time: "{{ apt_cache_valid_time | default(omit) }}"
       become: true
 
-    # Fedora normally runs unbound-anchor on service start. The standalone
-    # configuration check runs earlier and needs the initial DNSSEC key.
     - name: Seed the Fedora DNSSEC trust anchor without replacing rollover state
       when:
         - ansible_facts.distribution == 'Fedora'
@@ -34,6 +32,33 @@
             group: unbound
             mode: "0644"
             force: false
+
+    # Fedora uses Type=notify. Expose only its readiness socket inside the chroot.
+    - name: Prepare Fedora Unbound readiness notification
+      when: ansible_facts.distribution == 'Fedora'
+      block:
+        - name: Prepare the systemd override and socket mount directories
+          ansible.builtin.file:
+            path: "{{ item }}"
+            state: directory
+            owner: root
+            group: root
+            mode: "0755"
+          loop:
+            - "/etc/systemd/system/{{ dns_recursor_service_name }}.service.d"
+            - "{{ dns_recursor_config_dir }}/run/systemd"
+
+        - name: Bind the systemd notification socket inside Unbound
+          ansible.builtin.copy:
+            dest: "/etc/systemd/system/{{ dns_recursor_service_name }}.service.d/notify.conf"
+            content: |
+              [Service]
+              BindReadOnlyPaths=/run/systemd/notify:{{ dns_recursor_config_dir }}/run/systemd/notify
+            owner: root
+            group: root
+            mode: "0644"
+          register: dns_recursor_notify
+          notify: Restart unbound
 
     - name: Ensure Unbound configuration directory exists
       ansible.builtin.file:
@@ -71,6 +96,7 @@
         name: "{{ dns_recursor_service_name }}"
         state: started
         enabled: true
+        daemon_reload: "{{ dns_recursor_notify is changed }}"
       when: not ansible_check_mode
 
     - name: Apply pending Unbound handlers
