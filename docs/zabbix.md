@@ -330,6 +330,11 @@ through Atlas and verify the existing administrator login without resetting it.
 Validate the private frontend, agent PSKs, source ACLs for monitored devices,
 server ingress and notification routing
 before switching clients. Preserve Zabbix host IDs when updating interfaces.
+For enrolled clients that keep their keys, use the [agent endpoint
+operation](../playbooks/operations/zabbix-agent-endpoint.yml) with an explicit
+client limit and `none.yml`. It follows the single inventory server, excludes
+the server itself and validates the existing identity before replacing the
+active destination. Use the previous inventory to reverse that change.
 Only one server may poll devices or deliver alerts. Confirm fresh samples as
 well as retained history. For rollback, isolate the replacement first and
 reconcile any new writes before routing clients back to the old VM.

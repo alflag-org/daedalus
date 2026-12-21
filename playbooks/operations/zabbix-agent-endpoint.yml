@@ -1,0 +1,10 @@
+---
+- name: Retarget existing active agents without rotating their PSKs
+  hosts: svc_zabbix_agent:!svc_zabbix_server
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Update the active server address only
+      ansible.builtin.import_role:
+        name: services/zabbix_agent  # noqa role-name[path]
+        tasks_from: endpoint
