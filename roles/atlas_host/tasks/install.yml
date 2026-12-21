@@ -35,7 +35,9 @@
   become_user: "{{ atlas_operator_user }}"
   register: atlas_cli_install
   changed_when: true
-  when: atlas_installed_revision.stdout | default('') != atlas_cli_revision
+  when:
+    - not ansible_check_mode or atlas_interpreter.stat.exists
+    - atlas_installed_revision.stdout | default('') != atlas_cli_revision
 
 - name: Verify the installed Atlas source before activation
   ansible.builtin.command:

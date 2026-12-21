@@ -48,6 +48,7 @@
       - openssl-devel
       - patch
       - python3
+      - python3-packaging
       - python3-pip
       - readline-devel
       - rsync

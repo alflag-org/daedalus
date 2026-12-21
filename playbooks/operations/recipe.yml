@@ -43,11 +43,27 @@
           - ansible_facts.selinux.mode | default('') == 'enforcing'
         fail_msg: Verify the machine UUID, Fedora release and SELinux mode.
 
-    - name: Require successful Cloud Init completion before configuring a new guest
+    - name: Wait for Cloud Init and inspect the completed guest
       ansible.builtin.command:
-        argv: [timeout, 600, cloud-init, status, --wait]
+        argv: [timeout, 600, cloud-init, status, --wait, --format, json]
+      register: recipe_cloud_init
+      check_mode: false
       changed_when: false
-      when: "'platform_vm' in group_names and not ansible_check_mode"
+      failed_when: recipe_cloud_init.rc not in [0, 2]
+      when: "'platform_vm' in group_names"
+
+    - name: Require successful initialization or only deprecation notices
+      ansible.builtin.assert:
+        that:
+          - cloud_status.status == 'done'
+          - cloud_status.errors == []
+          # Proxmox supplies the deprecated string form of the Cloud Init user.
+          - >-
+            (recipe_cloud_init.rc == 0 and cloud_status.recoverable_errors == {}) or
+            (recipe_cloud_init.rc == 2 and cloud_status.recoverable_errors.keys() | list == ['DEPRECATED'])
+      vars:
+        cloud_status: "{{ recipe_cloud_init.stdout | from_json }}"
+      when: "'platform_vm' in group_names"
 
 - name: Apply the selected component to the verified host
   ansible.builtin.import_playbook: "{{ recipe_playbook | default('../components/foundation.yml') }}"
