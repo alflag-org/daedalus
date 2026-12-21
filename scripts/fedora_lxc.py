@@ -59,6 +59,8 @@ def prepare(source, destination):
             for path, data, mode in (
                 ("usr/local/sbin/talos-first-boot", BOOTSTRAP, 0o755),
                 ("etc/systemd/system/talos-first-boot.service", UNIT, 0o644),
+                # Fedora runs preset-all after the archive is unpacked.
+                ("etc/systemd/system-preset/00-daedalus.preset", b"enable talos-first-boot.service\n", 0o644),
             ):
                 entry = TarInfo("./" + path)
                 entry.mode = mode
