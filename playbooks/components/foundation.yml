@@ -2,8 +2,7 @@
 - name: Select source revisions
   ansible.builtin.import_playbook: revisions.yml
   vars:
-    resolve_talos: "{{ recipe_component is not defined }}"
-    resolve_atlas: "{{ recipe_component is not defined or not (talos_enabled | default(false)) }}"
+    resolve_atlas: "{{ recipe_component is not defined or 'control_plane_nodes' not in group_names }}"
 
 - name: Converge shared foundation
   hosts: default
@@ -15,41 +14,11 @@
         name: foundation/bootstrap  # noqa role-name[path]
         public: true
 
-    - name: Prepare Talos sources before Atlas command discovery
-      ansible.builtin.include_role:
-        name: components/talos  # noqa role-name[path]
-        tasks_from: prepare.yml
-      when: talos_enabled | default(false) and recipe_component is not defined
-
   roles:
     - role: atlas_host
       # Never replace the running controller or its registration during a host recipe.
-      when: recipe_component is not defined or not (talos_enabled | default(false))
-      vars:
-        atlas_manage_shims: "{{ not (talos_enabled | default(false)) }}"
+      when: recipe_component is not defined or 'control_plane_nodes' not in group_names
     - role: ssh_server
     - role: systemd_resolved
     - role: resource_cleanup  # noqa role-name[path]
       when: recipe_component is not defined
-
-  tasks:
-    - name: Prepare Talos after Atlas runtime preparation
-      when: talos_enabled | default(false) and recipe_component is not defined
-      environment:
-        PATH: "{{ atlas_pyenv_root }}/bin:{{ atlas_cli_bin_dir }}:{{ atlas_home }}/shims:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-        PYENV_ROOT: "{{ atlas_pyenv_root }}"
-        ATLAS_HOME: "{{ atlas_home }}"
-        ATLAS_ETC_DIR: "{{ atlas_etc_dir }}"
-        ATLAS_VAR_DIR: "{{ atlas_var_dir }}"
-        TMPDIR: "{{ atlas_tmp_dir }}"
-        PYTHON_BUILD_CACHE_PATH: "{{ atlas_python_build_cache_path }}"
-      block:
-        - name: Install Talos in its dedicated virtual environment
-          ansible.builtin.include_role:
-            name: components/talos  # noqa role-name[path]
-            tasks_from: runtime.yml
-
-        - name: Manage command shims after Talos dependency installation
-          ansible.builtin.include_role:
-            name: atlas_host
-            tasks_from: shims.yml

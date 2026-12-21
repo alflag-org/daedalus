@@ -7,22 +7,20 @@ data volume through the [service roles](../roles/services/).
 
 ## Prepare a new Fedora VM
 
-The [game-node01 recipe](../inventories/recipes/game-node01.yml) is outside
-the active inventory. It installs the Daemon in standby without creating game
+The [game_node factory](../inventories/default/machines.py) is inactive until its result is added to `SERVERS`. It installs the Daemon in standby without creating game
 directories, starting the service or contacting the Panel.
 
 Reserve the address, VMID and VLAN 120 VNet and configure the
 [Fedora template placement](fedora.md#image-lifecycle). Resolve the old
 guest's name and preserve its data and registration before reusing the name.
-At cutover, replace the host variables with the completed recipe. Move the
-host from `dmz` to `infra` with its reserved address and remove `os_ubuntu`.
-Keep the VM, Proxmox and Daemon assignments. Leave the replacement out of
+At cutover remove the old name from `UBUNTU` and its entries in `GROUPS`.
+Add the completed factory result to `SERVERS`. Keep the storage settings in host variables. Leave the replacement out of
 `svc_zabbix_agent` until its monitoring adapter is ready. Review existing
 monitoring separately, as removing membership preserves its history.
 
-Deploy the matching controller releases and use `host-ctl create game-node01`.
+Deploy the matching controller release and use `host-ctl create game-node01`.
 Attach the data disk separately and record its exact Proxmox volume ID in
-`proxmox_vm.external_scsi1`. Mount the verified volume at `/srv/gameap`
+`Guest.external_scsi1`. Mount the verified volume at `/srv/gameap`
 outside the role, remove the installation-only flag, refresh the controller
 and run `provision` for this host before enrollment. Talos refuses deletion
 while the external volume is declared.
@@ -30,7 +28,7 @@ while the external volume is declared.
 ## Enrollment
 
 Use the [enrollment operation](../playbooks/operations/gameap-enroll-daemon.yml)
-through the [normal execution workflow](../README.md#run), selecting one node.
+through the [normal execution workflow](../README.md#run-an-explicit-operation), selecting one node.
 Obtain a fresh connect credential from the Panel and enter it at the hidden
 prompt. Treat it as a one-time credential; do not save it in inventory or a
 secret provider.

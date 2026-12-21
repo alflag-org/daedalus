@@ -3,7 +3,6 @@
   ansible.builtin.import_playbook: ../components/revisions.yml
   vars:
     revision_hosts: control01
-    resolve_talos: true
 
 - name: Deploy the verified controller release and Atlas commands
   hosts: control01
@@ -103,11 +102,6 @@
         mode: "0644"
       when: not ansible_check_mode
 
-    - name: Prepare Talos from the matching inventory before discovering commands
-      ansible.builtin.include_role:
-        name: components/talos  # noqa role-name[path]
-        tasks_from: prepare.yml
-
     - name: Render the candidate configuration
       ansible.builtin.template:
         src: "{{ playbook_dir }}/../../roles/atlas_host/templates/config.yml.j2"
@@ -131,7 +125,7 @@
             argv: ["{{ atlas_cli_venv }}/bin/atlas", env, create, daedalus]
             creates: "{{ atlas_home }}/environments/python/daedalus/bin/python"
 
-        - name: Install the declared Ansible requirements
+        - name: Install Ansible and the pinned Talos library in Daedalus
           ansible.builtin.pip:
             requirements: "{{ atlas.programs.daedalus.root }}/requirements-ansible.txt"
             virtualenv: "{{ atlas_home }}/environments/python/daedalus"
@@ -158,21 +152,15 @@
           register: atlas_collection_install
           changed_when: "'was installed successfully' in atlas_collection_install.stdout"
 
-        - name: Prepare the Talos dependency environment and declared package
-          ansible.builtin.include_role:
-            name: components/talos  # noqa role-name[path]
-            tasks_from: runtime.yml
-          vars:
-            atlas_cli_bin: "{{ atlas_cli_venv }}/bin/atlas"
-
-        - name: Verify the read-only Talos guest adapter can load in its own environment
+        - name: Verify the controller dependency set
           ansible.builtin.command:
-            argv:
-              - "{{ atlas_home }}/environments/python/talos/bin/python"
-              - -I
-              - -c
-              - "import runpy, sys; runpy.run_path(sys.argv[1])"
-              - "{{ atlas.programs.daedalus.root }}/scripts/talos_identity.py"
+            argv: ["{{ atlas_home }}/environments/python/daedalus/bin/python", -m, pip, check]
+          changed_when: false
+
+        - name: Validate the candidate inventory and Python allocations without provider access
+          ansible.builtin.command:
+            argv: ["{{ atlas_home }}/environments/python/daedalus/bin/python", -m, scripts.infrastructure]
+            chdir: "{{ atlas.programs.daedalus.root }}"
           changed_when: false
 
         - name: Check the candidate registrations and interpreter identities

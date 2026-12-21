@@ -1,7 +1,6 @@
 """Configure one inventory host without changing its lifecycle or service membership."""
 
 import argparse
-import fcntl
 import getpass
 import json
 import os
@@ -11,14 +10,14 @@ import subprocess
 import sys
 import tempfile
 import warnings
-from contextlib import contextmanager, nullcontext
+from contextlib import nullcontext
 from ipaddress import IPv4Address
 from pathlib import Path
 from uuid import UUID
 
 import yaml
 
-from atlas_core import get_paths
+from talos import AuthenticationError, OperationError, exclusive, running_uuid
 from atlas_core.execution import get_run_directory, temporary_run_directory
 from atlas_core.secrets import (
     SecretConfigurationError,
@@ -28,7 +27,10 @@ from atlas_core.secrets import (
 
 
 ROOT = Path(__file__).resolve().parents[1]
-TALOS_CONFIG = Path("/etc/talos/config.yml")
+sys.path.insert(0, str(ROOT))
+
+from scripts.infrastructure import LOCK, build
+
 REQUIREMENTS = ROOT / "inventories/default/secret-requirements"
 COMPONENTS = {
     "foundation": ("foundation", "none"),
@@ -86,6 +88,7 @@ def bin_dir():
 def environment():
     env = {key: value for key, value in os.environ.items() if not key.startswith("ANSIBLE_")}
     env.update({
+        "PATH": str(bin_dir()) + os.pathsep + env.get("PATH", os.defpath),
         "ANSIBLE_CONFIG": str(ROOT / "ansible.cfg"),
         "ANSIBLE_LOG_PATH": os.devnull,
         "ANSIBLE_DEBUG": "False",
@@ -238,7 +241,8 @@ def run(playbook, required, arguments, *, resolved=None, transient=None):
                     spawning = False
                 if pending_signal is not None:
                     raise SystemExit(128 + pending_signal)
-                result = process.wait()
+                # Bound each convergence step even when the recipe calls us in-process.
+                result = process.wait(timeout=3600 if "recipe_host" in transient else None)
             except BaseException:
                 for number in previous:
                     signal.signal(number, signal.SIG_IGN)
@@ -269,71 +273,48 @@ def read_target(host):
 
 
 def guest_uuid(host):
-    # Talos owns the provider implementation and its dedicated dependencies.
-    python = get_paths().environment("python", "talos") / "bin/python"
-    result = subprocess.run(
-        [python, "-I", ROOT / "scripts/talos_identity.py", host], cwd=ROOT, env=environment(),
-        check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-    )
-    return str(UUID(result.stdout.decode().strip()))
+    return running_uuid(build(), host)
 
 
-@contextmanager
-def recipe_lock(delegated):
-    # host-ctl holds the same lock while it delegates a single component.
-    if delegated or not TALOS_CONFIG.exists():
-        yield
-        return
-    with TALOS_CONFIG.open("rb") as config:
-        fcntl.flock(config, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        yield
-
-
-def configure(host, args):
+def converge(host, *, dry_run=False, verified=None):
+    """Run all declared components under the lifecycle or manual convergence lock."""
     check_host(host)
-    with recipe_lock(args.component):
-        target = read_target(host)
-        ubuntu = target["platform"] == "ubuntu"
-        components = ["foundation", *target["components"]]
-        if len(set(components)) != len(components):
-            raise ValueError("duplicate components")
-        address = target["address"]
-        identity = target.get("machine_id")
-        if args.component:
-            if (ubuntu or args.component not in components or args.address != address
-                    or (identity and str(UUID(args.machine_id)) != identity)):
-                raise ValueError("component does not match the allocation")
-            components = [args.component]
-            identity = args.machine_id
-        elif target["platform"] == "vm":
-            identity = guest_uuid(host)
+    target = read_target(host)
+    ubuntu = target["platform"] == "ubuntu"
+    components = ["foundation", *target["components"]]
+    if len(set(components)) != len(components):
+        raise ValueError("duplicate components")
+    address = target["address"]
+    identity = target.get("machine_id")
+    if verified is not None:
+        if (ubuntu or verified.name != host or verified.address != address
+                or (identity and str(UUID(verified.machine_id)) != identity)):
+            raise ValueError("verified machine does not match the allocation")
+        identity = verified.machine_id
+    elif target["platform"] == "vm":
+        identity = guest_uuid(host)
 
-        steps = [component_inputs(component, host, address, identity, ubuntu=ubuntu)
-                 for component in components]
-        # A missing late credential must not leave foundation partially applied.
-        resolved = resolve(name for _, required, _ in steps for name in required.values())
-        mode = "dry-run" if args.dry_run else "apply"
-        arguments = ["--limit", host] + (["--check"] if args.dry_run else [])
-        for playbook, required, values in steps:
-            print(f"provision: {mode} {host} {values['recipe_component']}", flush=True)
-            status = run(playbook, required, arguments, transient=values, resolved=resolved)
-            if status:
-                return status
-        return 0
+    steps = [component_inputs(component, host, address, identity, ubuntu=ubuntu)
+             for component in components]
+    # A missing late credential must not leave foundation partially applied.
+    resolved = resolve(name for _, required, _ in steps for name in required.values())
+    mode = "dry-run" if dry_run else "apply"
+    arguments = ["--limit", host] + (["--check"] if dry_run else [])
+    for playbook, required, values in steps:
+        print(f"provision: {mode} {host} {values['recipe_component']}", flush=True)
+        status = run(playbook, required, arguments, transient=values, resolved=resolved)
+        if status:
+            return status
+    return 0
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
         prog="provision", description=__doc__, allow_abbrev=False,
         usage=("%(prog)s HOST [--dry-run]\n"
-               "       %(prog)s PLAYBOOK --limit TARGET --required-secrets FILE [--prompt-secret VARIABLE] [--dry-run]\n"
-               "       %(prog)s --component NAME --limit HOST --address IPV4 --machine-id UUID"),
+               "       %(prog)s PLAYBOOK --limit TARGET --required-secrets FILE [--prompt-secret VARIABLE] [--dry-run]"),
     )
-    selection = parser.add_mutually_exclusive_group(required=True)
-    selection.add_argument("target", metavar="HOST|PLAYBOOK", nargs="?")
-    selection.add_argument("--component", choices=COMPONENTS, help="single component delegated by Talos")
-    parser.add_argument("--address", help="inventory address supplied by Talos")
-    parser.add_argument("--machine-id", help="hardware UUID supplied by Talos")
+    parser.add_argument("target", metavar="HOST|PLAYBOOK")
     parser.add_argument("--required-secrets", type=Path)
     parser.add_argument("--limit")
     parser.add_argument("--dry-run", action="store_true", help="run the selected tasks in Ansible check mode")
@@ -341,14 +322,9 @@ def main(argv=None):
                         help="read a one-shot secret without terminal echo; never requested in a dry run")
     args = parser.parse_args(argv)
     try:
-        if args.component:
-            if not (args.limit and args.address and args.machine_id) or args.required_secrets or args.prompt_secret:
-                parser.error("components require --limit, --address and --machine-id and own their secrets")
-            return configure(args.limit, args)
-        if args.address is not None or args.machine_id is not None:
-            parser.error("only --component accepts --address and --machine-id")
         if args.limit is None and args.required_secrets is None and not args.prompt_secret:
-            return configure(args.target, args)
+            with exclusive(LOCK):
+                return converge(args.target, dry_run=args.dry_run)
         if not args.limit or not args.required_secrets or Path(args.target).suffix not in {".yml", ".yaml"}:
             parser.error("operations require a YAML playbook, --limit and --required-secrets")
         arguments = ["--limit", args.limit] + (["--check"] if args.dry_run else [])
@@ -366,8 +342,8 @@ def main(argv=None):
                 for key in args.prompt_secret:
                     transient[key] = getpass.getpass(f"{key}: ")
         return run(Path(args.target), required, arguments, transient=transient)
-    except BlockingIOError:
-        print("provision: another recipe is active", file=sys.stderr)
+    except (AuthenticationError, OperationError) as error:
+        print(f"provision: {error}", file=sys.stderr)
         return 2
     except (SecretConfigurationError, SecretResolutionError):
         print("provision: check the required secret declarations and Atlas provider", file=sys.stderr)
@@ -375,8 +351,11 @@ def main(argv=None):
     except (OSError, EOFError, getpass.GetPassWarning):
         print("provision: check the controller environment and input", file=sys.stderr)
         return 2
+    except subprocess.TimeoutExpired:
+        print("provision: component timed out", file=sys.stderr)
+        return 1
     except (subprocess.CalledProcessError, ValueError):
-        print("provision: verify the inventory, deployed Talos configuration and running machine identity", file=sys.stderr)
+        print("provision: verify the inventory, allocation and running machine identity", file=sys.stderr)
         return 2
 
 

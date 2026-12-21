@@ -9,13 +9,10 @@ ansible_become: true
 network_primary_fqdn: "{{ inventory_hostname }}.srv.alflag.internal"
 
 os_distribution: Fedora
-fedora_release: "45"
 
 network_ipv4_address: "{{ ansible_host }}"
 network_prefix_length: "{{ network_cidr.split('/')[1] | int }}"
 network_address: "{{ network_ipv4_address }}/{{ network_prefix_length }}"
-# Adding a resolver for provisioning must not direct existing clients to it.
-network_dns_resolver_hosts: [dns-recursive01, dns-recursive02]
 network_dns_resolvers: "{{ network_dns_resolver_hosts | map('extract', hostvars, 'ansible_host') | list }}"
 systemd_resolved_dns: "{{ network_dns_resolvers }}"
 systemd_resolved_domains:

@@ -16,20 +16,6 @@
         - resolve_atlas | default(true)
         - atlas_cli_revision is not defined
 
-    - name: Resolve Talos master on the controller for the selected Talos host
-      ansible.builtin.set_fact:
-        talos_revision: >-
-          {{ lookup('ansible.builtin.pipe',
-                    'git ls-remote --exit-code ' ~ (talos_repository | quote) ~ ' refs/heads/master').split()[0] }}
-      when:
-        - resolve_talos | default(false)
-        - talos_enabled | default(false)
-        - talos_revision is not defined
-
-    - name: Require full commit IDs before using them in paths and package sources
+    - name: Require the Atlas commit ID before using it in paths and package sources
       ansible.builtin.assert:
-        that:
-          - not (resolve_atlas | default(true)) or atlas_cli_revision is match('^[0-9a-f]{40}$')
-          - >-
-            not (resolve_talos | default(false) and talos_enabled | default(false))
-            or talos_revision is match('^[0-9a-f]{40}$')
+        that: not (resolve_atlas | default(true)) or atlas_cli_revision is match('^[0-9a-f]{40}$')

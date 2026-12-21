@@ -10,21 +10,15 @@ SSH. Keep Proxmox nodes out of the managed guest group.
 For Proxmox, reserve a free VMID and address, including devices that configure their own IP.
 Choose a node, import storage, image storage and a bridge or VNet for the zone.
 Use distinct Atlas credentials for audit, image import and guest creation.
-The [controller](../inventories/default/host_vars/control01.yml) pins reviewed
-Fedora images. Verify [Fedora signatures](https://fedoraproject.org/security/)
-and the signed Cloud checksum before adding a release. Give each new image a
-fresh template name and VMID. Keep older pins while guests reference them.
+Pin the release, build and checksum in the [Python inventory](../inventories/default/machines.py).
+Verify the [Fedora signature](https://fedoraproject.org/security/) and signed
+Cloud checksum before adding a generation. Keep its name and placement stable.
 
 ## Image lifecycle
 
-Each key in `fedora_images` pins one release, build and SHA-256. Two builds of
-the same release can coexist. Add the reviewed key to the chosen provider's
-`templates` in `talos_config.providers`. For example, an entry under
-`talos_config.providers.proxmox.templates` could be
-
-```yaml
-fedora-45-1-4: {node: node1, storage: fast, import_storage: local, vmid: 9000}
-```
+Create a placement using the reviewed image factory and add it to the
+provider's `templates` tuple. A new build needs a fresh name and VMID.
+Keep older pins while guests reference them.
 
 After deploying the controller, run `image-ctl status` to inspect the declared
 placements and consumers. Talos verifies the target cluster, quorum and node
@@ -41,70 +35,35 @@ for access requirements and recovery.
 
 ## VM allocation
 
-Add the guest to one network group with its reserved `ansible_host`, plus
-`platform_vm` and `provider_proxmox`. In that guest's host variables, declare
-its allocation and recipe. A release override keeps the guest pinned when the
-default changes.
-
-```yaml
-fedora_release: "45"
-proxmox_vm:
-  provider: proxmox
-  template: fedora-45-1-4
-  vmid: 110
-  cores: 2
-  memory_mib: 2048
-  disk_gib: 16
-  bridge: vnet1
-talos_recipe:
-  services: {}
-```
-
-The controller derives the prefix, gateway, DNS and initial operator key.
+Add a `Guest` to `SERVERS` using its declared provider and template. The
+[inactive GameAP example](../inventories/default/machines.py) shows the inputs.
+Select a reserved IPv4 address from one [network zone](../inventories/default/network.py).
+The controller derives its prefix, gateway, production resolvers and the
+operator's Cloud-Init key from `~/.ssh/infra.pub`. Keep this key stable.
 Review DNS publication and cluster membership before applying shared roles.
-Adding inventory alone does not create anything on Proxmox.
+Only explicit server allocations grant lifecycle authority.
 
 ## Define the host recipe
 
-Every new VM or physical allocation needs a `talos_recipe`. Use `services: {}`
-only for a machine with no service bindings. The default initial state is
-`standby`. For a host that should start serving after configuration, select
-`serving` and declare the complete set of members.
-
-```yaml
-talos_recipe:
-  on_create: serving
-  services:
-    queue:
-      type: atlas
-      command: queue-routing
-  monitoring: host-monitor
-  lifecycle: host-allocation
-```
-
-These names refer to site-installed Atlas commands. See the
-[recipe contract](https://github.com/alflag-org/talos/blob/master/docs/recipes.md)
-for adapter inputs, evidence and recovery rules. The controller derives
-Daedalus components from service assignments. A Zabbix agent assignment
-also needs a monitoring command for enrollment and health checks. The optional
-VM lifecycle command owns reservation and backup policy. Deletion is disabled
-without it.
+Choose a [Python recipe](../inventories/default/recipes.py) and supply all
+service bindings. `StandardRecipe(services={})` is for a standalone machine.
+For a DNS member use `DNSRecipe` with the matching mode and SOA probe zone.
+A Zabbix agent assignment requires a monitoring adapter. See the
+[Talos adapter contract](https://github.com/alflag-org/talos/blob/master/docs/recipes.md)
+for evidence and recovery rules. A VM needs a lifecycle adapter for deletion.
 
 ## Build and verify a host
 
 Deploy the [controller release](../playbooks/operations/deploy-controller.yml)
-from the reviewed checkout. After allocation changes, refresh
-[Talos](../playbooks/components/talos.yml) with
-[no injected secrets](../inventories/default/secret-requirements/none.yml).
-The controller renders the recipe and discovers the Atlas shims. It never
-runs a host action during deployment.
+from the reviewed checkout after inventory or recipe changes. The controller
+validates the allocations and command registrations without changing guests.
 
 ```sh
 host-ctl create worker01
 ```
 
 Actions take effect immediately. Talos prepares a missing template, creates
-the guest and calls `provision` through Atlas. Keep SSH host key verification
+the guest and invokes the site configuration hook. Keep SSH host key verification
 enabled. If trust is missing, verify the key through the console, record it
 for the inventory address and repeat the same command. The
 [target guard](../playbooks/operations/recipe.yml) verifies host, address,
@@ -124,18 +83,14 @@ provision worker01 --dry-run
 provision worker01
 ```
 
-Run these commands on the controller with the same inventory and operator
-public key used to render Talos. They share the Talos recipe lock, check
-the deployed allocation against inventory and run the same guarded components
-as `host-ctl create`. For a VM, the Talos environment uses the provider's
-audit credentials to verify a running guest and read its SMBIOS UUID.
-Physical machines use the reserved UUID. Each component checks the UUID on
-the SSH target. Refresh a stale deployment before retrying.
+The host command and manual convergence share one lock and the same
+configuration function. For a VM, manual convergence uses audit credentials
+to verify a running guest and read its SMBIOS UUID. Physical machines use
+the reserved UUID. Each component checks the UUID on the SSH target.
 
 Manual convergence leaves power, allocation, enrollment and traffic unchanged.
 It can restart managed services. Withdraw traffic with `host-ctl out` first
-when the change requires maintenance. The `--component` form is the delegation
-interface used by Talos during creation.
+when the change requires maintenance.
 
 ## Maintenance and removal
 
@@ -158,10 +113,9 @@ and creates a fresh VM. Restore application data separately.
 
 ## Preinstalled physical machines
 
-Use `platform_physical` and one network zone for a preinstalled x86_64 Fedora
-host. Set `physical_uuid` to the verified SMBIOS UUID and declare the recipe
-without a VM lifecycle command. Require the same operator and verified SSH
-key. Do not assign `proxmox_vm`. Only `create`, `in` and `out` are available.
+Declare a `Physical` server with one network zone, the verified SMBIOS UUID
+and installed Fedora release. Omit the VM lifecycle command. Require the
+same operator and verified SSH key. Only `create`, `in` and `out` are available.
 Automatic admission requires a routing adapter that can distinguish a new
 member from one taken out for maintenance.
 

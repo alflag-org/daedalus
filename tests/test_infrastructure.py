@@ -1,0 +1,79 @@
+from base64 import b64encode
+from dataclasses import replace
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+from unittest.mock import patch
+
+from talos import ConfigurationError, ProxmoxProvider, Route, Template
+
+from inventories.default import machines, network
+from inventories.default.hosts import inventory
+from inventories.default.machines import Guest, Physical
+from inventories.default.recipes import DNSRecipe, StandardRecipe
+from scripts.infrastructure import infrastructure
+from scripts.target import select
+
+
+class SiteTests(TestCase):
+    def setUp(self):
+        self.key = Path(self.enterContext(TemporaryDirectory())) / "operator.pub"
+        self.image = Template("image", 9000, "node1", "fast", "staging", 99, "1.1", "c" * 64)
+        self.provider = ProxmoxProvider(alias="lab", cluster="east", url="https://east.example", templates=(self.image,))
+        self.guest = Guest(
+            name="worker", address="192.0.2.10", zone="infra", groups=("svc_gameap_daemon",),
+            provider=self.provider, template=self.image, vmid=111, bridge="lab", cores=2, memory_mib=2048, disk_gib=10,
+            recipe=StandardRecipe(services={}, install_only=True),
+        )
+        self.enterContext(patch.dict(network.ZONES, {"infra": {"cidr": "192.0.2.0/24", "gateway": "192.0.2.1"}}))
+        self.enterContext(patch.dict(network.UBUNTU, {name: (f"192.0.2.{i}", "infra")
+                                                    for i, name in enumerate(network.RESOLVERS, 2)}, clear=True))
+        self.enterContext(patch.dict(network.GROUPS, {"svc_zabbix_agent": ()}, clear=True))
+
+    def test_guest_projection_matches_inventory_and_excludes_key_material(self):
+        key = "ssh-ed25519 " + b64encode(b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + b"x" * 32).decode()
+        self.key.write_text(key + " ops@example\n")
+        site = infrastructure((self.provider,), (self.guest,), self.key)
+        data = inventory((self.guest,))
+        attrs = data["_meta"]["hostvars"]["worker"]
+        provider, target = site.host("worker")
+        self.assertEqual(provider.alias, "lab")
+        self.assertEqual((target.address, target.vm.vmid), (attrs["ansible_host"], attrs["proxmox_vmid"]))
+        self.assertEqual((target.vm.address, target.vm.gateway), ("192.0.2.10/24", "192.0.2.1"))
+        self.assertEqual(target.vm.dns, ("192.0.2.2", "192.0.2.3"))
+        self.assertTrue(attrs["services_gameap_daemon_install_only"])
+        self.assertNotIn(key, str(data))
+        self.assertNotIn("worker", data["os_ubuntu"]["hosts"])
+
+    def test_image_only_and_physical_inventory_need_no_operator_key(self):
+        uid = "92bd45a2-b69d-4a1f-8fc9-09eeafdd14f6"
+        server = Physical(name="metal", address="192.0.2.15", zone="infra", uuid=uid, release=99,
+                          groups=("svc_dns_recursive",), recipe=DNSRecipe(services={}, recursive=True))
+        site = infrastructure((self.provider,), (server,), self.key)
+        self.assertEqual(site.host("metal")[1].external_id, f"physical/{uid}")
+        self.assertEqual(site.providers["lab"].hosts, ())
+        attrs = inventory((server,))["_meta"]["hostvars"]["metal"]
+        attrs.update(group_names=["default", "infra", "platform_physical", "svc_dns_recursive"],
+                     ansible_host_key_checking=True, os_distribution="Fedora")
+        groups = {"all": ["metal"], "default": ["metal"]}
+        self.assertEqual(select("metal", {"metal": attrs}, groups, (server,))["components"], ["dns-recursive"])
+        for key, value in [("physical_uuid", "369bd7e1-ac09-49d0-b27b-cb3241ea36aa"),
+                           ("fedora_release", "98"), ("ansible_host", "192.0.2.16"), ("ansible_host_key_checking", False)]:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                select("metal", {"metal": {**attrs, key: value}}, groups, (server,))
+
+    def test_reservations_cannot_collide_with_other_machines_or_devices(self):
+        with patch.dict(machines.DEVICES, {"switch": {"ansible_host": "192.0.2.4"}}):
+            for addr in ("192.0.2.2", "192.0.2.4", "192.0.2.1", "192.0.3.1"):
+                with self.subTest(addr=addr), self.assertRaises(ValueError):
+                    inventory((replace(self.guest, address=addr),))
+
+    def test_incompatible_assignments_are_rejected_before_build(self):
+        for group in ("os_ubuntu", "control_plane_nodes", "platform_lxc", "dmz", "svc_mysql", "svc_gameap_panel",
+                      "svc_zabbix_agent", "svc_dns_authoritative"):
+            with self.subTest(group=group), self.assertRaises(ValueError):
+                replace(self.guest, groups=(*self.guest.groups, group))
+        with self.assertRaises(ValueError):
+            replace(self.guest, recipe=StandardRecipe(services={"game": Route("traffic")}, install_only=True))
+        with self.assertRaises(ConfigurationError):
+            infrastructure((), (self.guest,), self.key)

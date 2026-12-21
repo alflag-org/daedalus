@@ -1,5 +1,4 @@
 ---
-talos_dns_probe_zone: srv.alflag.internal.
 
 dns_static_records:
   srv.alflag.internal: []

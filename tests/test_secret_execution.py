@@ -14,6 +14,8 @@ import yaml
 
 from atlas_core.secrets import SecretConfigurationError, SecretResolutionError
 from commands import provision
+from talos import VerifiedHost, exclusive, OperationError
+from inventories.default.recipes import StandardRecipe
 
 
 class SecretExecutionTests(unittest.TestCase):
@@ -141,12 +143,10 @@ class SecretExecutionTests(unittest.TestCase):
 class RecipeTargetTests(unittest.TestCase):
     def setUp(self):
         directory = self.enterContext(tempfile.TemporaryDirectory())
-        config = Path(directory) / "config.yml"
-        config.touch()
-        self.enterContext(patch.object(provision, "TALOS_CONFIG", config))
+        self.enterContext(patch.object(provision, "LOCK", Path(directory) / "operation.lock"))
 
     def test_manual_run_refuses_an_active_recipe_before_resolving_anything(self):
-        with provision.recipe_lock(False), patch.object(provision, "read_target") as read, redirect_stderr(io.StringIO()):
+        with exclusive(provision.LOCK), patch.object(provision, "read_target") as read, redirect_stderr(io.StringIO()):
             self.assertEqual(provision.main(["worker"]), 2)
         read.assert_not_called()
 
@@ -193,20 +193,19 @@ class RecipeTargetTests(unittest.TestCase):
             self.assertEqual(step["recipe_machine_id"], identity)
             self.assertEqual(invocation.args[2], ["--limit", "worker", "--check"])
 
-    def test_delegation_is_bound_to_the_declared_component_address_and_machine(self):
+    def test_site_hook_rejects_drift_and_stops_on_component_failure_under_existing_lock(self):
+        uid = "92bd45a2-b69d-4a1f-8fc9-09eeafdd14f6"
         target = {"platform": "physical", "address": "192.0.2.1", "components": ["applications"],
-                  "machine_id": "92bd45a2-b69d-4a1f-8fc9-09eeafdd14f6"}
-        with patch.object(provision, "read_target", return_value=target), patch.object(
-            provision, "run", return_value=0
-        ) as run, redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):
-            for component, address, identity, expected in (
-                ("applications", "192.0.2.1", target["machine_id"], 0),
-                ("monitoring", "192.0.2.1", target["machine_id"], 2),
-                ("applications", "192.0.2.2", target["machine_id"], 2),
-                ("applications", "192.0.2.1", "369bd7e1-ac09-49d0-b27b-cb3241ea36aa", 2),
-            ):
-                status = provision.main(["--component", component, "--limit", "worker",
-                                         "--address", address, "--machine-id", identity])
-                self.assertEqual(status, expected)
-        run.assert_called_once()
-        self.assertEqual(run.call_args.kwargs["transient"]["recipe_component"], "applications")
+                  "machine_id": uid}
+        recipe = StandardRecipe(services={})
+        with exclusive(provision.LOCK), patch.object(provision, "read_target", return_value=target), patch.object(
+            provision, "run", side_effect=[0, 4]
+        ) as run, redirect_stdout(io.StringIO()):
+            for address, identity in [("192.0.2.2", uid), ("192.0.2.1", "369bd7e1-ac09-49d0-b27b-cb3241ea36aa")]:
+                with self.assertRaises(ValueError):
+                    recipe.configure(VerifiedHost("worker", address, identity))
+            run.assert_not_called()
+            with self.assertRaises(OperationError):
+                recipe.configure(VerifiedHost("worker", "192.0.2.1", uid))
+        self.assertEqual([call.kwargs["transient"]["recipe_component"] for call in run.call_args_list],
+                         ["foundation", "applications"])

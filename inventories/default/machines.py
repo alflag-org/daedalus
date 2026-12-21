@@ -1,0 +1,115 @@
+"""Reviewed allocations. Importing this module never reads keys or contacts a provider."""
+
+from dataclasses import dataclass
+import re
+
+from talos import ProxmoxProvider, Template
+
+from inventories.default.network import DEVICES, GROUPS, RESOLVERS, UBUNTU, network
+from inventories.default.recipes import DNSRecipe, StandardRecipe
+
+ATLAS = "/home/ops/.local/bin/atlas"
+
+# SHA-256 from the signed Fedora Cloud x86_64 CHECKSUM.
+def fedora45(*, node, storage, import_storage, vmid):
+    return Template(
+        name="fedora-45-1-4", release=45, build="1.4",
+        sha256="50bdc5e70f6a24f540932d15411c1c6ae9fcfa40fb990d876d83c5cc823b2ad0",
+        node=node, storage=storage, import_storage=import_storage, vmid=vmid,
+    )
+
+
+PROXMOX = ProxmoxProvider(
+    alias="proxmox", cluster="kng01-pve", url="https://proxmox.access.internal:8006",
+    tls_server_name="proxmox.alflag.org", templates=(),
+)
+
+
+@dataclass(frozen=True, kw_only=True)
+class Server:
+    name: str
+    address: str
+    zone: str
+    groups: tuple[str, ...]
+    recipe: StandardRecipe
+
+    def __post_init__(self):
+        forbidden = {
+            "default", "all", "ungrouped", "os_ubuntu", "control_plane_nodes",
+            "platform_lxc", "platform_vm", "platform_physical", "provider_proxmox",
+            "svc_mysql", "mysql_router_clients", "svc_zabbix_server", "svc_zabbix_mysql",
+            "zabbix_remote_targets", "zabbix_network_devices", "mgmt", "infra", "dmz",
+        }
+        if (not re.fullmatch(r"[a-z][a-z0-9-]{0,62}", self.name)
+                or self.name in {"localhost", *forbidden}
+                or any(not re.fullmatch(r"[a-z][a-z0-9_]*", group) for group in self.groups)
+                or forbidden.intersection(self.groups)):
+            raise ValueError("invalid Fedora target or conflicting placement")
+        if "svc_zabbix_agent" in self.groups and not self.recipe.monitoring:
+            raise ValueError("agent enrollment requires a monitoring adapter")
+        if {"svc_gameap_daemon", "svc_gameap_panel"} <= set(self.groups):
+            raise ValueError("GameAP Panel and Daemon require separate hosts")
+        if self.recipe.install_only and (
+            "svc_gameap_daemon" not in self.groups or self.recipe.services or self.recipe.on_create != "standby"
+        ):
+            raise ValueError("prepare the Daemon in standby without service bindings")
+        dns = {"svc_dns_recursive", "svc_dns_authoritative"}.intersection(self.groups)
+        if isinstance(self.recipe, DNSRecipe):
+            expected = "svc_dns_recursive" if self.recipe.recursive else "svc_dns_authoritative"
+            if dns != {expected}:
+                raise ValueError("DNS acceptance check must match the assigned role")
+        elif dns:
+            raise ValueError("DNS hosts require a DNS recipe")
+
+
+@dataclass(frozen=True, kw_only=True)
+class Guest(Server):
+    provider: ProxmoxProvider
+    template: Template
+    vmid: int
+    cores: int
+    memory_mib: int
+    disk_gib: int
+    bridge: str
+    external_scsi1: str | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class Physical(Server):
+    uuid: str
+    release: int
+
+
+def game_node(*, address, vmid, bridge, template):
+    """Inactive until the old machine is retired and the replacement is reserved."""
+    return Guest(
+        name="game-node01", address=address, zone="infra", groups=("svc_gameap_daemon",),
+        recipe=StandardRecipe(services={}, install_only=True),
+        provider=PROXMOX, template=template, vmid=vmid, bridge=bridge,
+        cores=4, memory_mib=8192, disk_gib=20,
+    )
+
+
+PROVIDERS = (PROXMOX,)
+SERVERS: tuple[Guest | Physical, ...] = ()
+
+
+def addresses(servers):
+    """Reserve addresses across the whole inventory, including unmanaged devices."""
+    result = {name: values["ansible_host"] for name, values in DEVICES.items()}
+    for name, (address, zone) in UBUNTU.items():
+        network(zone, address)
+        if name in result:
+            raise ValueError("duplicate inventory name")
+        result[name] = address
+    group_names = set(GROUPS).union(*(server.groups for server in servers))
+    for server in servers:
+        if server.name in result:
+            raise ValueError("duplicate inventory name")
+        network(server.zone, server.address)
+        result[server.name] = server.address
+    if result.keys() & group_names:
+        raise ValueError("a host cannot also be a group")
+    if len(set(result.values())) != len(result) or not set(RESOLVERS) <= result.keys():
+        raise ValueError("duplicate address or missing production resolver")
+    return result

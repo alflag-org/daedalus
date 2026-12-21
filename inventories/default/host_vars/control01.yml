@@ -3,35 +3,10 @@ ansible_become: true
 ansible_python_interpreter: /usr/bin/python3
 
 atlas_role: control
-talos_enabled: true
-talos_repository: https://github.com/alflag-org/talos.git
-talos_root: /srv/talos
-talos_python_version: "3.14.6"
-talos_operator_key_file: "{{ lookup('env', 'HOME') ~ '/.ssh/infra.pub' }}"
-# SHA-256 from the signed Fedora Cloud x86_64 CHECKSUM.
-fedora_images:
-  fedora-45-1-4:
-    release: 45
-    build: "1.4"
-    sha256: 50bdc5e70f6a24f540932d15411c1c6ae9fcfa40fb990d876d83c5cc823b2ad0
-talos_config:
-  providers:
-    proxmox:
-      type: proxmox
-      url: https://proxmox.access.internal:8006
-      cluster: kng01-pve
-      tls_server_name: proxmox.alflag.org
-      templates: {}
 atlas:
   programs:
     daedalus:
-      root: /opt/daedalus-recipes-v1
+      root: /opt/daedalus-recipes-v2
       runtime: "{{ (lookup('ansible.builtin.file', inventory_dir ~ '/../../manifest.yml') | from_yaml).commands.runtime }}"
-    talos:
-      root: "{{ talos_root }}"
-      runtime:
-        type: python
-        version: "{{ talos_python_version }}"
-        environment: talos
 
 ssh_server_enabled: true

@@ -1,8 +1,8 @@
 # Daedalus
 
-Daedalus runs Ansible through Atlas. The `provision` command applies the
-[configuration](inventories/) of one existing host. Talos owns host and image
-lifecycle, monitoring enrollment and service membership.
+Daedalus provides three Atlas commands. `provision` configures an existing
+host. `host-ctl` and `image-ctl` use the [Talos library](https://github.com/alflag-org/talos)
+to manage hosts and images. All three use the same [Python inventory](inventories/default/).
 
 ## Set up
 
@@ -13,7 +13,10 @@ mise run check
 ```
 
 CI uses the same setup and validation tasks. Unit tests cover custom program logic
-with synthetic data; verify Ansible changes and deployed behavior separately.
+with synthetic data. Verify Ansible changes and deployed behavior separately.
+Activate `.venv` before invoking Ansible tools directly so the
+[dynamic inventory](inventories/default/hosts.py) uses the project interpreter.
+Run `ansible-inventory --graph` to review membership without contacting hosts.
 
 ## New guests
 
@@ -24,8 +27,7 @@ can be created by Talos.
 ## Configure one host
 
 Use the [controller deployment](playbooks/operations/deploy-controller.yml)
-to install the versioned Daedalus release and Talos in separate Atlas Python
-environments. Put the Atlas shims on `PATH`, configure the Atlas secret provider
+to install the release and its dependencies in one Atlas Python environment. Put the Atlas shims on `PATH`, configure the Atlas secret provider
 and verify the SSH host key for each inventory address before recording it
 in the operator's `known_hosts`. Ubuntu hosts also require verified keys.
 
@@ -79,14 +81,12 @@ considerations. The [cleanup playbook](playbooks/operations/resource-cleanup.yml
 applies declared retired-resource removals; inspect the inventory declarations
 before running it. Removing a host from inventory does not destroy the machine.
 
-Atlas and Talos deployments resolve each repository's `master` on the controller
-at the start of the run. All batches use the same commit. A separate check or
-apply resolves the branch again, so it can select a newer commit. The controller
-needs Git and read access to the selected repositories.
+The controller resolves Atlas master once per run and installs the
+[Talos revision pinned by the release](requirements-ansible.txt). The controller
+needs Git and read access to both repositories. Review the [network assignments](inventories/default/network.py),
+[allocations](inventories/default/machines.py) and [recipes](inventories/default/recipes.py)
+together. Keep application settings in Ansible group and host variables.
 
-The [Talos deployment playbook](playbooks/components/talos.yml) prepares the control
-host's Talos checkout, configuration, dedicated Atlas venv, and command shims.
-Foundation convergence prepares its sources before Atlas discovers commands.
 Use `host-ctl ACTION HOST` for a declared [Fedora host](docs/fedora.md).
 The recipe supplies the provider, services and initial membership.
 Use `image-ctl status` to inspect image placements and consumers. Mutating
@@ -106,8 +106,11 @@ the matching dependencies and verifies command startup before activating the
 new registration. An existing release with a different digest is rejected.
 The controller uses the runtime in [manifest.yml](manifest.yml) for its single
 inline registration. Do not also install it under `$ATLAS_HOME/packages` or
-retain a second program exporting `provision`. Deploy this release before
-running broader controller convergence.
+retain a second program exporting any of its commands. Deploy this release before
+running broader controller convergence. During cutover, finish active operations
+and stop using earlier releases before switching registrations. Keep the
+previous installation intact for rollback. The lifecycle lock is shared by
+the three commands in this release under `$ATLAS_VAR_DIR/daedalus.lock`.
 
 The [Atlas Cluster playbook](playbooks/components/atlas-cluster.yml) prepares the
 inventory-managed Linux peers without enrolling them. The separate
