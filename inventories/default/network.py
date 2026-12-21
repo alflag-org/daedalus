@@ -53,7 +53,6 @@ FEDORA_LXC: dict[str, FedoraLXC] = {
 # Existing hosts are configuration-only. A VM group grants no lifecycle authority.
 UBUNTU = {
     "monitor01": ("10.10.10.250", "mgmt"),
-    "app01": ("10.10.21.21", "infra"),
     "mysql-shared01": ("10.10.20.221", "infra"),
     "mysql-shared02": ("10.10.20.222", "infra"),
     "workbench01": ("10.10.20.61", "infra"),
@@ -66,7 +65,7 @@ GROUPS = {
         "dns-authoritative02", "connector01", "connector02",
     ),
     "platform_vm": (
-        "monitor01", "app01",
+        "monitor01",
         "control01", "mysql-shared01", "mysql-shared02",
         "workbench01",
     ),
@@ -97,12 +96,8 @@ GROUPS = {
         "workbench01", "control01",
     ),
     "web_hosts": (),
-    "app_hosts": (
-        "app01",
-    ),
-    "svc_yomiage": (
-        "app01",
-    ),
+    "app_hosts": (),
+    "svc_yomiage": (),
     "svc_gameap_panel": (),
     "svc_github_runner": (
         "runner01",
@@ -110,7 +105,7 @@ GROUPS = {
     "svc_zabbix_server": (),
     "svc_zabbix_restored": (),
     "svc_zabbix_agent": (
-        "app01", "connector01", "connector02", "control01",
+        "connector01", "connector02", "control01",
         "dns-authoritative01", "dns-authoritative02", "dns-recursive01", "dns-recursive02",
         "mysql-shared01", "mysql-shared02",
         "runner01", "workbench01",

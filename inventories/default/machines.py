@@ -141,6 +141,13 @@ STAGING: tuple[LXCReplacement, ...] = ()
 PROVIDERS = (PROXMOX,)
 SERVERS: tuple[Guest | Physical, ...] = (
     Guest(
+        name="app01", address="10.10.21.21", zone="infra",
+        groups=("app_hosts", "svc_yomiage", "svc_zabbix_restored"),
+        recipe=StandardRecipe(services={}),
+        provider=PROXMOX, template=FEDORA, vmid=142, bridge="vmbr0", tagged=True,
+        cores=2, memory_mib=1024, disk_gib=30,
+    ),
+    Guest(
         name="game-control01", address="10.10.20.63", zone="infra",
         groups=("svc_gameap_panel", "svc_zabbix_restored"),
         recipe=StandardRecipe(services={}),
