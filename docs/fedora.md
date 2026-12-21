@@ -40,8 +40,10 @@ Add one `LXCReplacement` to `STAGING` in the [inventory](../inventories/default/
 Use the current container name as the source and reserve a distinct CTID and
 temporary IP. Verify the signed SHA256SUMS for the [Linux Containers image](https://images.linuxcontainers.org/).
 Use `python -m scripts.fedora_lxc rootfs.tar.xz fedora-ssh.tar.gz` to prepare the
-archive with a first-boot SSH service. Copy the archive to the controller,
-pin its absolute path and SHA-256 in the allocation and verify the copy. Run `host-ctl stage <source>-next` after deploying the controller.
+archive with a first-boot SSH service. Pin its SHA-256 in the allocation and
+verify the copy at the corresponding controller path. Keep the original pin
+for an existing staging container. Run `host-ctl stage <source>-next` after
+deploying the controller.
 
 The replacement installs OpenSSH and authorizes the operator key for `ops`.
 Root login and password authentication are disabled.
@@ -146,7 +148,7 @@ at a time. If acceptance fails, route traffic back to the previous guest and
 inspect any writes before resuming. Retire resources only after accepting the
 new service and its backups. Removing an allocation never destroys a VM.
 
-New Fedora allocations exclude LXC, MySQL and Router clients.
+Fedora LXC supports staging only. MySQL and Router clients remain on Ubuntu.
 The [Zabbix recovery recipe](zabbix.md#stage-a-fedora-replacement) prepares a
 standby VM. The active server recipe requires a verified restored database and
 the existing agent identity before starting services.

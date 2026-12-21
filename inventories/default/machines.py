@@ -106,6 +106,7 @@ class LXCReplacement:
     cores: int
     memory_mib: int
     disk_gib: int
+    archive_sha256: str = "7d9d5454e4bebc742f4f417c05b98869047eca9614fbaebf648c7855e387bddc"
 
     @property
     def name(self):
@@ -124,8 +125,7 @@ class LXCReplacement:
             disk_gib=self.disk_gib, bridge=self.bridge, vlan_id=ZONES[zone]["vlan_id"],
             address=f"{self.address}/{subnet.prefixlen}", gateway=ZONES[zone]["gateway"],
             dns=tuple(ips[name] for name in RESOLVERS if name != self.source), ssh_key=key,
-            archive="/var/tmp/daedalus-fedora45-3f015b91adc8.tar.gz",
-            sha256="3f015b91adc8c248955bd538aadb8851ff7370adc62f9e8b2a7e54f8a6fa0bca",
+            archive=f"/var/tmp/daedalus-fedora45-{self.archive_sha256[:12]}.tar.gz", sha256=self.archive_sha256,
         )
 
 
@@ -133,7 +133,8 @@ class LXCReplacement:
 STAGING: tuple[LXCReplacement, ...] = (
     LXCReplacement(source="dns-recursive02", address="10.10.20.244", vmid=134,
                    provider=PROXMOX, node="kng01-pve01", storage="hdd-01", template_storage="local",
-                   bridge="vmbr0", cores=2, memory_mib=2048, disk_gib=10),
+                   bridge="vmbr0", cores=2, memory_mib=2048, disk_gib=10,
+                   archive_sha256="3f015b91adc8c248955bd538aadb8851ff7370adc62f9e8b2a7e54f8a6fa0bca"),
 )
 
 
