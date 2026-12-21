@@ -26,6 +26,12 @@ class FedoraLXC:
 
 # Add a verified replacement here only at cutover.
 FEDORA_LXC: dict[str, FedoraLXC] = {
+    "connector01": FedoraLXC(
+        address="10.10.20.41", zone="infra", vmid=139, mac="bc:24:11:d7:06:71", release=45,
+    ),
+    "connector02": FedoraLXC(
+        address="10.10.20.42", zone="infra", vmid=138, mac="bc:24:11:e1:38:0d", release=45,
+    ),
     "dns-authoritative01": FedoraLXC(
         address="10.10.20.242", zone="infra", vmid=137, mac="bc:24:11:99:2d:2f", release=45,
     ),
@@ -49,8 +55,6 @@ UBUNTU = {
     "runner01": ("10.10.20.64", "infra"),
     "mysql-shared01": ("10.10.20.221", "infra"),
     "mysql-shared02": ("10.10.20.222", "infra"),
-    "connector01": ("10.10.20.41", "infra"),
-    "connector02": ("10.10.20.42", "infra"),
     "workbench01": ("10.10.20.61", "infra"),
     "control01": ("10.10.20.62", "infra"),
 }
