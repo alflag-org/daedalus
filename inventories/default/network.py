@@ -32,6 +32,9 @@ FEDORA_LXC: dict[str, FedoraLXC] = {
     "connector02": FedoraLXC(
         address="10.10.20.42", zone="infra", vmid=138, mac="bc:24:11:e1:38:0d", release=45,
     ),
+    "runner01": FedoraLXC(
+        address="10.10.20.64", zone="infra", vmid=140, mac="bc:24:11:d5:ae:22", release=45,
+    ),
     "dns-authoritative01": FedoraLXC(
         address="10.10.20.242", zone="infra", vmid=137, mac="bc:24:11:99:2d:2f", release=45,
     ),
@@ -52,7 +55,6 @@ UBUNTU = {
     "monitor01": ("10.10.10.250", "mgmt"),
     "app01": ("10.10.21.21", "infra"),
     "game-control01": ("10.10.20.63", "infra"),
-    "runner01": ("10.10.20.64", "infra"),
     "mysql-shared01": ("10.10.20.221", "infra"),
     "mysql-shared02": ("10.10.20.222", "infra"),
     "workbench01": ("10.10.20.61", "infra"),

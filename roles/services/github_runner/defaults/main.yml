@@ -14,4 +14,5 @@ services_github_runner_packages: >-
      + services_github_runner_libraries[ansible_facts.distribution] }}
 services_github_runner_libraries:
   Ubuntu: [curl, libgssapi-krb5-2, libicu-dev, libssl-dev, zlib1g]
-  Fedora: [krb5-libs, libicu, openssl-libs, zlib-ng-compat]
+  # The Runner's .NET runtime loads OpenSSL 3 when reading its registration key.
+  Fedora: [krb5-libs, libicu, openssl3-libs, zlib-ng-compat]
