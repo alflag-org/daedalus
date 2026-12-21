@@ -2,7 +2,7 @@
 - name: Require the intended notification endpoint
   ansible.builtin.assert:
     that:
-      - groups['svc_zabbix_server'] == ['monitor01']
+      - groups['svc_zabbix_server'] == [inventory_hostname]
       - zabbix_discord_webhook | default('') is match('^https://discord.com/api/webhooks/[^\s]+$')
   no_log: true
 

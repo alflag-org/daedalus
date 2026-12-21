@@ -3,13 +3,19 @@
   hosts: svc_zabbix_server
   gather_facts: true
   pre_tasks:
-    - name: Require one dedicated monitor VM
+    - name: Require the dedicated monitoring VM
       ansible.builtin.assert:
         that:
-          - groups['svc_zabbix_server'] == ['monitor01']
-          - inventory_hostname in groups['mgmt']
+          - groups['svc_zabbix_server'] == [inventory_hostname]
           - inventory_hostname in groups['platform_vm']
           - inventory_hostname in groups['provider_proxmox']
-        fail_msg: Create monitor01 and verify its MGMT address before enrollment.
-  roles:
-    - role: services/zabbix_server  # noqa role-name[path]
+          - >-
+            (ansible_facts.distribution == 'Ubuntu' and 'mgmt' in group_names) or
+            (ansible_facts.distribution == 'Fedora' and 'infra' in group_names and
+            recipe_component | default('') == 'zabbix-server' and
+            ansible_facts.product_uuid | lower == recipe_machine_id | default(''))
+  tasks:
+    - name: Configure the selected server platform
+      ansible.builtin.include_role:
+        name: services/zabbix_server  # noqa role-name[path]
+        tasks_from: "{{ 'fedora' if ansible_facts.distribution == 'Fedora' else 'main' }}"

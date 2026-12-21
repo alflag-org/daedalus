@@ -38,7 +38,7 @@
       loop: [last_success, last_failure]
 
     # Zabbix derives trigger membership from referenced items. A source member
-    # identifies this status check while its aggregate references cover monitor01.
+    # identifies this status check while its aggregate references cover the monitoring server.
     - name: Alert when recorded backup evidence becomes unavailable
       community.zabbix.zabbix_trigger:
         host_name: "{{ zabbix_api_backup_targets | first }}"

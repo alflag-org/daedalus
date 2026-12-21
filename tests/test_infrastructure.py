@@ -80,6 +80,13 @@ class SiteTests(TestCase):
             with self.subTest(group=group), self.assertRaises(ValueError):
                 replace(recovery, groups=(*recovery.groups, group))
 
+    def test_restored_server_keeps_its_agent_identity(self):
+        server = replace(self.guest, zone="infra", groups=("svc_zabbix_server",), recipe=StandardRecipe(services={}))
+        membership = ["platform_vm", "svc_zabbix_agent", *server.groups]
+        self.assertEqual(service_components({}, membership), ["zabbix-server"])
+        with self.assertRaises(ValueError):
+            replace(server, groups=(*server.groups, "svc_gameap_daemon"))
+
     def test_incompatible_assignments_are_rejected_before_build(self):
         for group in ("os_ubuntu", "control_plane_nodes", "platform_lxc", "dmz", "svc_mysql", "svc_gameap_panel",
                       "svc_zabbix_agent", "svc_dns_authoritative"):

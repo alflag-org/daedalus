@@ -23,6 +23,7 @@
             recipe_component != 'gameap-daemon' or
             ('svc_gameap_daemon' in group_names and 'svc_gameap_panel' not in group_names)
           - recipe_component != 'monitoring' or 'svc_zabbix_agent' in group_names
+          - recipe_component != 'zabbix-server' or 'svc_zabbix_server' in group_names
           - recipe_component != 'zabbix-recovery' or 'svc_zabbix_recovery' in group_names
           - recipe_component != 'applications' or application_services | default([]) | length > 0
         fail_msg: Recipe allocation or component differs from the controller inventory.

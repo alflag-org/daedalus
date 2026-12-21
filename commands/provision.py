@@ -39,6 +39,7 @@ COMPONENTS = {
     "dns-authoritative": ("services/dns", "none"),
     "gameap-daemon": ("services/gameap", "none"),
     "monitoring": ("services/zabbix-agent", "zabbix-agent"),
+    "zabbix-server": ("services/zabbix-server", "zabbix-server"),
     "zabbix-recovery": ("services/zabbix-recovery", "none"),
 }
 UBUNTU_COMPONENTS = {
@@ -46,7 +47,6 @@ UBUNTU_COMPONENTS = {
     "gameap-panel": ("services/gameap", "gameap-panel"),
     "yomiage": ("services/yomiage", "yomiage"),
     "github-runner": ("services/github-runner", "none"),
-    "zabbix-server": ("services/zabbix-server", "zabbix-server"),
 }
 
 

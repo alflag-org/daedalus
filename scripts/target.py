@@ -19,6 +19,8 @@ def service_components(host, membership):
         if host.get("application_services") or "platform_vm" not in membership or "os_ubuntu" in membership:
             raise ValueError("Zabbix recovery requires a dedicated Fedora VM")
         return ["zabbix-recovery"]
+    if "svc_zabbix_server" in membership and "os_ubuntu" not in membership:
+        return ["zabbix-server"]
     components = []
     if "svc_dns_recursive" in membership:
         components.append("dns-recursive")
@@ -64,6 +66,8 @@ def select(name, hostvars, groups, servers):
         raise ValueError("conflicting GameAP installation policy")
     result = {"address": address, "components": components}
     expected = {"default", server.zone, *server.groups}
+    if "svc_zabbix_server" in server.groups:
+        expected.add("svc_zabbix_agent")
     if isinstance(server, Guest):
         expected.update(("provider_proxmox", "platform_vm"))
         if host["proxmox_vmid"] != server.vmid or "physical_uuid" in host:

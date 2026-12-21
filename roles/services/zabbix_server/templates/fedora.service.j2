@@ -1,0 +1,39 @@
+[Unit]
+Description=Zabbix {{ item }} on Fedora
+After=network-online.target postgresql.service zabbix-ingress.service
+Requires=postgresql.service zabbix-ingress.service
+Wants=network-online.target
+{% if item == 'nginx' %}
+After=php{{ zabbix_php_version }}-fpm.service
+Requires=php{{ zabbix_php_version }}-fpm.service
+{% endif %}
+
+[Service]
+Type=exec
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=110
+{% if item != 'zabbix-server' %}
+ExecStartPre=/usr/bin/install -d -m 0700 -o 1997 -g 1995 /run/zabbix-web
+{% endif %}
+ExecStart=/usr/bin/podman run --rm --pull=never --name zbx-{{ item }} --network=host \
+    --user 1997:1995 --cap-drop=all \
+{% if item == 'zabbix-server' %}
+    --cap-add=NET_RAW --tmpfs /run/zabbix:rw,mode=1777 \
+    -v /etc/zabbix/containers/server.conf:/etc/zabbix/zabbix_server.conf:ro,Z \
+    --entrypoint /usr/sbin/zabbix_server {{ zabbix_recovery_images[0] }} \
+    --foreground -c /etc/zabbix/zabbix_server.conf
+{% elif item == 'nginx' %}
+    --cap-add=NET_BIND_SERVICE -v /run/zabbix-web:/run/zabbix-web:ro,z \
+    -v /etc/zabbix/containers/nginx.conf:/etc/nginx/nginx.conf:ro,Z \
+    --entrypoint /usr/sbin/nginx {{ zabbix_recovery_images[1] }} -g "daemon off;"
+{% else %}
+    -v /run/zabbix-web:/run/zabbix-web:rw,z \
+    -v /etc/zabbix/containers/php-fpm.conf:/etc/php/{{ zabbix_php_version }}/fpm/pool.d/zabbix.conf:ro,Z \
+    -v /etc/zabbix/containers/zabbix.conf.php:/etc/zabbix/web/zabbix.conf.php:ro,Z \
+    --entrypoint /usr/sbin/php-fpm{{ zabbix_php_version }} {{ zabbix_recovery_images[1] }} -F
+{% endif %}
+ExecStop=/usr/bin/podman stop -t 90 --ignore zbx-{{ item }}
+
+[Install]
+WantedBy=multi-user.target

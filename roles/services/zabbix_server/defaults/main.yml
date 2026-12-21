@@ -15,3 +15,4 @@ zabbix_server_platforms:
   "26.04":
     postgresql: "18"
     php: "8.5"
+zabbix_container_units: [zabbix-server, "php{{ zabbix_php_version }}-fpm", nginx]

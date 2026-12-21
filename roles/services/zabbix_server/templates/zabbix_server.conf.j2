@@ -1,4 +1,4 @@
-LogType=system
+LogType={{ 'console' if ansible_facts.distribution == 'Fedora' else 'system' }}
 PidFile=/run/zabbix/zabbix_server.pid
 SocketDir=/run/zabbix
 ListenIP=127.0.0.1,{{ ansible_host }}

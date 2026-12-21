@@ -1,0 +1,88 @@
+---
+- name: Require the restored production database before starting any services
+  ansible.builtin.command:
+    argv:
+      - runuser
+      - -u
+      - postgres
+      - --
+      - psql
+      - -XqAt
+      - --no-password
+      - -v
+      - ON_ERROR_STOP=1
+      - -d
+      - "{{ zabbix_database }}"
+      - -c
+      - >-
+        SELECT mandatory, optional, current_setting('listen_addresses'),
+        EXISTS (SELECT 1 FROM hosts WHERE host = '{{ inventory_hostname }}' AND status = 0 AND tls_accept = 2)
+        FROM dbversion
+  register: zabbix_restored_schema
+  changed_when: false
+  check_mode: false
+  failed_when: zabbix_restored_schema.rc != 0 or zabbix_restored_schema.stdout != '8000000|8000000|127.0.0.1|t'
+
+- name: Require a supported database credential
+  ansible.builtin.assert:
+    that:
+      - zabbix_db_password | length >= 24
+      - zabbix_db_password == zabbix_db_password | trim
+      - zabbix_db_password is not search('[\r\n\x00]')
+  no_log: true
+
+- name: Ensure the pinned images are present
+  ansible.builtin.import_tasks: recovery.yml
+
+- name: Maintain the restored agent without enrolling a second identity
+  ansible.builtin.import_role:
+    name: services/zabbix_agent  # noqa role-name[path]
+    tasks_from: fedora-server
+
+- name: Restrict monitoring configuration to the service containers
+  ansible.builtin.file:
+    path: /etc/zabbix/containers
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Configure the server and private frontend
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "/etc/zabbix/containers/{{ item.dest }}"
+    owner: "1997"
+    group: "1995"
+    mode: "0400"
+  loop:
+    - {src: zabbix_server.conf.j2, dest: server.conf}
+    - {src: zabbix.conf.php.j2, dest: zabbix.conf.php}
+    - {src: fedora-nginx.conf.j2, dest: nginx.conf}
+    - {src: fedora-php.conf.j2, dest: php-fpm.conf}
+  no_log: true
+  diff: false
+  register: zabbix_container_configs
+
+- name: Maintain container units with explicit entrypoints
+  ansible.builtin.template:
+    src: fedora.service.j2
+    dest: "/etc/systemd/system/{{ item }}.service"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ zabbix_container_units }}"
+  register: zabbix_container_services
+
+- name: Configure enrolled-agent ingress
+  ansible.builtin.import_tasks: ingress.yml
+
+- name: Enable the restored server and local monitoring
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: >-
+      {{ 'restarted' if item in zabbix_container_units and
+         (zabbix_container_configs.changed or zabbix_container_services.changed) else 'started' }}
+    enabled: true
+    daemon_reload: true
+  loop: "{{ ['postgresql'] + zabbix_container_units + ['zabbix-agent2'] }}"
+  when: not ansible_check_mode
