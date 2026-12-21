@@ -37,10 +37,12 @@ def service_components(host, membership):
         if "svc_gameap_panel" in membership:
             raise ValueError("GameAP Panel and Daemon require separate hosts")
         components.append("gameap-daemon")
+    if "svc_yomiage" in membership and "os_ubuntu" not in membership:
+        components.append("yomiage")
     if host.get("application_services"):
         components.append("applications")
     if "svc_zabbix_agent" in membership:
-        components.append("monitoring")
+        components.append("restored-agent" if "svc_zabbix_restored" in membership else "monitoring")
     return components
 
 
@@ -83,7 +85,7 @@ def select(name, hostvars, groups, servers):
         raise ValueError("conflicting GameAP installation policy")
     result = {"address": address, "components": components}
     expected = {"default", server.zone, *server.groups}
-    if "svc_zabbix_server" in server.groups:
+    if {"svc_zabbix_server", "svc_zabbix_restored"}.intersection(server.groups):
         expected.add("svc_zabbix_agent")
     if isinstance(server, Guest):
         expected.update(("provider_proxmox", "platform_vm"))

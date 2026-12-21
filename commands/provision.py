@@ -35,6 +35,7 @@ REQUIREMENTS = ROOT / "inventories/default/secret-requirements"
 COMPONENTS = {
     "foundation": ("foundation", "none"),
     "applications": ("services/applications", "none"),
+    "yomiage": ("services/yomiage", "yomiage"),
     "dns-recursive": ("services/dns", "none"),
     "dns-authoritative": ("services/dns", "none"),
     "connector": ("services/connector", "none"),
@@ -48,7 +49,6 @@ COMPONENTS = {
 UBUNTU_COMPONENTS = {
     "nginx": ("nginx", "none"),
     "gameap-panel": ("services/gameap", "gameap-panel"),
-    "yomiage": ("services/yomiage", "yomiage"),
 }
 
 

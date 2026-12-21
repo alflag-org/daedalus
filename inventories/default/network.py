@@ -109,6 +109,7 @@ GROUPS = {
         "runner01",
     ),
     "svc_zabbix_server": (),
+    "svc_zabbix_restored": (),
     "svc_zabbix_agent": (
         "app01", "connector01", "connector02", "control01",
         "dns-authoritative01", "dns-authoritative02", "dns-recursive01", "dns-recursive02",

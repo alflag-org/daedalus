@@ -48,6 +48,11 @@ class Server:
             raise ValueError("invalid Fedora target or conflicting placement")
         if "svc_zabbix_agent" in self.groups and not self.recipe.monitoring:
             raise ValueError("agent enrollment requires a monitoring adapter")
+        if "svc_zabbix_restored" in self.groups and (
+            not isinstance(self, Guest) or self.recipe.monitoring or self.recipe.on_create != "standby"
+            or "svc_zabbix_agent" in self.groups
+        ):
+            raise ValueError("restore an existing agent only on a standby VM without enrollment")
         if "svc_zabbix_server" in self.groups and (
             not isinstance(self, Guest) or self.groups != ("svc_zabbix_server",)
             or self.zone != "infra" or self.recipe.services or self.recipe.monitoring

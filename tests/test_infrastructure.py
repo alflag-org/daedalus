@@ -118,6 +118,15 @@ class SiteTests(TestCase):
             with self.subTest(group=group), self.assertRaises(ValueError):
                 replace(recovery, groups=(*recovery.groups, group))
 
+    def test_replacement_vm_uses_existing_agent_without_enrollment(self):
+        guest = replace(self.guest, groups=("svc_zabbix_restored", "svc_yomiage"),
+                        recipe=StandardRecipe(services={}))
+        membership = ["platform_vm", "svc_zabbix_agent", *guest.groups]
+        self.assertEqual(service_components({"application_services": ["yomiage"]}, membership),
+                         ["yomiage", "applications", "restored-agent"])
+        with self.assertRaises(ValueError):
+            replace(guest, groups=(*guest.groups, "svc_zabbix_agent"))
+
     def test_restored_server_keeps_its_agent_identity(self):
         server = replace(self.guest, zone="infra", groups=("svc_zabbix_server",), recipe=StandardRecipe(services={}))
         membership = ["platform_vm", "svc_zabbix_agent", *server.groups]

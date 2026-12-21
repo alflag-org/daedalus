@@ -43,7 +43,7 @@ def inventory(servers):
             groups.setdefault(group, []).append(server.name)
 
     result = {group: {"hosts": members} for group, members in groups.items()}
-    result["svc_zabbix_agent"]["children"] = ["svc_zabbix_server", "svc_zabbix_mysql"]
+    result["svc_zabbix_agent"]["children"] = ["svc_zabbix_server", "svc_zabbix_mysql", "svc_zabbix_restored"]
     result.update({
         "_meta": {"hostvars": variables},
         "all": {"children": ["default", "zabbix_remote_targets"]},
