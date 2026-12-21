@@ -26,6 +26,7 @@ class SiteTests(TestCase):
             recipe=StandardRecipe(services={}, install_only=True),
         )
         self.enterContext(patch.dict(network.ZONES, {"infra": {"cidr": "192.0.2.0/24", "gateway": "192.0.2.1"}}))
+        self.enterContext(patch.dict(network.FEDORA_LXC, {}, clear=True))
         self.enterContext(patch.dict(network.UBUNTU, {name: (f"192.0.2.{i}", "infra")
                                                     for i, name in enumerate(network.RESOLVERS, 2)}, clear=True))
         self.enterContext(patch.dict(network.GROUPS, {"svc_zabbix_agent": ()}, clear=True))

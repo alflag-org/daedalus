@@ -130,12 +130,7 @@ class LXCReplacement:
 
 
 # Staging allocations never join Ansible groups or production service discovery.
-STAGING: tuple[LXCReplacement, ...] = (
-    LXCReplacement(source="dns-recursive02", address="10.10.20.244", vmid=134,
-                   provider=PROXMOX, node="kng01-pve01", storage="hdd-01", template_storage="local",
-                   bridge="vmbr0", cores=2, memory_mib=2048, disk_gib=10,
-                   archive_sha256="3f015b91adc8c248955bd538aadb8851ff7370adc62f9e8b2a7e54f8a6fa0bca"),
-)
+STAGING: tuple[LXCReplacement, ...] = ()
 
 
 PROVIDERS = (PROXMOX,)
