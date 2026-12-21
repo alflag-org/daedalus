@@ -15,6 +15,10 @@ from inventories.default.network import UBUNTU
 
 
 def service_components(host, membership):
+    if "svc_zabbix_recovery" in membership:
+        if host.get("application_services") or "platform_vm" not in membership or "os_ubuntu" in membership:
+            raise ValueError("Zabbix recovery requires a dedicated Fedora VM")
+        return ["zabbix-recovery"]
     components = []
     if "svc_dns_recursive" in membership:
         components.append("dns-recursive")

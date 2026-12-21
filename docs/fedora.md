@@ -128,6 +128,6 @@ at a time. If acceptance fails, route traffic back to the previous guest and
 inspect any writes before resuming. Retire resources only after accepting the
 new service and its backups. Removing an allocation never destroys a VM.
 
-New Fedora allocations exclude LXC, MySQL, Router clients and Zabbix Server.
-Keep these on their validated platforms until their respective recovery and
-upgrade procedures have been tested.
+New Fedora allocations exclude LXC, MySQL, Router clients and active Zabbix
+servers. The [Zabbix recovery recipe](zabbix.md#stage-a-fedora-replacement)
+prepares a separate standby VM while the existing server remains authoritative.

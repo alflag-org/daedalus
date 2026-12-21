@@ -39,6 +39,7 @@ COMPONENTS = {
     "dns-authoritative": ("services/dns", "none"),
     "gameap-daemon": ("services/gameap", "none"),
     "monitoring": ("services/zabbix-agent", "zabbix-agent"),
+    "zabbix-recovery": ("services/zabbix-recovery", "none"),
 }
 UBUNTU_COMPONENTS = {
     "nginx": ("nginx", "none"),

@@ -7,7 +7,7 @@ definitions and history. Retire resources explicitly after reviewing retention.
 
 ## Prepare the VM and access
 
-The monitoring server stays on its dedicated Ubuntu VM. Use Ubuntu 24.04 or 26.04 amd64, initially
+The active monitoring server stays on its dedicated Ubuntu VM. Use Ubuntu 24.04 or 26.04 amd64, initially
 2 vCPU, 4 GiB memory and 40 GiB SSD. Verify the template, MGMT VLAN, guest address,
 SSH access and available storage before adding `monitor01` to inventory under
 `mgmt`, `os_ubuntu`, `provider_proxmox`, `platform_vm` and `svc_zabbix_server`.
@@ -282,10 +282,62 @@ local server and PostgreSQL are ready. The external service must deliver alerts
 without relying on the monitored site or Zabbix. No provider is selected
 implicitly, and existing StatusFrame configuration is untouched.
 
+## Stage a Fedora replacement
+
+Reserve the candidate address and VMID before deploying the reviewed
+[allocation](../inventories/default/machines.py). Follow the [Fedora host
+workflow](fedora.md) for the recovery guest. Its recipe stages PostgreSQL tools
+and the [pinned server and web images](../inventories/default/group_vars/svc_zabbix_recovery.yml)
+in root's Podman store. The [official containers](https://www.zabbix.com/documentation/8.0/en/manual/installation/install/containers)
+can initialize an empty database. The recovery component never starts them,
+initializes a database or requests Zabbix credentials. Keep the active server, frontend
+alias and agent destinations unchanged. Review the additional guest's DNS
+records and Atlas peer membership before applying either shared configuration.
+
+### Preserve history
+
+Rehearse with an isolated copy before scheduling downtime. Keep production
+credentials, agents and notification destinations inaccessible to the rehearsal.
+Match the source PostgreSQL major, encoding, locale and extensions. Require
+both Zabbix schema versions to match the selected release. Use a new local
+PostgreSQL cluster with peer authentication and no TCP listener. Create an
+unprivileged database owner named `zabbix` and an empty UTF-8 database from
+`template0` owned by that role. Never import the initial Zabbix schema here.
+
+For the final copy, stop the old server and quiesce frontend and API writes.
+Take a full `pg_dump -Fc` of the monitoring database on the source. Treat the
+archive as a secret. Use restricted storage, authenticated transfer and compare
+its SHA-256 with the source before restoring. Keep the old VM and its disks intact.
+On the isolated target, as the local PostgreSQL administrator, restore only
+into the newly created database. Set `verified_archive` to the verified file
+path. The following example uses a database named `zabbix`.
+
+```sh
+pg_restore --single-transaction --exit-on-error --no-owner --no-privileges \
+  --role=zabbix --dbname=zabbix < "$verified_archive"
+```
+
+Run the [read-only comparison](../roles/services/zabbix_server/files/recovery-check.sql)
+with `psql -XqAt -d zabbix` on the frozen source and the restored copy using
+the SQL file as standard input. Require both commands to succeed and their
+outputs to match. The queries scan history and trends. Compare representative
+historical values as well. On any failure, keep the target offline and inspect
+it before retrying with a fresh database. Do not use `--clean` or overwrite a
+previous restore. See [pg_restore](https://www.postgresql.org/docs/18/app-pgrestore.html).
+
+Promotion needs a separate deployment. Configure the restored owner's password
+through Atlas and verify the existing administrator login without resetting it.
+Validate the private frontend, agent PSKs, source ACLs for monitored devices,
+server ingress and notification routing
+before switching clients. Preserve Zabbix host IDs when updating interfaces.
+Only one server may poll devices or deliver alerts. Confirm fresh samples as
+well as retained history. For rollback, isolate the replacement first and
+reconcile any new writes before routing clients back to the old VM.
+
 ## Rebuild after data loss
 
-Monitoring history and UI/API changes outside inventory are disposable. This
-service does not take backups or require external backup storage. After loss,
+The service does not schedule database backups. Only if no usable copy exists
+and loss of monitoring history and manual UI/API changes has been accepted,
 create a fresh monitoring VM and reapply the server, agent and API configuration
 from inventory using the existing Atlas secrets. History starts again from the
 new deployment. Inventory-managed definitions are recreated; manual changes are

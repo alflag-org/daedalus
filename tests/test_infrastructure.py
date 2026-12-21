@@ -12,7 +12,7 @@ from inventories.default.hosts import inventory
 from inventories.default.machines import Guest, Physical
 from inventories.default.recipes import DNSRecipe, StandardRecipe
 from scripts.infrastructure import infrastructure
-from scripts.target import select
+from scripts.target import select, service_components
 
 
 class SiteTests(TestCase):
@@ -67,6 +67,18 @@ class SiteTests(TestCase):
             for addr in ("192.0.2.2", "192.0.2.4", "192.0.2.1", "192.0.3.1"):
                 with self.subTest(addr=addr), self.assertRaises(ValueError):
                     inventory((replace(self.guest, address=addr),))
+
+    def test_recovery_stays_separate_from_live_monitoring_and_traffic(self):
+        recovery = replace(self.guest, groups=("svc_zabbix_recovery",), recipe=StandardRecipe(services={}))
+        membership = ["platform_vm", *recovery.groups]
+        self.assertEqual(service_components({}, membership), ["zabbix-recovery"])
+        with self.assertRaises(ValueError):
+            service_components({"application_services": ["app"]}, membership)
+        with self.assertRaises(ValueError):
+            replace(recovery, recipe=StandardRecipe(services={"web": Route("traffic")}))
+        for group in ("svc_zabbix_server", "svc_zabbix_agent", "svc_gameap_daemon"):
+            with self.subTest(group=group), self.assertRaises(ValueError):
+                replace(recovery, groups=(*recovery.groups, group))
 
     def test_incompatible_assignments_are_rejected_before_build(self):
         for group in ("os_ubuntu", "control_plane_nodes", "platform_lxc", "dmz", "svc_mysql", "svc_gameap_panel",

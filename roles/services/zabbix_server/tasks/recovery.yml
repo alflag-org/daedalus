@@ -1,0 +1,32 @@
+---
+- name: Install native PostgreSQL restore tools and the container runtime
+  ansible.builtin.dnf5:
+    name: [postgresql-server-18.*, postgresql-18.*, podman]
+    state: present
+
+- name: Inspect the local image store without pulling during preview
+  ansible.builtin.stat:
+    path: /usr/bin/podman
+  register: zabbix_recovery_podman
+
+- name: Check for pinned server and frontend images
+  ansible.builtin.command:
+    argv: [/usr/bin/podman, image, exists, "{{ item }}"]
+  loop: "{{ zabbix_recovery_images }}"
+  register: zabbix_recovery_cached
+  changed_when: ansible_check_mode and zabbix_recovery_cached.rc == 1
+  failed_when: zabbix_recovery_cached.rc not in [0, 1]
+  check_mode: false
+  when: zabbix_recovery_podman.stat.exists
+
+# The upstream entrypoint can initialize an empty database. Never run it here.
+- name: Stage the Zabbix server and frontend without creating containers
+  ansible.builtin.command:
+    argv: [/usr/bin/podman, pull, "{{ item.item }}"]
+  loop: "{{ zabbix_recovery_cached.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when:
+    - not ansible_check_mode
+    - item.rc == 1
+  changed_when: true
