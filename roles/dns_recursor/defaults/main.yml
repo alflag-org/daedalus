@@ -11,7 +11,9 @@ dns_recursor_allowed_cidrs:
 dns_recursor_stub_zones: []
 dns_recursor_forward_zones: []
 dns_recursor_retired_config_paths: []
-dns_recursor_trust_anchor_file: /var/lib/unbound/root.key
+# Fedora chroots to /etc/unbound and ships /var/lib/unbound/root.key as a package symlink.
+dns_recursor_trust_anchor_file: >-
+  {{ dns_recursor_config_dir ~ '/anchor/root.key' if os_distribution == 'Fedora' else '/var/lib/unbound/root.key' }}
 dns_recursor_control_socket: /run/unbound.ctl
 dns_recursor_control_enabled: false
 dns_recursor_prefetch: false

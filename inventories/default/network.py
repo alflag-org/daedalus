@@ -1,5 +1,6 @@
 """Site network and membership data shared by Ansible and the Python recipes."""
 
+from dataclasses import dataclass
 from ipaddress import IPv4Address, IPv4Network
 
 ZONES = {
@@ -14,16 +15,38 @@ ZONES = {
 # Keep the list of production resolvers independent of new service assignments.
 RESOLVERS = ("dns-recursive01", "dns-recursive02")
 
+@dataclass(frozen=True, kw_only=True)
+class FedoraLXC:
+    address: str
+    zone: str
+    vmid: int
+    mac: str
+    release: int
+
+
+# Add a verified replacement here only at cutover.
+FEDORA_LXC: dict[str, FedoraLXC] = {
+    "dns-authoritative01": FedoraLXC(
+        address="10.10.20.242", zone="infra", vmid=137, mac="bc:24:11:99:2d:2f", release=45,
+    ),
+    "dns-authoritative02": FedoraLXC(
+        address="10.10.20.243", zone="infra", vmid=136, mac="bc:24:11:25:7d:dd", release=45,
+    ),
+    "dns-recursive01": FedoraLXC(
+        address="10.10.20.240", zone="infra", vmid=135, mac="bc:24:11:17:7b:f5", release=45,
+    ),
+    "dns-recursive02": FedoraLXC(
+        address="10.10.20.241", zone="infra", vmid=134, mac="bc:24:11:25:cc:d6", release=45,
+    ),
+}
+
+
 # Existing hosts are configuration-only. A VM group grants no lifecycle authority.
 UBUNTU = {
     "monitor01": ("10.10.10.250", "mgmt"),
     "app01": ("10.10.21.21", "infra"),
     "game-control01": ("10.10.20.63", "infra"),
     "runner01": ("10.10.20.64", "infra"),
-    "dns-recursive01": ("10.10.20.240", "infra"),
-    "dns-recursive02": ("10.10.20.241", "infra"),
-    "dns-authoritative01": ("10.10.20.242", "infra"),
-    "dns-authoritative02": ("10.10.20.243", "infra"),
     "mysql-shared01": ("10.10.20.221", "infra"),
     "mysql-shared02": ("10.10.20.222", "infra"),
     "connector01": ("10.10.20.41", "infra"),

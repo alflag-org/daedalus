@@ -3,9 +3,9 @@
 from dataclasses import dataclass
 import re
 
-from talos import ProxmoxProvider, Template
+from talos import Container, ProxmoxProvider, Template
 
-from inventories.default.network import DEVICES, GROUPS, RESOLVERS, UBUNTU, network
+from inventories.default.network import DEVICES, FEDORA_LXC, GROUPS, RESOLVERS, UBUNTU, ZONES, network
 from inventories.default.recipes import DNSRecipe, StandardRecipe
 
 ATLAS = "/home/ops/.local/bin/atlas"
@@ -93,6 +93,46 @@ class Physical(Server):
     release: int
 
 
+@dataclass(frozen=True, kw_only=True)
+class LXCReplacement:
+    source: str
+    address: str
+    vmid: int
+    provider: ProxmoxProvider
+    node: str
+    bridge: str
+    storage: str
+    template_storage: str
+    cores: int
+    memory_mib: int
+    disk_gib: int
+    archive_sha256: str = "7d9d5454e4bebc742f4f417c05b98869047eca9614fbaebf648c7855e387bddc"
+
+    @property
+    def name(self):
+        return self.source + "-next"
+
+    def allocation(self, ips, key):
+        if self.source not in GROUPS["platform_lxc"] or self.source not in UBUNTU:
+            raise ValueError("expected an existing Ubuntu container")
+        zone = UBUNTU[self.source][1]
+        subnet = network(zone, self.address)
+        if self.address in ips.values() or self.name in ips or self.name in GROUPS:
+            raise ValueError("staging address or name already reserved")
+        return Container(
+            name=self.name, vmid=self.vmid, node=self.node, storage=self.storage,
+            template_storage=self.template_storage, cores=self.cores, memory_mib=self.memory_mib,
+            disk_gib=self.disk_gib, bridge=self.bridge, vlan_id=ZONES[zone]["vlan_id"],
+            address=f"{self.address}/{subnet.prefixlen}", gateway=ZONES[zone]["gateway"],
+            dns=tuple(ips[name] for name in RESOLVERS if name != self.source), ssh_key=key,
+            archive=f"/var/tmp/daedalus-fedora45-{self.archive_sha256[:12]}.tar.gz", sha256=self.archive_sha256,
+        )
+
+
+# Staging allocations never join Ansible groups or production service discovery.
+STAGING: tuple[LXCReplacement, ...] = ()
+
+
 PROVIDERS = (PROXMOX,)
 SERVERS: tuple[Guest | Physical, ...] = (
     Guest(
@@ -118,6 +158,14 @@ def addresses(servers):
         if name in result:
             raise ValueError("duplicate inventory name")
         result[name] = address
+    vmids = {s.vmid for s in servers if isinstance(s, Guest)}
+    for name, ct in FEDORA_LXC.items():
+        network(ct.zone, ct.address)
+        if (name in result or name not in GROUPS.get("platform_lxc", ()) or name in GROUPS.get("platform_vm", ())
+                or ct.vmid in vmids or not re.fullmatch(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}", ct.mac)):
+            raise ValueError("invalid or conflicting container")
+        vmids.add(ct.vmid)
+        result[name] = ct.address
     group_names = set(GROUPS).union(*(server.groups for server in servers))
     for server in servers:
         if server.name in result:

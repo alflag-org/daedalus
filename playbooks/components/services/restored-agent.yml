@@ -1,0 +1,30 @@
+---
+- name: Maintain the existing agent identity on a migrated LXC
+  hosts: svc_zabbix_agent
+  gather_facts: true
+  tasks:
+    - name: Require the verified Fedora container recipe
+      ansible.builtin.assert:
+        that:
+          - recipe_component == 'restored-agent'
+          - recipe_host == inventory_hostname
+          - os_distribution == 'Fedora' and 'platform_lxc' in group_names
+
+    - name: Configure the agent using the local PSK
+      ansible.builtin.include_role:
+        name: services/zabbix_agent  # noqa role-name[path]
+        tasks_from: fedora-server
+
+    - name: Maintain the DNS statistics command
+      ansible.builtin.include_role:
+        name: services/zabbix_agent  # noqa role-name[path]
+        tasks_from: dns
+      when: zabbix_dns_statistics | default('') in ['unbound', 'nsd']
+
+    - name: Enable the restored agent
+      ansible.builtin.systemd_service:
+        name: zabbix-agent2
+        state: started
+        enabled: true
+        daemon_reload: true
+      when: not ansible_check_mode

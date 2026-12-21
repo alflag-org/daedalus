@@ -2,8 +2,8 @@
 
 [Inventory](../inventories/default/) owns addresses, placement and service
 assignments. [Talos](https://github.com/alflag-org/talos) creates individual
-QEMU guests through the Proxmox API. Daedalus configures the guest over
-SSH. Keep Proxmox nodes out of the managed guest group.
+QEMU guests and stages unprivileged LXC replacements through the Proxmox API.
+Daedalus configures the guest over SSH. Keep Proxmox nodes out of the managed guest group.
 
 ## Allocate capacity
 
@@ -33,6 +33,32 @@ their allocations and refresh the controller. Keep the old image placements
 until `image-ctl delete fedora-45-1-4` succeeds. Then remove the unused pins.
 See the [image contract](https://github.com/alflag-org/talos/blob/master/docs/recipes.md#image-recipes)
 for access requirements and recovery.
+
+## Stage an LXC replacement
+
+Add one `LXCReplacement` to `STAGING` in the [inventory](../inventories/default/machines.py).
+Use the current container name as the source and reserve a distinct CTID and
+temporary IP. Verify the signed SHA256SUMS for the [Linux Containers image](https://images.linuxcontainers.org/).
+Use `python -m scripts.fedora_lxc rootfs.tar.xz fedora-ssh.tar.gz` to prepare the
+archive with a first-boot SSH service. Pin its SHA-256 in the allocation and
+verify the copy at the corresponding controller path. Keep the original pin
+for an existing staging container. Run `host-ctl stage <source>-next` after
+deploying the controller.
+
+The replacement installs OpenSSH and authorizes the operator key for `ops`.
+Root login and password authentication are disabled.
+Verify the SSH host key independently before connecting. Staging leaves
+autostart disabled and the existing container online. The staging allocation
+is separate from production Ansible groups, DNS publication and monitoring.
+If creation is interrupted, inspect the task, archive and guest before retrying.
+Handle service state, identity transfer and cutover separately.
+
+After verifying the new service and withdrawing its predecessor, remove the
+staging entry and move the existing address from `UBUNTU` to `FEDORA_LXC`.
+Keep group membership unchanged. Record the Proxmox CTID, release and MAC
+from the verified container. Manual convergence checks its interface, hostname
+and unprivileged UID mapping. A monitored container requires its original
+agent PSK before convergence.
 
 ## VM allocation
 
@@ -129,7 +155,7 @@ at a time. If acceptance fails, route traffic back to the previous guest and
 inspect any writes before resuming. Retire resources only after accepting the
 new service and its backups. Removing an allocation never destroys a VM.
 
-New Fedora allocations exclude LXC, MySQL and Router clients.
+MySQL and Router clients remain on Ubuntu.
 The [Zabbix recovery recipe](zabbix.md#stage-a-fedora-replacement) prepares a
 standby VM. The active server recipe requires a verified restored database and
 the existing agent identity before starting services.

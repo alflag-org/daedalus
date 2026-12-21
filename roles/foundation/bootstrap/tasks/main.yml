@@ -8,19 +8,24 @@
       - >-
         os_distribution == 'Ubuntu' or
         (os_distribution == 'Fedora' and
-         (('platform_vm' in group_names and ansible_facts.virtualization_type in ['kvm', 'qemu']) or
+         ('platform_lxc' in group_names or
+          ('platform_vm' in group_names and ansible_facts.virtualization_type in ['kvm', 'qemu']) or
           ('platform_physical' in group_names and ansible_facts.virtualization_role != 'guest' and
            ansible_facts.product_uuid | lower == physical_uuid | lower)) and
          ansible_facts.distribution_major_version == fedora_release | string and
          ansible_facts.architecture == 'x86_64' and
-         ansible_facts.selinux.mode | default('') == 'enforcing')
+         ('platform_lxc' in group_names or ansible_facts.selinux.mode | default('') == 'enforcing'))
       - >-
         os_distribution == 'Ubuntu' or
         (group_names | intersect(['svc_mysql', 'mysql_router_clients']) | length == 0 and
          ('svc_zabbix_server' not in group_names or
           ('platform_vm' in group_names and 'infra' in group_names and
            groups['svc_zabbix_server'] == [inventory_hostname])))
-    fail_msg: Check OS, platform and service assignments. Fedora hosts require enforcing SELinux and a qualified service stack.
+    fail_msg: Check OS, platform and service assignments. Fedora VMs and physical hosts require enforcing SELinux.
+
+- name: Check container isolation before bootstrap
+  ansible.builtin.import_tasks: verify-lxc.yml
+  when: os_distribution == 'Fedora' and 'platform_lxc' in group_names
 
 - name: Configure distribution packages, locale and updates
   ansible.builtin.include_tasks: "{{ os_distribution | lower }}.yml"

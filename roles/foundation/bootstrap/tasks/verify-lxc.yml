@@ -1,0 +1,17 @@
+---
+- name: Read the container UID mapping
+  ansible.builtin.slurp:
+    src: /proc/self/uid_map
+  register: container_uid_map
+
+- name: Require the allocated unprivileged Fedora container
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.virtualization_type == 'lxc'
+      - ansible_facts.hostname == inventory_hostname
+      - ansible_facts.default_ipv4.address == ansible_host
+      - ansible_facts.default_ipv4.macaddress | lower == lxc_mac
+      - proxmox_vmid | int >= 100
+      - mapping[0] == '0' and mapping[1] | int > 0
+  vars:
+    mapping: "{{ (container_uid_map.content | b64decode).split() }}"

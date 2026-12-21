@@ -9,24 +9,30 @@ from talos import (
     VM, ConfigurationError, Host, Infrastructure, Machine, ManagedProvider, public_key,
 )
 
-from inventories.default.machines import ATLAS, Guest, Physical, PROVIDERS, SERVERS, addresses
-from inventories.default.network import RESOLVERS, ZONES, network
+from inventories.default.machines import ATLAS, Guest, Physical, PROVIDERS, SERVERS, STAGING, addresses
+from inventories.default.network import FEDORA_LXC, RESOLVERS, ZONES, network
 
 LOCK = get_paths().var / "daedalus.lock"
 
 
 def build():
     key = Path.home() / ".ssh/infra.pub"
-    return infrastructure(PROVIDERS, SERVERS, key)
+    return infrastructure(PROVIDERS, SERVERS, key, staging=STAGING)
 
 
-def infrastructure(providers, servers, key):
+def infrastructure(providers, servers, key, *, staging=()):
     try:
-        if any(provider.hosts for provider in providers):
+        if any(provider.hosts or provider.containers for provider in providers):
             raise ConfigurationError("assign hosts through the shared inventory")
         ips = addresses(servers)
+        occupied = {ct.vmid for ct in FEDORA_LXC.values()}
+        if any(item.vmid in occupied for item in staging) or any(
+                image.vmid in occupied for provider in providers for image in provider.templates):
+            raise ConfigurationError("existing container CTID is reserved")
         dns = tuple(ips[name] for name in RESOLVERS)
         operator_key = None
+        if staging or any(isinstance(server, Guest) for server in servers):
+            operator_key = public_key(key.read_text(encoding="utf-8").strip())
         vms = {provider.alias: [] for provider in providers}
         physical = []
         for server in servers:
@@ -36,8 +42,6 @@ def infrastructure(providers, servers, key):
                 continue
             if not isinstance(server, Guest) or server.provider not in providers:
                 raise ConfigurationError("guest has no declared provider")
-            if operator_key is None:
-                operator_key = public_key(key.read_text(encoding="utf-8").strip())
             subnet = network(server.zone, server.address)
             vm = VM(
                 name=server.name, template=server.template, vmid=server.vmid,
@@ -48,7 +52,15 @@ def infrastructure(providers, servers, key):
                 external_scsi1=server.external_scsi1,
             )
             vms[server.provider.alias].append(Host(vm, server.recipe))
-        sites = [replace(provider, hosts=tuple(vms[provider.alias])) for provider in providers]
+        containers = {provider.alias: [] for provider in providers}
+        for replacement in staging:
+            if replacement.provider not in providers:
+                raise ConfigurationError("container has no declared provider")
+            containers[replacement.provider.alias].append(replacement.allocation(ips, operator_key))
+        sites = [
+            replace(provider, hosts=tuple(vms[provider.alias]), containers=tuple(containers[provider.alias]))
+            for provider in providers
+        ]
         if physical:
             sites.append(ManagedProvider(alias="physical", hosts=tuple(physical)))
         return Infrastructure(sites, atlas=ATLAS, secrets=lambda names: load_provider().get_many(names))

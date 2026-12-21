@@ -9,7 +9,7 @@ from talos import ConfigurationError, ProxmoxProvider, Route, Template
 
 from inventories.default import machines, network
 from inventories.default.hosts import inventory
-from inventories.default.machines import Guest, Physical
+from inventories.default.machines import Guest, LXCReplacement, Physical
 from inventories.default.recipes import DNSRecipe, StandardRecipe
 from scripts.infrastructure import infrastructure
 from scripts.target import select, service_components
@@ -26,6 +26,7 @@ class SiteTests(TestCase):
             recipe=StandardRecipe(services={}, install_only=True),
         )
         self.enterContext(patch.dict(network.ZONES, {"infra": {"cidr": "192.0.2.0/24", "gateway": "192.0.2.1"}}))
+        self.enterContext(patch.dict(network.FEDORA_LXC, {}, clear=True))
         self.enterContext(patch.dict(network.UBUNTU, {name: (f"192.0.2.{i}", "infra")
                                                     for i, name in enumerate(network.RESOLVERS, 2)}, clear=True))
         self.enterContext(patch.dict(network.GROUPS, {"svc_zabbix_agent": ()}, clear=True))
@@ -44,6 +45,43 @@ class SiteTests(TestCase):
         self.assertTrue(attrs["services_gameap_daemon_install_only"])
         self.assertNotIn(key, str(data))
         self.assertNotIn("worker", data["os_ubuntu"]["hosts"])
+
+    def test_replacement_reserves_a_separate_address_and_uses_the_other_resolver(self):
+        source, peer = network.RESOLVERS
+        self.enterContext(patch.dict(network.GROUPS, {"platform_lxc": (source, peer)}))
+        self.enterContext(patch.dict(network.ZONES["infra"], {"vlan_id": 123}))
+        self.key.write_text("ssh-ed25519 " + b64encode(
+            b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + b"x" * 32).decode())
+        item = LXCReplacement(source=source, provider=self.provider, address="192.0.2.20",
+                              node="node1", bridge="lab", storage="fast", template_storage="local",
+                              vmid=112, cores=2, memory_mib=512, disk_gib=10)
+        site = infrastructure((self.provider,), (), self.key, staging=(item,))
+        ct = site.containers[item.name][1]
+        self.assertEqual(ct.dns, (network.UBUNTU[peer][0],))
+        self.assertNotIn(item.name, inventory(())["_meta"]["hostvars"])
+        for changed in (replace(item, address=network.UBUNTU[source][0]),
+                        replace(item, address=self.guest.address), replace(item, vmid=self.guest.vmid),
+                        replace(item, source="unmanaged")):
+            with self.assertRaises(ConfigurationError):
+                infrastructure((self.provider,), (self.guest,), self.key, staging=(changed,))
+
+    def test_migrated_container_requires_the_registered_interface_and_keeps_agent_identity(self):
+        ct = network.FedoraLXC(address="192.0.2.7", zone="infra", vmid=114, mac="02:03:04:05:06:07", release=99)
+        self.enterContext(patch.dict(network.FEDORA_LXC, {"resolver": ct}))
+        self.enterContext(patch.dict(network.GROUPS, {
+            "platform_lxc": ("resolver",), "svc_dns_recursive": ("resolver",), "svc_zabbix_agent": ("resolver",),
+        }))
+        data = inventory(())
+        host = data["_meta"]["hostvars"]["resolver"]
+        host.update(os_distribution="Fedora", ansible_host_key_checking=True,
+                    group_names=["platform_lxc", "provider_proxmox", "infra", "svc_dns_recursive", "svc_zabbix_agent"])
+        groups = {"all": ["resolver"], "default": ["resolver"]}
+        target = select("resolver", {"resolver": host}, groups, ())
+        self.assertEqual(target["components"], ["dns-recursive", "restored-agent"])
+        self.assertNotIn("resolver", data["os_ubuntu"]["hosts"])
+        for field, changed in (("lxc_mac", "02:03:04:05:06:08"), ("proxmox_vmid", 116)):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                select("resolver", {"resolver": {**host, field: changed}}, groups, ())
 
     def test_image_only_and_physical_inventory_need_no_operator_key(self):
         uid = "92bd45a2-b69d-4a1f-8fc9-09eeafdd14f6"

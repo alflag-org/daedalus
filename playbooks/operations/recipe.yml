@@ -15,6 +15,7 @@
           - ansible_host_key_checking | bool
           - os_distribution == 'Fedora'
           - >-
+            ('platform_lxc' in group_names and recipe_lxc_mac == lxc_mac) or
             ('platform_vm' in group_names and proxmox_vmid is defined) or
             ('platform_physical' in group_names and physical_uuid | lower == recipe_machine_id)
           - recipe_component != 'dns-recursive' or ('svc_dns_recursive' in group_names and dns_recursor_enabled | bool)
@@ -22,6 +23,7 @@
           - >-
             recipe_component != 'gameap-daemon' or
             ('svc_gameap_daemon' in group_names and 'svc_gameap_panel' not in group_names)
+          - recipe_component != 'restored-agent' or ('platform_lxc' in group_names and 'svc_zabbix_agent' in group_names)
           - recipe_component != 'monitoring' or 'svc_zabbix_agent' in group_names
           - recipe_component != 'zabbix-server' or 'svc_zabbix_server' in group_names
           - recipe_component != 'zabbix-recovery' or 'svc_zabbix_recovery' in group_names
@@ -39,11 +41,18 @@
     - name: Reject replaced hardware or a different operating system
       ansible.builtin.assert:
         that:
-          - ansible_facts.product_uuid | lower == recipe_machine_id
           - ansible_facts.distribution == 'Fedora'
           - ansible_facts.distribution_major_version == fedora_release | string
-          - ansible_facts.selinux.mode | default('') == 'enforcing'
+          - >-
+            'platform_lxc' in group_names or
+            (ansible_facts.product_uuid | lower == recipe_machine_id and ansible_facts.selinux.mode | default('') == 'enforcing')
         fail_msg: Verify the machine UUID, Fedora release and SELinux mode.
+
+    - name: Verify the LXC interface and root UID mapping before each component
+      ansible.builtin.include_role:
+        name: foundation/bootstrap  # noqa role-name[path]
+        tasks_from: verify-lxc
+      when: "'platform_lxc' in group_names and recipe_component != 'foundation'"
 
     - name: Wait for Cloud Init and inspect the completed guest
       ansible.builtin.command:

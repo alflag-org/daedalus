@@ -8,7 +8,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from inventories.default.machines import ATLAS, Guest, SERVERS, addresses
-from inventories.default.network import DEVICES, GROUPS, RESOLVERS, UBUNTU, ZONES
+from inventories.default.network import DEVICES, FEDORA_LXC, GROUPS, RESOLVERS, UBUNTU, ZONES
 
 
 def inventory(servers):
@@ -18,8 +18,13 @@ def inventory(servers):
     for name, (address, zone) in UBUNTU.items():
         groups[zone].append(name)
         variables[name] = {"ansible_host": address}
+    for name, ct in FEDORA_LXC.items():
+        groups[ct.zone].append(name)
+        groups["provider_proxmox"].append(name)
+        variables[name] = {"ansible_host": ct.address, "fedora_release": str(ct.release),
+                           "proxmox_vmid": ct.vmid, "lxc_mac": ct.mac}
     for group, members in GROUPS.items():
-        if not set(members) <= UBUNTU.keys():
+        if not set(members) <= (UBUNTU.keys() | FEDORA_LXC.keys()):
             raise ValueError("unknown existing member")
         groups[group] = list(members)
 

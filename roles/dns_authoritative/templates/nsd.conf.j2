@@ -1,5 +1,8 @@
 server:
   username: nsd
+{% if dns_authoritative_rrl_ratelimit is defined %}
+  rrl-ratelimit: {{ dns_authoritative_rrl_ratelimit }}
+{% endif %}
   zonesdir: "{{ dns_authoritative_zone_dir }}"
 {% for address in dns_authoritative_listen_addresses | unique %}
   ip-address: {{ address }}
