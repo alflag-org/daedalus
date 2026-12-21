@@ -124,15 +124,17 @@ class LXCReplacement:
             disk_gib=self.disk_gib, bridge=self.bridge, vlan_id=ZONES[zone]["vlan_id"],
             address=f"{self.address}/{subnet.prefixlen}", gateway=ZONES[zone]["gateway"],
             dns=tuple(ips[name] for name in RESOLVERS if name != self.source), ssh_key=key,
-            # Proxmox appliance catalog, fedora-44-default for amd64.
-            release=44, build="20260713",
-            sha512=("868c83c15ba476aed986f324e698ac5d80c59f49440f70036da350d2faf0b117"
-                    "435150fce853ca6d553005da86956f0b71d34b40a94456473ad09fc87395d5c9"),
+            archive="/var/tmp/daedalus-fedora45-3f015b91adc8.tar.gz",
+            sha256="3f015b91adc8c248955bd538aadb8851ff7370adc62f9e8b2a7e54f8a6fa0bca",
         )
 
 
 # Staging allocations never join Ansible groups or production service discovery.
-STAGING: tuple[LXCReplacement, ...] = ()
+STAGING: tuple[LXCReplacement, ...] = (
+    LXCReplacement(source="dns-recursive02", address="10.10.20.244", vmid=134,
+                   provider=PROXMOX, node="kng01-pve01", storage="hdd-01", template_storage="local",
+                   bridge="vmbr0", cores=2, memory_mib=2048, disk_gib=10),
+)
 
 
 PROVIDERS = (PROXMOX,)

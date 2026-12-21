@@ -38,10 +38,13 @@ for access requirements and recovery.
 
 Add one `LXCReplacement` to `STAGING` in the [inventory](../inventories/default/machines.py).
 Use the current container name as the source and reserve a distinct CTID and
-temporary IP. Check the Fedora appliance and SHA-512 against the Proxmox
-catalog. Run `host-ctl stage <source>-next` after deploying the controller.
+temporary IP. Verify the signed SHA256SUMS for the [Linux Containers image](https://images.linuxcontainers.org/).
+Use `python -m scripts.fedora_lxc rootfs.tar.xz fedora-ssh.tar.gz` to prepare the
+archive with a first-boot SSH service. Copy the archive to the controller,
+pin its absolute path and SHA-256 in the allocation and verify the copy. Run `host-ctl stage <source>-next` after deploying the controller.
 
-The replacement boots with the operator public key for initial root access.
+The replacement installs OpenSSH and authorizes the operator key for `ops`.
+Root login and password authentication are disabled.
 Verify the SSH host key independently before connecting. Staging leaves
 autostart disabled and the existing container online. The staging allocation
 is separate from production Ansible groups, DNS publication and monitoring.
