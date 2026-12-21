@@ -1,5 +1,6 @@
 """Site network and membership data shared by Ansible and the Python recipes."""
 
+from dataclasses import dataclass
 from ipaddress import IPv4Address, IPv4Network
 
 ZONES = {
@@ -13,6 +14,19 @@ ZONES = {
 
 # Keep the list of production resolvers independent of new service assignments.
 RESOLVERS = ("dns-recursive01", "dns-recursive02")
+
+@dataclass(frozen=True, kw_only=True)
+class FedoraLXC:
+    address: str
+    zone: str
+    vmid: int
+    mac: str
+    release: int
+
+
+# Add a verified replacement here only at cutover.
+FEDORA_LXC: dict[str, FedoraLXC] = {}
+
 
 # Existing hosts are configuration-only. A VM group grants no lifecycle authority.
 UBUNTU = {

@@ -53,6 +53,13 @@ is separate from production Ansible groups, DNS publication and monitoring.
 If creation is interrupted, inspect the task, archive and guest before retrying.
 Handle service state, identity transfer and cutover separately.
 
+After verifying the new service and withdrawing its predecessor, remove the
+staging entry and move the existing address from `UBUNTU` to `FEDORA_LXC`.
+Keep group membership unchanged. Record the Proxmox CTID, release and MAC
+from the verified container. Manual convergence checks its interface, hostname
+and unprivileged UID mapping. A monitored container requires its original
+agent PSK before convergence.
+
 ## VM allocation
 
 Add a `Guest` to `SERVERS` using its declared provider and template. The
@@ -148,7 +155,7 @@ at a time. If acceptance fails, route traffic back to the previous guest and
 inspect any writes before resuming. Retire resources only after accepting the
 new service and its backups. Removing an allocation never destroys a VM.
 
-Fedora LXC supports staging only. MySQL and Router clients remain on Ubuntu.
+MySQL and Router clients remain on Ubuntu.
 The [Zabbix recovery recipe](zabbix.md#stage-a-fedora-replacement) prepares a
 standby VM. The active server recipe requires a verified restored database and
 the existing agent identity before starting services.

@@ -64,6 +64,24 @@ class SiteTests(TestCase):
             with self.assertRaises(ConfigurationError):
                 infrastructure((self.provider,), (self.guest,), self.key, staging=(changed,))
 
+    def test_migrated_container_requires_the_registered_interface_and_keeps_agent_identity(self):
+        ct = network.FedoraLXC(address="192.0.2.7", zone="infra", vmid=114, mac="02:03:04:05:06:07", release=99)
+        self.enterContext(patch.dict(network.FEDORA_LXC, {"resolver": ct}))
+        self.enterContext(patch.dict(network.GROUPS, {
+            "platform_lxc": ("resolver",), "svc_dns_recursive": ("resolver",), "svc_zabbix_agent": ("resolver",),
+        }))
+        data = inventory(())
+        host = data["_meta"]["hostvars"]["resolver"]
+        host.update(os_distribution="Fedora", ansible_host_key_checking=True,
+                    group_names=["platform_lxc", "provider_proxmox", "infra", "svc_dns_recursive", "svc_zabbix_agent"])
+        groups = {"all": ["resolver"], "default": ["resolver"]}
+        target = select("resolver", {"resolver": host}, groups, ())
+        self.assertEqual(target["components"], ["dns-recursive", "restored-agent"])
+        self.assertNotIn("resolver", data["os_ubuntu"]["hosts"])
+        for field, changed in (("lxc_mac", "02:03:04:05:06:08"), ("proxmox_vmid", 116)):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                select("resolver", {"resolver": {**host, field: changed}}, groups, ())
+
     def test_image_only_and_physical_inventory_need_no_operator_key(self):
         uid = "92bd45a2-b69d-4a1f-8fc9-09eeafdd14f6"
         server = Physical(name="metal", address="192.0.2.15", zone="infra", uuid=uid, release=99,

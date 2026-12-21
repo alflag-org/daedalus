@@ -38,6 +38,7 @@ COMPONENTS = {
     "dns-recursive": ("services/dns", "none"),
     "dns-authoritative": ("services/dns", "none"),
     "gameap-daemon": ("services/gameap", "none"),
+    "restored-agent": ("services/restored-agent", "none"),
     "monitoring": ("services/zabbix-agent", "zabbix-agent"),
     "zabbix-server": ("services/zabbix-server", "zabbix-server"),
     "zabbix-recovery": ("services/zabbix-recovery", "none"),
@@ -56,8 +57,8 @@ def check_host(host):
         raise ValueError("expected a single inventory hostname")
 
 
-def component_inputs(component, host, address, machine_id, *, ubuntu=False):
-    """Bind a selected component to one inventory address and, on Fedora, its UUID."""
+def component_inputs(component, host, address, machine_id, *, ubuntu=False, mac=None):
+    """Bind a selected component to one inventory address and, on Fedora, its UUID or LXC interface."""
     check_host(host)
     available = COMPONENTS | UBUNTU_COMPONENTS if ubuntu else COMPONENTS
     if component not in available or not address:
@@ -69,7 +70,11 @@ def component_inputs(component, host, address, machine_id, *, ubuntu=False):
         "recipe_component": component,
         "recipe_playbook": f"../components/{play}.yml",
     }
-    if not ubuntu:
+    if mac is not None:
+        if ubuntu or machine_id or not re.fullmatch(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}", mac):
+            raise ValueError("invalid container identity")
+        values["recipe_lxc_mac"] = mac
+    elif not ubuntu:
         if not machine_id or not UUID(machine_id).int:
             raise ValueError("missing hardware identity")
         values["recipe_machine_id"] = str(UUID(machine_id))
@@ -295,7 +300,7 @@ def converge(host, *, dry_run=False, verified=None):
     elif target["platform"] == "vm":
         identity = guest_uuid(host)
 
-    steps = [component_inputs(component, host, address, identity, ubuntu=ubuntu)
+    steps = [component_inputs(component, host, address, identity, ubuntu=ubuntu, mac=target.get("mac"))
              for component in components]
     # A missing late credential must not leave foundation partially applied.
     resolved = resolve(name for _, required, _ in steps for name in required.values())

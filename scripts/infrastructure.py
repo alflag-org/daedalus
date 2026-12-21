@@ -10,7 +10,7 @@ from talos import (
 )
 
 from inventories.default.machines import ATLAS, Guest, Physical, PROVIDERS, SERVERS, STAGING, addresses
-from inventories.default.network import RESOLVERS, ZONES, network
+from inventories.default.network import FEDORA_LXC, RESOLVERS, ZONES, network
 
 LOCK = get_paths().var / "daedalus.lock"
 
@@ -25,6 +25,10 @@ def infrastructure(providers, servers, key, *, staging=()):
         if any(provider.hosts or provider.containers for provider in providers):
             raise ConfigurationError("assign hosts through the shared inventory")
         ips = addresses(servers)
+        occupied = {ct.vmid for ct in FEDORA_LXC.values()}
+        if any(item.vmid in occupied for item in staging) or any(
+                image.vmid in occupied for provider in providers for image in provider.templates):
+            raise ConfigurationError("existing container CTID is reserved")
         dns = tuple(ips[name] for name in RESOLVERS)
         operator_key = None
         if staging or any(isinstance(server, Guest) for server in servers):

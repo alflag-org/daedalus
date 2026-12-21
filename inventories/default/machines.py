@@ -5,7 +5,7 @@ import re
 
 from talos import Container, ProxmoxProvider, Template
 
-from inventories.default.network import DEVICES, GROUPS, RESOLVERS, UBUNTU, ZONES, network
+from inventories.default.network import DEVICES, FEDORA_LXC, GROUPS, RESOLVERS, UBUNTU, ZONES, network
 from inventories.default.recipes import DNSRecipe, StandardRecipe
 
 ATLAS = "/home/ops/.local/bin/atlas"
@@ -163,6 +163,14 @@ def addresses(servers):
         if name in result:
             raise ValueError("duplicate inventory name")
         result[name] = address
+    vmids = {s.vmid for s in servers if isinstance(s, Guest)}
+    for name, ct in FEDORA_LXC.items():
+        network(ct.zone, ct.address)
+        if (name in result or name not in GROUPS.get("platform_lxc", ()) or name in GROUPS.get("platform_vm", ())
+                or ct.vmid in vmids or not re.fullmatch(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}", ct.mac)):
+            raise ValueError("invalid or conflicting container")
+        vmids.add(ct.vmid)
+        result[name] = ct.address
     group_names = set(GROUPS).union(*(server.groups for server in servers))
     for server in servers:
         if server.name in result:

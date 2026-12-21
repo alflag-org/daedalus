@@ -11,7 +11,7 @@ from ansible.vars.hostvars import HostVars
 from ansible.vars.manager import VariableManager
 
 from inventories.default.machines import Guest, SERVERS
-from inventories.default.network import UBUNTU
+from inventories.default.network import FEDORA_LXC, UBUNTU
 
 
 def service_components(host, membership):
@@ -59,6 +59,18 @@ def select(name, hostvars, groups, servers):
         legacy = [component for group, component in host["ubuntu_components"].items()
                   if name in groups.get(group, [])]
         return {"address": address, "platform": "ubuntu", "components": legacy + components}
+
+    if name in FEDORA_LXC:
+        ct = FEDORA_LXC[name]
+        if (server or name in UBUNTU or address != ct.address or host["os_distribution"] != "Fedora"
+                or host.get("lxc_mac") != ct.mac or host.get("proxmox_vmid") != ct.vmid
+                or str(host["fedora_release"]) != str(ct.release) or "physical_uuid" in host
+                or not {"platform_lxc", "provider_proxmox", ct.zone} <= set(membership)
+                or set(membership) & {"platform_vm", "platform_physical", "control_plane_nodes",
+                                      "svc_mysql", "mysql_router_clients", "svc_zabbix_server"}):
+            raise ValueError("unexpected container allocation")
+        return {"address": address, "platform": "lxc", "mac": ct.mac,
+                "components": ["restored-agent" if c == "monitoring" else c for c in components]}
 
     if not server or address != server.address or host["os_distribution"] != "Fedora":
         raise ValueError("missing or conflicting allocation")
