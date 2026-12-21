@@ -2,8 +2,8 @@
 
 [Inventory](../inventories/default/) owns addresses, placement and service
 assignments. [Talos](https://github.com/alflag-org/talos) creates individual
-QEMU guests through the Proxmox API. Daedalus configures the guest over
-SSH. Keep Proxmox nodes out of the managed guest group.
+QEMU guests and stages unprivileged LXC replacements through the Proxmox API.
+Daedalus configures the guest over SSH. Keep Proxmox nodes out of the managed guest group.
 
 ## Allocate capacity
 
@@ -33,6 +33,20 @@ their allocations and refresh the controller. Keep the old image placements
 until `image-ctl delete fedora-45-1-4` succeeds. Then remove the unused pins.
 See the [image contract](https://github.com/alflag-org/talos/blob/master/docs/recipes.md#image-recipes)
 for access requirements and recovery.
+
+## Stage an LXC replacement
+
+Add one `LXCReplacement` to `STAGING` in the [inventory](../inventories/default/machines.py).
+Use the current container name as the source and reserve a distinct CTID and
+temporary IP. Check the Fedora appliance and SHA-512 against the Proxmox
+catalog. Run `host-ctl stage <source>-next` after deploying the controller.
+
+The replacement boots with the operator public key for initial root access.
+Verify the SSH host key independently before connecting. Staging leaves
+autostart disabled and the existing container online. The staging allocation
+is separate from production Ansible groups, DNS publication and monitoring.
+If creation is interrupted, inspect the task, archive and guest before retrying.
+Handle service state, identity transfer and cutover separately.
 
 ## VM allocation
 

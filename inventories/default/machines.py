@@ -3,9 +3,9 @@
 from dataclasses import dataclass
 import re
 
-from talos import ProxmoxProvider, Template
+from talos import Container, ProxmoxProvider, Template
 
-from inventories.default.network import DEVICES, GROUPS, RESOLVERS, UBUNTU, network
+from inventories.default.network import DEVICES, GROUPS, RESOLVERS, UBUNTU, ZONES, network
 from inventories.default.recipes import DNSRecipe, StandardRecipe
 
 ATLAS = "/home/ops/.local/bin/atlas"
@@ -91,6 +91,48 @@ class Guest(Server):
 class Physical(Server):
     uuid: str
     release: int
+
+
+@dataclass(frozen=True, kw_only=True)
+class LXCReplacement:
+    source: str
+    address: str
+    vmid: int
+    provider: ProxmoxProvider
+    node: str
+    bridge: str
+    storage: str
+    template_storage: str
+    cores: int
+    memory_mib: int
+    disk_gib: int
+
+    @property
+    def name(self):
+        return self.source + "-next"
+
+    def allocation(self, ips, key):
+        if self.source not in GROUPS["platform_lxc"] or self.source not in UBUNTU:
+            raise ValueError("expected an existing Ubuntu container")
+        zone = UBUNTU[self.source][1]
+        subnet = network(zone, self.address)
+        if self.address in ips.values() or self.name in ips or self.name in GROUPS:
+            raise ValueError("staging address or name already reserved")
+        return Container(
+            name=self.name, vmid=self.vmid, node=self.node, storage=self.storage,
+            template_storage=self.template_storage, cores=self.cores, memory_mib=self.memory_mib,
+            disk_gib=self.disk_gib, bridge=self.bridge, vlan_id=ZONES[zone]["vlan_id"],
+            address=f"{self.address}/{subnet.prefixlen}", gateway=ZONES[zone]["gateway"],
+            dns=tuple(ips[name] for name in RESOLVERS if name != self.source), ssh_key=key,
+            # Proxmox appliance catalog, fedora-44-default for amd64.
+            release=44, build="20260713",
+            sha512=("868c83c15ba476aed986f324e698ac5d80c59f49440f70036da350d2faf0b117"
+                    "435150fce853ca6d553005da86956f0b71d34b40a94456473ad09fc87395d5c9"),
+        )
+
+
+# Staging allocations never join Ansible groups or production service discovery.
+STAGING: tuple[LXCReplacement, ...] = ()
 
 
 PROVIDERS = (PROXMOX,)
