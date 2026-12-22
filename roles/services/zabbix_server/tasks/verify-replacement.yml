@@ -1,0 +1,31 @@
+---
+- name: Read the monitoring server clock after activation
+  ansible.builtin.command: date +%s
+  register: zabbix_activated
+  changed_when: false
+
+- name: Confirm fresh active checks and ICMP responses on the original host ID
+  ansible.builtin.command:
+    argv:
+      - runuser
+      - -u
+      - postgres
+      - --
+      - psql
+      - -XqAtw
+      - -d
+      - "{{ zabbix_database }}"
+      - -c
+      - >-
+        SELECT count(DISTINCT i.key_) FROM history_uint u JOIN items i USING (itemid)
+        JOIN interface a USING (hostid)
+        WHERE i.hostid = {{ zabbix_enrollment.stdout.split('|')[0] }}
+        AND a.interfaceid = {{ zabbix_enrollment.stdout.split('|')[1] }}
+        AND a.ip = '{{ hostvars[zabbix_replacement].ansible_host }}'
+        AND ((i.key_ = 'agent.ping' AND i.type = 7) OR i.key_ = 'icmpping') AND i.status = 0
+        AND u.clock > {{ zabbix_activated.stdout }} AND u.value = 1
+  register: zabbix_received
+  changed_when: false
+  until: zabbix_received.stdout == '2'
+  retries: 24
+  delay: 5

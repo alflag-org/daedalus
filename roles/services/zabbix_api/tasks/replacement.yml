@@ -1,0 +1,96 @@
+---
+- name: Preserve the existing host and all links when changing the agent address
+  vars:
+    host_id: "{{ zabbix_enrollment.stdout.split('|')[0] }}"
+    interface_id: "{{ zabbix_enrollment.stdout.split('|')[1] }}"
+    new_address: "{{ hostvars[zabbix_replacement].ansible_host }}"
+    api_url: "http://{{ ansible_host }}/api_jsonrpc.php"
+  when: zabbix_enrollment.stdout.split('|')[2] != new_address
+  no_log: true
+  block:
+    - name: Report the pending address change
+      ansible.builtin.debug:
+        msg: The existing Zabbix interface would be updated.
+      changed_when: true
+      when: ansible_check_mode
+
+    - name: Open a local API session for the address change
+      ansible.builtin.uri:
+        url: "{{ api_url }}"
+        method: POST
+        use_proxy: false
+        follow_redirects: none
+        body_format: json
+        body:
+          jsonrpc: "2.0"
+          id: 1
+          method: user.login
+          params:
+            username: Admin
+            password: "{{ zabbix_admin_password }}"
+      register: zabbix_login
+      failed_when: zabbix_login.json.result | default('') | length == 0
+      when: not ansible_check_mode
+
+    - name: Update only the enrolled interface
+      when: not ansible_check_mode
+      block:
+        # Zabbix 8 host.update drops omitted interfaces. Recheck the complete
+        # interface set after the potentially long agent build.
+        - name: Refuse a changed enrollment or additional interfaces
+          ansible.builtin.uri:
+            url: "{{ api_url }}"
+            method: POST
+            use_proxy: false
+            follow_redirects: none
+            headers:
+              Authorization: "Bearer {{ zabbix_login.json.result }}"
+            body_format: json
+            body:
+              jsonrpc: "2.0"
+              id: 4
+              method: host.get
+              params:
+                hostids: ["{{ host_id }}"]
+                output: [hostid, host]
+                selectInterfaces: [interfaceid, ip]
+          register: zabbix_current
+          failed_when: >-
+            zabbix_current.json.result | default([]) !=
+            [{'hostid': host_id, 'host': zabbix_replacement,
+              'interfaces': [{'interfaceid': interface_id, 'ip': zabbix_enrollment.stdout.split('|')[2]}]}]
+
+        - name: Set the inventory address without touching templates or credentials
+          ansible.builtin.uri:
+            url: "{{ api_url }}"
+            method: POST
+            use_proxy: false
+            follow_redirects: none
+            headers:
+              Authorization: "Bearer {{ zabbix_login.json.result }}"
+            body_format: json
+            body:
+              jsonrpc: "2.0"
+              id: 2
+              method: host.update
+              params:
+                hostid: "{{ host_id }}"
+                interfaces:
+                  - interfaceid: "{{ interface_id }}"
+                    ip: "{{ new_address }}"
+          register: zabbix_address
+          changed_when: true
+          failed_when: zabbix_address.json.result.hostids | default([]) != [host_id]
+      always:
+        - name: Close the local API session
+          ansible.builtin.uri:
+            url: "{{ api_url }}"
+            method: POST
+            use_proxy: false
+            follow_redirects: none
+            headers:
+              Authorization: "Bearer {{ zabbix_login.json.result }}"
+            body_format: json
+            body: {jsonrpc: "2.0", id: 3, method: user.logout, params: []}
+          register: zabbix_logout
+          failed_when: not zabbix_logout.json.result | default(false)
