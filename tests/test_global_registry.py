@@ -1,0 +1,160 @@
+"""Only an independently bound allocation can authorize VM removal."""
+
+import json
+from types import SimpleNamespace
+from unittest import TestCase
+from unittest.mock import patch
+from uuid import uuid4
+
+import httpx
+from talos import AuthenticationError, OperationError
+
+from inventories.default.network import ZONES
+from scripts import global_registry as registry
+
+
+class RegistryTests(TestCase):
+    def setUp(self):
+        self.guest = SimpleNamespace(
+            name="worker", address="192.0.2.14", zone="infra", cores=2, memory_mib=2048, disk_gib=10,
+            provider=SimpleNamespace(cluster="lab"), template=SimpleNamespace(node="node"), vmid=111,
+        )
+        self.slot = "lab/node/111"
+        self.target = f"{self.slot}/{uuid4()}"
+        self.enterContext(patch.dict(ZONES, infra={"gateway": "192.0.2.1", "cidr": "192.0.2.0/24"}))
+        self.records = {
+            "prefixes": [dict(id=str(uuid4()), cidr="192.0.2.0/24", location_id=str(uuid4()), vlan_id=None)],
+            "devices": [], "virtual-machines": [], "interfaces": [], "ip-addresses": [],
+        }
+        self.writes = []
+        self.lose_reply = None
+        self.enterContext(patch.object(registry, "client", lambda: httpx.Client(
+            base_url="https://registry.example/api/v1/", transport=httpx.MockTransport(self.handle))))
+
+    def call(self, action, target=None):
+        if target is None:
+            target = self.slot if action in ("reserve", "authorize") else self.target
+        return registry.lifecycle(self.guest, action, target, self.guest.name, self.guest.address)
+
+    def handle(self, request):
+        resource, _, key = request.url.path.removeprefix("/api/v1/").partition("/")
+        rows = self.records[resource]
+        if request.method == "GET" and not key:
+            return httpx.Response(200, json={"items": rows, "total": len(rows)})
+        if key:
+            row, = (item for item in rows if item["id"] == key)
+        if request.method == "GET":
+            if resource == "virtual-machines":
+                row = dict(row, interfaces=self.records["interfaces"],
+                           ip_addresses=[ip for ip in self.records["ip-addresses"] if ip["interface_id"]],
+                           related_page=dict(offset=0, has_more=dict(interfaces=False, ip_addresses=False)))
+            return httpx.Response(200, json=row)
+        self.writes.append((request.method, resource))
+        if request.method == "DELETE":
+            rows.remove(row)
+            if resource == "virtual-machines":
+                self.records["interfaces"].clear()
+                self.records["ip-addresses"][0]["interface_id"] = None
+            result = httpx.Response(204)
+        else:
+            if request.method == "POST":
+                row = dict(id=str(uuid4()), updated_at="initial")
+                rows.append(row)
+            row.update(json.loads(request.content))
+            result = httpx.Response(201 if request.method == "POST" else 200, json=row)
+        if self.writes[-1] == self.lose_reply:
+            raise httpx.ReadTimeout("private transport detail")
+        return result
+
+    def test_retry_after_lost_interface_response_reuses_verified_records(self):
+        self.call("reserve")
+        self.call("reserve")
+        self.assertEqual(self.writes, [("POST", "ip-addresses")])
+        self.assertEqual(self.records["ip-addresses"][0]["status"], "reserved")
+        self.lose_reply = ("POST", "interfaces")
+        with self.assertRaises(OperationError) as failure:
+            self.call("bind")
+        self.assertNotIn("private transport detail", str(failure.exception))
+        with self.assertRaises(OperationError):
+            self.call("bind", f"{self.slot}/{uuid4()}")
+        self.call("bind")
+        self.call("bind")
+        self.assertEqual(self.writes[1:], [("POST", "devices"), ("POST", "virtual-machines"),
+                                           ("POST", "interfaces"), ("PATCH", "ip-addresses")])
+        self.assertEqual(self.call("authorize"), dict(state="bound", target=self.target, address=self.guest.address))
+
+    def test_verified_existing_vm_can_bind_but_cannot_replace_an_incarnation(self):
+        self.call("bind")
+        self.writes.clear()
+        for action in ("reserve", "bind", "begin-delete", "release"):
+            with self.subTest(action=action), self.assertRaises(OperationError):
+                self.call(action, f"{self.slot}/{uuid4()}" if action in ("bind", "begin-delete") else None)
+        self.records["interfaces"].append(dict(id=str(uuid4()), name="operator"))
+        with self.assertRaises(OperationError):
+            self.call("authorize")
+        self.assertEqual(self.writes, [])
+
+    def test_cleanup_after_lost_delete_response_leaves_address_reserved_until_retry(self):
+        self.call("bind")
+        self.assertEqual(self.call("begin-delete")["state"], "deleting")
+        self.lose_reply = ("DELETE", "virtual-machines")
+        with self.assertRaises(OperationError):
+            self.call("release")
+        self.writes.clear()
+        self.assertEqual(self.call("authorize")["state"], "deleting")
+        for action in ("reserve", "bind"):
+            with self.assertRaises(OperationError):
+                self.call(action)
+        self.assertEqual(self.call("release"), dict(state="released", target=self.target, address=self.guest.address))
+        self.assertEqual(self.writes, [("DELETE", "ip-addresses")])
+        self.assertEqual(self.call("authorize")["state"], "absent")
+        self.call("reserve")
+
+    def test_unmanaged_address_and_other_node_reservation_are_never_adopted(self):
+        self.call("reserve")
+        ip, = self.records["ip-addresses"]
+        self.writes.clear()
+        ip["description"] = "operator notes"
+        with self.assertRaises(OperationError):
+            self.call("bind")
+        ip.update(description="daedalus reserved lab/other/111", address="192.0.2.20", dns_name="different")
+        with self.assertRaises(OperationError):
+            self.call("reserve")
+        self.assertFalse(self.writes)
+
+    def test_drift_during_removal_keeps_all_remaining_records(self):
+        self.call("bind")
+        self.call("begin-delete")
+        self.writes.clear()
+        self.records["virtual-machines"][0]["description"] = "operator notes"
+        with self.assertRaises(OperationError):
+            self.call("release")
+        self.assertFalse(self.writes)
+
+
+class TransportTests(TestCase):
+    def test_duplicated_page_does_not_hide_a_conflict(self):
+        row = dict(id=str(uuid4()))
+        transport = httpx.MockTransport(lambda r: httpx.Response(200, json={"items": [row], "total": 2}))
+        with httpx.Client(base_url="https://registry.example/", transport=transport) as client:
+            with self.assertRaises(OperationError):
+                list(registry.Registry(client).rows("devices"))
+
+    def test_credentials_are_not_sent_to_http_or_a_redirect(self):
+        with patch.object(registry, "load_provider") as load:
+            with patch.object(registry, "REGISTRY_URL", "http://registry.example"), self.assertRaises(OperationError):
+                registry.client()
+            load.assert_not_called()
+            load.return_value.get_many.side_effect = lambda names: dict(zip(names, ("fixture", "private"), strict=True))
+            requests = []
+
+            def redirect(request, **kwargs):
+                requests.append(request)
+                return httpx.Response(302, headers={"Location": "https://other.example/"}, content=b"private")
+
+            with registry.client() as session, patch.object(httpx.HTTPTransport, "handle_request", side_effect=redirect):
+                with self.assertRaises(AuthenticationError) as failure:
+                    list(registry.Registry(session).rows("devices"))
+            self.assertNotIn("private", str(failure.exception))
+            self.assertEqual(len(requests), 1)
+            self.assertEqual(requests[0].headers["CF-Access-Client-Secret"], "private")

@@ -9,6 +9,7 @@ from inventories.default.network import DEVICES, FEDORA_LXC, GROUPS, RESOLVERS, 
 from inventories.default.recipes import DNSRecipe, StandardRecipe
 
 ATLAS = "/home/ops/.local/bin/atlas"
+REGISTRY_URL = "https://registry.alflag.org"
 
 # SHA-256 from the signed Fedora Cloud x86_64 CHECKSUM.
 def fedora45(*, node, storage, import_storage, vmid):
