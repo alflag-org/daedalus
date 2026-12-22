@@ -11,6 +11,7 @@ from talos import AuthenticationError, OperationError
 
 from inventories.default.network import ZONES
 from inventories.default.placements import Placement
+from inventories.default.providers import Cluster, Hardware, provider_index
 from scripts import global_registry as registry
 
 
@@ -18,8 +19,10 @@ class RegistryTests(TestCase):
     def setUp(self):
         self.guest = SimpleNamespace(
             name="worker", address="192.0.2.14", zone="infra", cores=2, memory_mib=2048, disk_gib=10,
-            provider=SimpleNamespace(cluster="lab"), template=SimpleNamespace(node="node"), vmid=111,
+            provider=Cluster(alias="first", cluster="lab", url="https://lab.example", bridge="vmbr0"),
+            template=SimpleNamespace(node="node"), vmid=111,
         )
+        self.enterContext(patch.dict(registry.PROVIDERS, provider_index(self.guest.provider), clear=True))
         self.slot = "lab/node/111"
         self.target = f"{self.slot}/{uuid4()}"
         self.enterContext(patch.dict(ZONES, infra={"gateway": "192.0.2.1", "cidr": "192.0.2.0/24"}))
@@ -72,10 +75,8 @@ class RegistryTests(TestCase):
 
     def test_planned_vm_is_visible_only_to_create_until_binding_then_only_to_delete_during_cleanup(self):
         self.guest.name = "worker01"
-        planned = Placement("worker01", self.guest.address, self.guest.vmid)
-        with patch.object(registry, "PROXMOX", self.guest.provider), patch.dict(
-            registry.RECIPES, {"worker": object()}
-        ), patch.object(registry, "PLANNED", (planned,)):
+        planned = Placement("worker01", self.guest.address, self.guest.vmid, scope="lab")
+        with patch.dict(registry.RECIPES, {"worker": object()}), patch.object(registry, "PLANNED", (planned,)):
             self.assertEqual(registry.read_placements(), [])
             self.assertEqual(registry.read_placements(action="create", target="worker02"), [])
             self.assertEqual(registry.read_placements(action="in", target="worker01"), [])
@@ -110,16 +111,56 @@ class RegistryTests(TestCase):
         self.records["interfaces"].append(nic)
         ip = dict(id=str(uuid4()), address="192.0.2.42", status="assigned", interface_id=nic["id"], description=None)
         self.records["ip-addresses"].append(ip)
-        with patch.object(registry, "PROXMOX", self.guest.provider), patch.dict(
-            registry.RECIPES, {"edge-dns": object()}
-        ):
+        with patch.dict(registry.RECIPES, {"edge-dns": object()}):
             self.assertEqual(registry.read_placements(), [
-                Placement("edge-dns02", ip["address"], 128, "lxc", nic["mac_address"]),
+                Placement("edge-dns02", ip["address"], 128, "lxc", nic["mac_address"], scope="lab"),
             ])
             self.records["ip-addresses"].append(dict(ip, id=str(uuid4()), address="192.0.2.43"))
             with self.assertRaises(OperationError):
                 registry.read_placements()
         self.assertEqual(self.writes, [])
+
+    def test_registry_keeps_same_vmid_and_physical_owners_separate_across_scopes(self):
+        second = Cluster(alias="second", cluster="west", url="https://west.example", bridge="vmbr1")
+        rack = Hardware(alias="rack", source_scope="lab", hosts=())
+        uid = str(uuid4())
+        for i, (source, scope, identity) in enumerate((
+            ("proxmox", "lab", "qemu:111"), ("proxmox", "west", "qemu:111"), ("smbios", "lab", uid),
+        ), 1):
+            machine, nic = str(uuid4()), str(uuid4())
+            vm = source == "proxmox"
+            self.records["virtual-machines" if vm else "devices"].append(
+                dict(id=machine, name=f"worker0{i}", source=source, source_scope=scope, source_id=identity))
+            self.records["interfaces"].append(dict(id=nic, virtual_machine_id=machine if vm else None,
+                                                   device_id=None if vm else machine, mac_address=None))
+            self.records["ip-addresses"].append(dict(id=str(uuid4()), address=f"192.0.2.{i+10}",
+                                                      status="assigned", interface_id=nic, description=None))
+        with patch.dict(registry.PROVIDERS, provider_index(second, rack)), patch.dict(
+            registry.RECIPES, {"worker": object()}
+        ):
+            east, west, physical = registry.read_placements()
+            self.assertEqual((east.vmid, west.vmid), (111, 111))
+            self.assertEqual([p.provider.alias for p in (east, west, physical)], ["first", "second", "rack"])
+            self.assertEqual(physical.uuid, uid)
+            self.records["virtual-machines"][1]["name"] = east.name
+            with self.assertRaisesRegex(OperationError, "ambiguous managed host"):
+                registry.read_placements()
+        self.assertEqual(self.writes, [])
+
+    def test_pending_slot_cannot_move_to_another_cluster(self):
+        second = Cluster(alias="second", cluster="west", url="https://west.example", bridge="vmbr1")
+        self.guest.name = "worker01"
+        self.call("reserve")
+        planned = Placement(self.guest.name, self.guest.address, self.guest.vmid, scope="west")
+        with patch.dict(registry.PROVIDERS, provider_index(second)), patch.dict(
+            registry.RECIPES, {"worker": object()}
+        ), patch.object(registry, "PLANNED", (planned,)):
+            with self.assertRaisesRegex(OperationError, "differs from reservation"):
+                registry.read_placements(action="create", target=self.guest.name)
+            self.records["virtual-machines"].append(dict(id=str(uuid4()), name=self.guest.name, source="proxmox",
+                                                         source_scope="west", source_id="qemu:111"))
+            with self.assertRaisesRegex(OperationError, "pending allocation conflicts"):
+                registry.read_placements()
 
     def test_retry_after_lost_interface_response_reuses_verified_records(self):
         self.call("reserve")

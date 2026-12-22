@@ -8,9 +8,10 @@ import httpx
 from atlas_core.secrets import load_provider
 from talos import AuthenticationError, OperationError
 
-from inventories.default.machines import PROXMOX, REGISTRY_URL
-from inventories.default.network import ZONES, network
+from inventories.default.machines import REGISTRY_URL
+from inventories.default.network import network
 from inventories.default.placements import PLANNED, Placement
+from inventories.default.providers import PROVIDERS
 from inventories.default.recipes import RECIPES, family
 
 
@@ -96,52 +97,56 @@ def one(items):
 
 def registered(api, *, action=None, target=None):
     """Read only scoped assets. A reservation or a deletion is never an apply target."""
-    cluster = PROXMOX.cluster
     interfaces = {row["id"]: row for row in api.rows("interfaces")}
     addresses = {}
     pending = {}
     for row in api.rows("ip-addresses"):
         marker = (row["description"] or "").split()
         if (len(marker) == 3 and marker[0] == "daedalus"
-                and marker[1] in ("reserved", "deleting") and marker[2].startswith(cluster + "/")):
+                and marker[1] in ("reserved", "deleting") and ("proxmox", marker[2].split("/", 1)[0]) in PROVIDERS):
             name = row["dns_name"]
             require(name not in pending, "conflicting pending allocations")
-            _, node, vmid, *uid = marker[2].split("/")
+            scope, node, vmid, *uid = marker[2].split("/")
             require(node and vmid.isdecimal() and len(uid) == (1 if marker[1] == "deleting" else 0),
                     "invalid pending allocation")
             if uid:
                 identifier(uid[0])
-            pending[name] = (marker[1], Placement(name, row["address"], int(vmid)))
+            pending[name] = (marker[1], Placement(name, row["address"], int(vmid), scope=scope))
             continue
         if row["status"] != "assigned" or not row["interface_id"] or ip_address(row["address"]).version != 4:
             continue
         nic = interfaces.get(row["interface_id"])
         require(nic, "interface changed during inventory read")
-        owner = nic["virtual_machine_id"] or nic["device_id"]
+        owner = ("proxmox", nic["virtual_machine_id"]) if nic["virtual_machine_id"] else ("smbios", nic["device_id"])
         addresses.setdefault(owner, []).append((row["address"], nic["mac_address"]))
 
     placements = []
-    for resource, source in (("virtual-machines", "proxmox"), ("devices", "smbios")):
-        for row in api.rows(resource, source=source, source_scope=cluster):
-            require(row["source"] == source and row["source_scope"] == cluster, "asset outside requested scope")
+    names = set()
+    for source, scope in PROVIDERS:
+        resource = "virtual-machines" if source == "proxmox" else "devices"
+        for row in api.rows(resource, source=source, source_scope=scope):
+            require(row["source"] == source and row["source_scope"] == scope, "asset outside requested scope")
             name = row["name"]
             if family(name) not in RECIPES:
                 continue
+            require(name not in names, "ambiguous managed host")
+            names.add(name)
+            binding = one(addresses.get((source, row["id"]), ()))
             if name in pending:
                 _, placement = pending[name]
-                require(source == "proxmox" and row["source_id"] == f"qemu:{placement.vmid}"
-                        and not addresses.get(row["id"]), "pending allocation conflicts with a registered host")
+                require(source == "proxmox" and scope == placement.scope
+                        and row["source_id"] == f"qemu:{placement.vmid}" and not binding,
+                        "pending allocation conflicts with a registered host")
                 continue
-            binding = one(addresses.get(row["id"], ()))
             require(binding, "expected an assigned IPv4 address for a managed host")
             address, mac = binding
             if source == "smbios":
-                placements.append(Placement(name, address, kind="physical", uuid=identifier(row["source_id"])))
+                placements.append(Placement(name, address, scope=scope, kind="physical", uuid=identifier(row["source_id"])))
                 continue
             match = re.fullmatch(r"(qemu|lxc):([1-9][0-9]*)", row["source_id"])
             require(match, "invalid Proxmox source ID")
             kind, vmid = match.groups()
-            placements.append(Placement(name, address, int(vmid), kind, mac if kind == "lxc" else None))
+            placements.append(Placement(name, address, int(vmid), kind, mac if kind == "lxc" else None, scope=scope))
 
     if action == "create":
         if target in pending:
@@ -151,7 +156,8 @@ def registered(api, *, action=None, target=None):
         if planned:
             if target in pending:
                 require(planned == pending[target][1], "planned VM differs from reservation")
-            require(planned.kind == "qemu" and (not existing or existing == planned),
+            require(planned.kind == "qemu" and ("proxmox", planned.scope) in PROVIDERS
+                    and (not existing or existing == planned),
                     "planned VM differs from Registry")
             if not existing:
                 placements.append(planned)
@@ -202,14 +208,14 @@ class Allocation:
         self.node_fields = dict(source="proxmox", source_scope=guest.provider.cluster,
                                 source_id=f"node:{guest.template.node}")
         self.vm_fields = dict(source="proxmox", source_scope=guest.provider.cluster, source_id=f"qemu:{guest.vmid}")
-        cidr = str(network(guest.zone, guest.address))
+        cidr = str(network(guest.provider.zones, guest.zone, guest.address))
         prefix = one(p for p in api.rows("prefixes", q=cidr) if p["cidr"] == cidr)
         require(prefix, "register the inventory prefix first")
         self.prefix = prefix["id"]
         self.location = identifier(prefix["location_id"])
         if prefix["vlan_id"] is not None:
             vlan = api.request("GET", "vlans", identifier(prefix["vlan_id"]))
-            require(vlan["location_id"] == self.location and vlan["vid"] == ZONES[guest.zone]["vlan_id"],
+            require(vlan["location_id"] == self.location and vlan["vid"] == guest.provider.zones[guest.zone]["vlan_id"],
                     "prefix VLAN differs from inventory")
         self.node = asset(api, "devices", guest.template.node, self.node_fields)
         if self.node:

@@ -22,9 +22,14 @@ def host_entry(server, recipe):
     attrs = {
         **dict.fromkeys(recipe.host_flags, True),
         "ansible_host": server.address,
+        "provider_alias": server.provider.alias,
         "recipe_family": family(server.name),
         "recipe_components": list(recipe.components),
     }
+    if server.provider.zones != ZONES:
+        attrs["network_zones"] = server.provider.zones
+    if server.provider.resolvers != RESOLVERS:
+        attrs["network_dns_resolver_hosts"] = list(server.provider.resolvers)
     groups = [server.zone, *recipe.groups(server)]
     if isinstance(server, Ubuntu):
         groups.extend(("os_ubuntu", "provider_proxmox", "platform_lxc" if server.lxc else "platform_vm"))

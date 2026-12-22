@@ -17,6 +17,7 @@ from commands import provision
 from talos import VerifiedHost, exclusive, OperationError
 from inventories.default.assignments import Assignment
 from inventories.default.placements import Placement, physical, ubuntu
+from inventories.default.providers import PROVIDERS, Cluster, provider_index
 from inventories.default.recipe import Recipe
 
 
@@ -208,7 +209,10 @@ class RecipeTargetTests(unittest.TestCase):
 
     def test_service_prepares_all_members_then_stops_before_the_next_member_on_failure(self):
         recipe = Recipe(machine=ubuntu, assignments=(Assignment("workers", ("applications",)),))
-        self.read.return_value = [Placement("worker01", "192.0.2.1"), Placement("worker02", "192.0.2.2")]
+        provider = Cluster(alias="lab", cluster="demo", url="https://lab.example", bridge="vmbr0")
+        self.enterContext(patch.dict(PROVIDERS, provider_index(provider)))
+        self.read.return_value = [Placement("worker01", "192.0.2.1", 110, scope="demo"),
+                                  Placement("worker02", "192.0.2.2", 111, scope="demo")]
         targets = {
             host.name: dict(platform="ubuntu", address=host.address, components=recipe.components)
             for host in self.read.return_value

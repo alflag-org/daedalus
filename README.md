@@ -111,7 +111,8 @@ needs Git and read access to both repositories. Review [network assignments](inv
 alongside the [service recipes](inventories/default/recipes/). Keep application settings in Ansible group and host variables.
 
 Use `host-ctl ACTION HOST` for a declared [Fedora host](docs/fedora.md).
-The recipe supplies the provider, services and initial membership.
+The Registry source and scope select the [provider](inventories/default/providers.py).
+The family recipe supplies assignments and initial membership.
 Use `image-ctl status` to inspect image placements and consumers. Mutating
 commands take effect immediately. Controller deployment tests startup with
 `--help` and leaves hosts and images unchanged.
@@ -133,7 +134,8 @@ inline registration. Do not also install it under `$ATLAS_HOME/packages` or
 retain a second program exporting any of its commands. Deploy this release before
 running broader controller convergence. During cutover, finish active operations
 and stop using earlier releases before switching registrations. Keep the
-previous installation intact for rollback. The lifecycle lock is shared by
+previous archive for rollback. Redeploy it with its pinned dependencies to
+roll back the shared Python environment and registration together. The lifecycle lock is shared by
 the three commands in this release under `$ATLAS_VAR_DIR/daedalus.lock`.
 
 The [Atlas Cluster playbook](playbooks/components/atlas-cluster.yml) prepares the

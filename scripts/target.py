@@ -48,7 +48,7 @@ def select(name, hostvars, groups, members, service=None):
         result["external_id"] = slot_for(server)
     elif isinstance(server, Physical):
         result["machine_id"] = str(UUID(server.uuid))
-        result["external_id"] = f"physical/{server.uuid}"
+        result["external_id"] = f"{server.provider.scope}/{result['machine_id']}"
     return result
 
 
