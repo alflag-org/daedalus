@@ -10,6 +10,7 @@ from inventories.default.components import COMPONENTS, Recipe
 from inventories.default.network import DEVICES, RESOLVERS, ZONES, network
 
 ATLAS = "/home/ops/.local/bin/atlas"
+REGISTRY_URL = "https://registry.alflag.org"
 
 
 # SHA-256 from the signed Fedora Cloud x86_64 CHECKSUM.

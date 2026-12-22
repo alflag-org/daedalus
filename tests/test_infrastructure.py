@@ -40,6 +40,7 @@ class SiteTests(TestCase):
         attrs = data["_meta"]["hostvars"]["worker"]
         provider, target = site.host("worker")
         self.assertEqual(provider.alias, "lab")
+        self.assertTrue(callable(target.recipe.lifecycle))
         self.assertEqual((target.address, target.vm.vmid), (attrs["ansible_host"], attrs["proxmox_vmid"]))
         self.assertEqual((target.vm.address, target.vm.gateway), ("192.0.2.10/24", "192.0.2.1"))
         self.assertEqual(target.vm.dns, ("192.0.2.2", "192.0.2.3"))
@@ -55,6 +56,7 @@ class SiteTests(TestCase):
         servers = (*self.resolvers, controller, self.guest)
         site = infrastructure((self.provider,), servers, self.key)
         self.assertEqual(site.host("control")[1].vm.vmid, controller.vmid)
+        self.assertIsNone(site.host("control")[1].recipe.lifecycle)
         self.assertEqual(inventory(servers)["control_plane_nodes"]["hosts"], ["control"])
         with patch("scripts.infrastructure.SERVERS", servers), patch("scripts.infrastructure.build", return_value=site):
             operations = build_host_operations()
@@ -104,6 +106,7 @@ class SiteTests(TestCase):
                           recipe=Recipe(components=("foundation", "dns-recursive")))
         site = infrastructure((self.provider,), (*self.resolvers, server), self.key)
         self.assertEqual(site.host("metal")[1].external_id, f"physical/{uid}")
+        self.assertIsNone(site.host("metal")[1].recipe.lifecycle)
         self.assertEqual(site.providers["lab"].hosts, ())
         attrs = inventory((*self.resolvers, server))["_meta"]["hostvars"]["metal"]
         attrs.update(group_names=["default", "infra", "platform_physical", "svc_dns_recursive"],

@@ -22,7 +22,8 @@ Run `ansible-inventory --graph` to review membership without contacting hosts.
 
 Use [Fedora host recipes](docs/fedora.md) for new VMs and explicitly allocated preinstalled machines. Existing Ubuntu VMs
 and containers retain their inventory assignments. Only explicit allocations
-can be created by Talos.
+can be created by Talos. Prepare [Global Registry](docs/fedora.md#global-registry)
+before using `host-ctl create` or `host-ctl delete` on a managed VM.
 
 ## Configure one host
 

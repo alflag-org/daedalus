@@ -1,6 +1,7 @@
 """Join reviewed site allocations to the Talos lifecycle library."""
 
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 
 from atlas_core import get_paths
@@ -12,6 +13,7 @@ from talos import (
 from inventories.default.machines import ATLAS, FedoraLXC, Guest, Physical, PROVIDERS, Ubuntu, addresses
 from inventories.default.network import RESOLVERS, ZONES, network
 from inventories.default.recipes import SERVERS, STAGING
+from scripts.global_registry import lifecycle
 
 LOCK = get_paths().var / "daedalus.lock"
 
@@ -65,7 +67,12 @@ def infrastructure(providers, servers, key, *, staging=()):
                 gateway=ZONES[server.zone]["gateway"], dns=dns, ssh_key=operator_key,
                 external_scsi1=server.external_scsi1, cpu_model=server.cpu_model,
             )
-            vms[server.provider.alias].append(Host(vm, server.recipe))
+            recipe = server.recipe
+            if not server.controller:
+                if recipe.lifecycle is not None:
+                    raise ConfigurationError("VM allocation is managed by Global Registry")
+                recipe = replace(recipe, lifecycle=partial(lifecycle, server))
+            vms[server.provider.alias].append(Host(vm, recipe))
         containers = {provider.alias: [] for provider in providers}
         for replacement in staging:
             if replacement.provider not in providers:

@@ -7,7 +7,7 @@ Daedalus configures the guest over SSH. Keep Proxmox nodes out of the managed gu
 
 ## Allocate capacity
 
-For Proxmox, reserve a free VMID and address, including devices that configure their own IP.
+For Proxmox, select an unused VMID and address. Account for devices that configure their own IP.
 Choose a node, import storage, image storage and a bridge or VNet for the zone.
 Register one [Proxmox API token](https://github.com/alflag-org/talos#provider-credentials)
 per provider in Atlas. Scope permissions to the managed resources and operations.
@@ -68,11 +68,37 @@ after the hostname prefix. Include new files in the [inventory](../inventories/d
 The [GameAP allocation](../inventories/default/recipes/game.py) shows the inputs.
 Set `tagged=True` on a VLAN-aware bridge to use the zone's VLAN ID.
 Leave it unset for an untagged interface or a VNet.
-Select a reserved IPv4 address from one [network zone](../inventories/default/network.py).
+Select an available IPv4 address from one [network zone](../inventories/default/network.py).
 The controller derives its prefix, gateway, production resolvers and the
 operator's Cloud-Init key from `~/.ssh/infra.pub`. Keep this key stable.
 Review DNS publication and cluster membership before applying shared roles.
 Only explicit server allocations grant lifecycle authority.
+
+## Global Registry
+
+For managed VMs, `host-ctl` uses [Global Registry](https://github.com/alflag-org/global-registry)
+under the controller lock. Keep the desired addresses in inventory. Register each
+exact network prefix in the correct Registry location before creating VMs.
+A linked VLAN must match the inventory zone. The adapter uses the prefix's
+location for a new hypervisor record. It retains the hypervisor on VM removal.
+
+Allow a [Cloudflare Access service token](https://github.com/alflag-org/global-registry/blob/master/docs/deployment.md#machine-access)
+and store its ID and secret as `global_registry.access_client_id` and
+`global_registry.access_client_secret` in Atlas. Controller deployment and
+`provision` do not contact Registry. Physical hosts, the controller and LXC
+staging have no VM allocation hook.
+
+`create` reserves the address before cloning and binds the verified VM UUID
+and its interface before configuration. For an existing running VM, rerun
+`create` to register it and reapply its recipe. Reconcile pre-existing manual
+or imported records first. A matching name alone never grants ownership.
+
+The [adapter](../scripts/global_registry.py) uses the descriptions of its IP,
+VM and interface records to track ownership and pending deletion. Leave
+those fields intact. Coordinate edits and run one controller at a time.
+After an interrupted write, inspect the Registry audit log and the live guest
+before repeating the same operation. A VM missing without a recorded deletion
+requires investigation. Avoid deleting records manually to unblock a retry.
 
 ## Define the host recipe
 
@@ -87,7 +113,7 @@ requires a monitoring adapter. For a replacement VM with an existing agent
 identity, restore the original PSK before convergence and use `restored-agent`
 on a standby guest. See the
 [Talos adapter contract](https://github.com/alflag-org/talos/blob/master/docs/recipes.md)
-for evidence and recovery rules. A VM needs a lifecycle adapter for deletion.
+for ownership and recovery rules. Daedalus supplies the VM allocation hook.
 
 ## Build and verify a host
 
@@ -142,9 +168,11 @@ Withdrawal covers every declared service and waits for drain. Starting a VM
 keeps it out of service. Repeating `create` preserves a deliberate withdrawal
 and never starts a stopped guest.
 
-`host-ctl delete worker01` withdraws services, stops the VM, verifies a backup,
-removes the guest, unregisters monitoring and releases the allocation. It
-requires the independent allocation record to match the live VM identity.
+Arrange any required backups separately before running `host-ctl delete worker01`.
+The command does not create or check backups. It verifies the Registry allocation
+against the live VM before draining services, stops the VM and records deletion
+intent. It removes the guest, confirms absence, unregisters monitoring and
+releases the Registry records, with the IP address last.
 The recipe stays in Git. A later `create` needs the reservation to be available
 and creates a fresh VM. Restore application data separately.
 
