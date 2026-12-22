@@ -18,7 +18,8 @@ description = "Validate workflows and lint all YAML, playbooks, and roles"
 run = """
 actionlint
 .venv/bin/yamllint .
-PATH="$PWD/.venv/bin:$PATH" ansible-lint playbooks roles
+# Syntax checks run offline, without Registry credentials.
+ANSIBLE_INVENTORY="$PWD/tests/lint.ini" PATH="$PWD/.venv/bin:$PATH" ansible-lint playbooks roles
 """
 
 [tasks.test]
