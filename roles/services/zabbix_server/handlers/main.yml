@@ -14,6 +14,7 @@
 - name: Apply Zabbix ingress
   ansible.builtin.systemd_service:
     name: zabbix-ingress
-    state: restarted
+    # Restarting this required unit also stops the monitoring services.
+    state: reloaded
     daemon_reload: true
   when: not ansible_check_mode

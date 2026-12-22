@@ -100,6 +100,30 @@ readiness and edge connection counts through existing active agents.
 measures connectivity to the edge. StatusFrame continues to cover independent
 external availability.
 
+## Replace an enrolled Fedora VM
+
+Use the [agent replacement operation](../playbooks/operations/zabbix-replace-agent.yml)
+when a Fedora VM takes over an existing Zabbix host name. Stop the previous
+agent first. Keep the original Zabbix host and its encrypted registration.
+Allocate the replacement in Talos with `svc_zabbix_restored` and verify its
+SSH host key. Run from the controller with exactly the replacement and the
+active monitoring server in scope.
+
+```bash
+provision playbooks/operations/zabbix-replace-agent.yml \
+  --limit game-node01,monitor02 \
+  --required-secrets inventories/default/secret-requirements/zabbix-replace-agent.yml --dry-run
+```
+
+Repeat without `--dry-run` after reviewing the allocation. The operation
+checks the running VM UUID, restores the host's unique TLS key from the
+monitoring database and updates the existing agent interface by ID. It
+retains the host's history and templates. It also reconciles the monitoring
+server's ingress from inventory. Verify that the original host receives
+fresh active checks and ICMP data. A failed acceptance check can follow
+a successful address change. Inspect both endpoints before retrying.
+Routine host convergence uses the restored local key.
+
 ## Synchronize with a restricted token
 
 Initial API configuration uses the administrator because retention, users,

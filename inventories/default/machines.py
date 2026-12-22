@@ -187,7 +187,7 @@ SERVERS: tuple[Guest | Physical, ...] = (
         cores=2, memory_mib=2048, disk_gib=30,
     ),
     Guest(
-        name="game-node01", address="10.10.20.65", zone="infra", groups=("svc_gameap_daemon",),
+        name="game-node01", address="10.10.20.65", zone="infra", groups=("svc_gameap_daemon", "svc_zabbix_restored"),
         recipe=StandardRecipe(services={}, install_only=True),
         provider=PROXMOX, template=FEDORA, vmid=132, bridge="vmbr0", tagged=True,
         cores=4, memory_mib=8192, disk_gib=20,

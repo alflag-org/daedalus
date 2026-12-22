@@ -21,6 +21,7 @@
       Type=oneshot
       RemainAfterExit=yes
       ExecStart=/usr/sbin/nft --file /etc/zabbix/ingress.nft
+      ExecReload=/usr/sbin/nft --file /etc/zabbix/ingress.nft
       [Install]
       WantedBy=multi-user.target
     owner: root
@@ -73,6 +74,6 @@
   ansible.builtin.systemd_service:
     name: zabbix-ingress
     enabled: true
-    state: "{{ 'restarted' if zabbix_server_ingress_table.rc != 0 else 'started' }}"
+    state: "{{ 'reloaded' if zabbix_server_ingress_table.rc != 0 else 'started' }}"
     daemon_reload: true
   when: not ansible_check_mode

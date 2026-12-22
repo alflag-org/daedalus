@@ -1,0 +1,92 @@
+---
+- name: Restore one enrolled Fedora VM without replacing its Zabbix host
+  hosts: all
+  gather_facts: false
+  any_errors_fatal: true
+  vars:
+    zabbix_monitor: "{{ groups['svc_zabbix_server'] | first }}"
+    zabbix_replacement: "{{ ansible_play_hosts_all | difference(groups['svc_zabbix_server']) | first }}"
+    ansible_remote_tmp: /dev/shm
+  tasks:
+    - name: Require only the monitoring server and one declared replacement
+      ansible.builtin.assert:
+        that:
+          - groups['svc_zabbix_server'] | length == 1
+          - ansible_play_hosts_all | length == 2
+          - zabbix_monitor in ansible_play_hosts_all
+          - zabbix_replacement in groups['svc_zabbix_restored']
+          - zabbix_replacement in groups['platform_vm']
+          - zabbix_replacement is match('^[a-z][a-z0-9-]*$')
+          - ansible_host_key_checking | bool
+          - ansible_connection | default('ssh') in ['ssh', 'smart']
+
+    - name: Verify volatile staging before transferring any credentials
+      ansible.builtin.command:
+        argv: [stat, -f, -c, '%T', /dev/shm]
+      register: zabbix_staging
+      check_mode: false
+      changed_when: false
+      failed_when: zabbix_staging.stdout != 'tmpfs'
+
+    - name: Check the VM against the running Talos allocation
+      when: inventory_hostname == zabbix_replacement
+      block:
+        - name: Read the running VM identity on the controller
+          ansible.builtin.command:
+            argv:
+              - "{{ ansible_playbook_python }}"
+              - -c
+              - "import sys; from commands.provision import guest_uuid; print(guest_uuid(sys.argv[1]))"
+              - "{{ inventory_hostname }}"
+            chdir: "{{ playbook_dir }}/../.."
+          delegate_to: localhost
+          become: false
+          register: zabbix_vm
+          check_mode: false
+          changed_when: false
+
+        - name: Inspect the replacement
+          ansible.builtin.setup:
+
+        - name: Reject an unexpected machine before transferring credentials
+          ansible.builtin.assert:
+            that:
+              - ansible_facts.hostname == inventory_hostname
+              - ansible_facts.product_uuid | lower == zabbix_vm.stdout | lower
+              - ansible_facts.default_ipv4.address == ansible_host
+              - ansible_facts.distribution == 'Fedora'
+              - ansible_facts.distribution_major_version == fedora_release | string
+              - ansible_facts.selinux.mode | default('') == 'enforcing'
+
+    - name: Identify the existing encrypted agent on the monitoring server
+      ansible.builtin.include_role:
+        name: services/zabbix_server  # noqa role-name[path]
+        tasks_from: replacement
+      when: inventory_hostname == zabbix_monitor
+
+    - name: Restore the matching agent only
+      ansible.builtin.include_role:
+        name: services/zabbix_agent  # noqa role-name[path]
+        tasks_from: replacement
+      when: inventory_hostname == zabbix_replacement
+
+    - name: Apply the enrolled source addresses
+      ansible.builtin.include_role:
+        name: services/zabbix_server  # noqa role-name[path]
+        tasks_from: ingress
+      when: inventory_hostname == zabbix_monitor
+
+    - name: Flush pending agent configuration before testing delivery
+      ansible.builtin.meta: flush_handlers
+
+    - name: Retarget the existing interface
+      ansible.builtin.include_role:
+        name: services/zabbix_api  # noqa role-name[path]
+        tasks_from: replacement
+      when: inventory_hostname == zabbix_monitor
+
+    - name: Verify delivery to the original Zabbix host
+      ansible.builtin.include_role:
+        name: services/zabbix_server  # noqa role-name[path]
+        tasks_from: verify-replacement
+      when: inventory_hostname == zabbix_monitor and not ansible_check_mode

@@ -1,0 +1,36 @@
+---
+# The API does not return an existing PSK. Read only the unique enrolled identity
+# from the local database. Never transfer the database or the other agents' keys.
+- name: Require one enabled agent with an exclusive PSK and one main interface
+  ansible.builtin.command:
+    argv:
+      - runuser
+      - -u
+      - postgres
+      - --
+      - psql
+      - -XqAtw
+      - -v
+      - ON_ERROR_STOP=1
+      - -d
+      - "{{ zabbix_database }}"
+      - -c
+      - >-
+        SELECT h.hostid, i.interfaceid, i.ip, h.tls_psk
+        FROM hosts h JOIN interface i USING (hostid)
+        WHERE h.host = '{{ zabbix_replacement }}' AND h.status = 0
+        AND h.tls_accept = 2 AND h.tls_connect = 2
+        AND h.tls_psk_identity = 'provisioning/' || h.host
+        AND i.type = 1 AND i.main = 1 AND i.useip = 1
+        AND NOT EXISTS (SELECT FROM interface a WHERE a.hostid = h.hostid AND a.interfaceid <> i.interfaceid)
+        AND NOT EXISTS (SELECT FROM hosts other WHERE other.hostid <> h.hostid
+          AND (other.tls_psk_identity = h.tls_psk_identity OR lower(other.tls_psk) = lower(h.tls_psk)))
+        AND NOT EXISTS (SELECT FROM interface other WHERE other.hostid <> h.hostid
+          AND other.ip = '{{ hostvars[zabbix_replacement].ansible_host }}')
+  register: zabbix_enrollment
+  changed_when: false
+  check_mode: false
+  no_log: true
+  failed_when: >-
+    zabbix_enrollment.rc != 0 or zabbix_enrollment.stdout_lines | length != 1 or
+    not zabbix_enrollment.stdout is match('^[0-9]+[|][0-9]+[|][0-9.]+[|]([0-9a-fA-F]{2}){32,256}$')

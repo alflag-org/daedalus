@@ -1,0 +1,22 @@
+---
+- name: Check for a previously restored agent key
+  ansible.builtin.stat:
+    path: /etc/zabbix/agent2.psk
+    checksum_algorithm: sha256
+  register: zabbix_existing_key
+  no_log: true
+
+- name: Use only the enrolled key for this VM
+  vars:
+    zabbix_agent_psks: "{{ {inventory_hostname: hostvars[zabbix_monitor].zabbix_enrollment.stdout.split('|')[3]} }}"
+  no_log: true
+  block:
+    - name: Refuse to overwrite a different local identity
+      ansible.builtin.assert:
+        that:
+          - zabbix_existing_key.stat.isreg
+          - zabbix_existing_key.stat.checksum in [zabbix_agent_psk | hash('sha256'), (zabbix_agent_psk ~ '\n') | hash('sha256')]
+      when: zabbix_existing_key.stat.exists
+
+    - name: Install and activate the existing encrypted agent identity
+      ansible.builtin.include_tasks: main.yml

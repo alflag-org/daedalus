@@ -1,3 +1,0 @@
----
-# Keep the previous monitoring installation intact for rollback.
-zabbix_managed: true
