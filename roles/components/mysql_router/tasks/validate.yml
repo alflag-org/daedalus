@@ -40,30 +40,25 @@
       - json
   register: mysql_router_health_validation
   changed_when: false
-  failed_when: false
   no_log: true
   retries: 30
   delay: 2
-  until: >-
-    mysql_router_health_validation.rc == 0
-    and (mysql_router_health_validation.stdout | from_json).service | bool
-    and (mysql_router_health_validation.stdout | from_json).metadata_cache | bool
-    and (mysql_router_health_validation.stdout | from_json).rw.reachable | bool
-    and (mysql_router_health_validation.stdout | from_json).ro.reachable | bool
-    and (mysql_router_health_validation.stdout | from_json).split.reachable | bool
+  vars:
+    mysql_router_health: "{{ mysql_router_health_validation.stdout | from_json }}"
+  until:
+    - mysql_router_health_validation.rc == 0
+    - mysql_router_health.service | bool
+    - mysql_router_health.metadata_cache | bool
+    - mysql_router_health.rw.reachable | bool
+    - mysql_router_health.ro.reachable | bool
+    - mysql_router_health.split.reachable | bool
 
 - name: Require correct Router backend roles
   ansible.builtin.assert:
     that:
-      - mysql_router_health_validation.rc == 0
-      - mysql_router_health.service | bool
-      - mysql_router_health.metadata_cache | bool
-      - mysql_router_health.rw.reachable | bool
       - mysql_router_health.rw.backend.read_only | int == 0
-      - mysql_router_health.ro.reachable | bool
       - not mysql_router_require_secondary | bool or mysql_router_health.ro.backend.read_only | int == 1
-      - mysql_router_health.split.reachable | bool
-    fail_msg: MySQL Router did not expose healthy RW, RO, and split endpoints with the expected backend roles.
+    fail_msg: MySQL Router endpoints selected unexpected backend roles.
   vars:
     mysql_router_health: "{{ mysql_router_health_validation.stdout | from_json }}"
 

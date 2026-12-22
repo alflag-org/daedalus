@@ -1,28 +1,19 @@
 ---
-- name: Require both members on the same distribution for database convergence
-  ansible.builtin.assert:
-    that:
-      - ansible_play_hosts_all | sort == groups['svc_mysql'] | sort
-      - groups['svc_mysql'] | map('extract', hostvars, ['ansible_facts', 'distribution']) | unique | length == 1
-
-- name: Validate shared MySQL platform secrets and inventory
+- name: Require the complete two-member database deployment
   ansible.builtin.assert:
     that:
       - groups['svc_mysql'] | length == 2
-      - groups['mysql_router_clients'] | length > 0
-      - mysql_replicaset_admin_password is defined
-      - mysql_replicaset_admin_password | string | length > 0
-      - mysql_router_bootstrap_password is defined
-      - mysql_router_bootstrap_password | string | length > 0
-      - mysql_backup_password is defined
-      - mysql_backup_password | string | length > 0
-      - mysql_router_monitor_password is defined
-      - mysql_router_monitor_password | string | length > 0
-    fail_msg: >-
-      Define the ReplicaSet administrator, Router bootstrap, physical backup,
-      and MySQL monitoring secrets
-      before converging svc_mysql.
-    quiet: true
+      - ansible_play_hosts_all | sort == groups['svc_mysql'] | sort
+      - groups['svc_mysql'] | map('extract', hostvars, ['ansible_facts', 'distribution']) | unique | length == 1
+
+- name: Require shared MySQL credentials before changing either server
+  ansible.builtin.assert:
+    that:
+      - mysql_replicaset_admin_password | default('') | length > 0
+      - mysql_router_bootstrap_password | default('') | length > 0
+      - mysql_backup_password | default('') | length > 0
+      - mysql_router_monitor_password | default('') | length > 0
+  no_log: true
 
 - name: Resolve ReplicaSet administrator source addresses from inventory
   ansible.builtin.set_fact:
@@ -93,31 +84,17 @@
   loop: "{{ mysql_router_client_addresses }}"
   run_once: true
 
-- name: Validate the complete shared database list
+- name: Validate declared databases and accounts on each member before local changes
   ansible.builtin.set_fact:
-    mysql_managed_databases: >-
-      {{
-        mysql_server_databases
-        | mysql_validate_databases
-      }}
-  run_once: true
-
-- name: Validate the complete shared account list
-  ansible.builtin.set_fact:
-    mysql_managed_users: >-
-      {{
-        (mysql_server_users + mysql_platform_users)
-        | mysql_validate_accounts
-      }}
+    mysql_managed_databases: "{{ mysql_server_databases | mysql_validate_databases }}"
+    mysql_managed_users: "{{ (mysql_server_users + mysql_platform_users) | mysql_validate_accounts }}"
+  any_errors_fatal: true
   no_log: true
-  run_once: true
 
 - name: Apply the MySQL 8.4 server  # noqa role-name[path]
   ansible.builtin.include_role:
     name: components/mysql_server
   vars:
-    mysql_server_required_secret_vars:
-      - mysql_replicaset_admin_password
     mysql_server_local_bootstrap_users: "{{ mysql_replicaset_bootstrap_users }}"
 
 - name: Converge the InnoDB ReplicaSet  # noqa role-name[path]

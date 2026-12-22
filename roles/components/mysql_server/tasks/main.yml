@@ -1,7 +1,22 @@
 ---
-- name: Validate mysql-server inputs
-  ansible.builtin.include_tasks:
-    file: preflight.yml
+- name: Validate mysql-server identity
+  ansible.builtin.assert:
+    that:
+      - mysql_server_id | int > 0
+      - mysql_server_report_host is string
+      - mysql_server_report_host | length > 0
+      - mysql_server_bind_address is string
+      - mysql_server_bind_address | length > 0
+    fail_msg: Every MySQL node requires a positive server_id, a stable report_host, and a bind address.
+
+- name: Require local bootstrap account identities and credentials
+  ansible.builtin.assert:
+    that:
+      - item.name | default('') | length > 0
+      - item.host | default('') | length > 0
+      - lookup('ansible.builtin.vars', item.password_var, default='') | length > 0
+  loop: "{{ mysql_server_local_bootstrap_users }}"
+  no_log: true
 
 - name: Install mysql-server
   ansible.builtin.include_tasks:
