@@ -52,7 +52,6 @@ FEDORA_LXC: dict[str, FedoraLXC] = {
 
 # Existing hosts are configuration-only. A VM group grants no lifecycle authority.
 UBUNTU = {
-    "monitor01": ("10.10.10.250", "mgmt"),
     "workbench01": ("10.10.20.61", "infra"),
 }
 
@@ -62,7 +61,6 @@ GROUPS = {
         "dns-authoritative02", "connector01", "connector02",
     ),
     "platform_vm": (
-        "monitor01",
         "workbench01",
     ),
     "control_plane_nodes": (),
