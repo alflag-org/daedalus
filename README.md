@@ -37,15 +37,19 @@ provision --service dns-recursive --dry-run
 provision --service dns-recursive
 ```
 
-Each [service](inventories/default/recipes/) declares its members and their
-shared recipe. For example, [dns.py](inventories/default/recipes/dns.py)
-defines separate recipes for authoritative and recursive DNS. Each member
-runs its recipe's components in order. The inventory derives Ansible groups
-from the components. Additional `operation_groups` select targets for explicit
-playbooks and never schedule work during routine convergence.
+Find a host in [recipes/](inventories/default/recipes/) by hostname prefix.
+The `members` in a recipe share the same ordered list of
+[services](inventories/default/services.py). For example,
+[app.py](inventories/default/recipes/app.py) assigns Yomiage to `app01`.
+To inspect all resolved steps without contacting a host, read
+`recipe_components` in the output of `inventories/default/hosts.py --host app01`.
 
-Use `provision --help` to list available services. To configure just one
-member, supply its exact hostname as in `provision dns-recursive01 --dry-run`.
+- `provision app01 --dry-run` selects the complete recipe on that host.
+- `provision --service app --dry-run` selects just that service across all
+  matching recipes. Each host also runs its shared `before` and `after` steps.
+- `operations` only assigns targets for explicit playbooks.
+
+Use `provision --help` to list available service names.
 A service run holds one lock, checks the selected inventory and resolves all
 declared secrets before starting the first component. Each component receives
 only its own inputs. Members run one at a time in declaration order. The first

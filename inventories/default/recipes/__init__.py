@@ -1,4 +1,4 @@
-"""Service recipes in inventory order. Staging stays outside production groups."""
+"""Host assignments in inventory order. Staging stays outside production groups."""
 
 from inventories.default.machines import LXCReplacement
 
@@ -12,12 +12,12 @@ from .mysql import SHARED
 from .runner import RUNNER
 from .workbench import WORKBENCH
 
-SERVICES = (
+RECIPES = (
     WORKBENCH, CONNECTOR, RUNNER, AUTHORITATIVE, RECURSIVE, CONTROL,
     SHARED, APP, PANEL, DAEMON, MONITOR,
 )
 
-# Keep Ansible batch order independent of membership. Unlisted services follow in inventory order.
+# Keep Ansible batch order independent of membership. Unlisted recipes follow in inventory order.
 GROUP_ORDER = {
     "platform_lxc": (RUNNER, RECURSIVE, AUTHORITATIVE),
     "cloudflare_ssh_targets": (CONNECTOR, WORKBENCH, RECURSIVE),

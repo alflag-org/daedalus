@@ -1,10 +1,11 @@
-from inventories.default.components import Recipe
-from inventories.default.machines import FEDORA, Guest, PROXMOX, Service
+from inventories.default import services
+from inventories.default.machines import FEDORA, Guest, PROXMOX
+from inventories.default.recipe import Recipe
 
-PANEL = Service(
-    name="gameap-panel",
-    recipe=Recipe(components=("foundation", "restored-agent")),
-    operation_groups=("svc_gameap_panel",),
+PANEL = Recipe(
+    before=("foundation",),
+    after=("restored-agent",),
+    operations=(services.GAMEAP_PANEL,),
     members=(
         Guest(
             name="game-control01", address="10.10.20.63", zone="infra",
@@ -14,9 +15,11 @@ PANEL = Service(
     ),
 )
 
-DAEMON = Service(
-    name="gameap-daemon",
-    recipe=Recipe(components=("foundation", "gameap-daemon", "restored-agent"), install_only=True),
+DAEMON = Recipe(
+    before=("foundation",),
+    apply=(services.GAMEAP_DAEMON,),
+    after=("restored-agent",),
+    install_only=True,
     members=(
         Guest(
             name="game-node01", address="10.10.20.65", zone="infra",

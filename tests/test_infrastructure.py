@@ -7,10 +7,11 @@ from unittest.mock import patch
 
 from talos import ConfigurationError, OperationError, ProxmoxProvider, Route, Template
 
-from inventories.default import machines, network
-from inventories.default.components import Recipe
+from inventories.default import machines, network, services
 from inventories.default.hosts import inventory
-from inventories.default.machines import FedoraLXC, Guest, LXCReplacement, Physical, Service, Ubuntu
+from inventories.default.machines import FedoraLXC, Guest, LXCReplacement, Physical, Ubuntu
+from inventories.default.recipe import Recipe, service_targets
+from inventories.default.services import Operation, Service
 from scripts.infrastructure import build_host_operations, infrastructure
 from scripts.target import select
 
@@ -24,13 +25,9 @@ class SiteTests(TestCase):
             name="worker", address="192.0.2.10", zone="infra",
             provider=self.provider, template=self.image, vmid=111, bridge="lab", cores=2, memory_mib=2048, disk_gib=10,
         )
-        self.daemon = Service(
-            name="daemon", members=(self.guest,),
-            recipe=Recipe(components=("foundation", "gameap-daemon"), install_only=True),
-        )
+        self.daemon = Recipe(members=(self.guest,), apply=(services.GAMEAP_DAEMON,), install_only=True)
         self.enterContext(patch.dict(network.ZONES, {"infra": {"cidr": "192.0.2.0/24", "gateway": "192.0.2.1"}}))
-        self.resolvers = Service(
-            name="resolvers", recipe=Recipe(components=("foundation",)),
+        self.resolvers = Recipe(
             members=tuple(Ubuntu(name=name, address=f"192.0.2.{i}", zone="infra", lxc=True)
                           for i, name in enumerate(network.RESOLVERS, 2)),
         )
@@ -55,25 +52,56 @@ class SiteTests(TestCase):
         self.key.write_text("ssh-ed25519 " + b64encode(
             b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + b"x" * 32).decode())
         peer = replace(self.guest, name="peer", address="192.0.2.11", vmid=112)
-        service = replace(self.daemon, members=(self.guest, peer))
-        site = infrastructure((self.provider,), (self.resolvers, service), self.key)
-        self.assertEqual(inventory((self.resolvers, service))["svc_gameap_daemon"]["hosts"], ["worker", "peer"])
+        recipe = replace(self.daemon, members=(self.guest, peer))
+        site = infrastructure((self.provider,), (self.resolvers, recipe), self.key)
+        self.assertEqual(inventory((self.resolvers, recipe))["svc_gameap_daemon"]["hosts"], ["worker", "peer"])
         for server, other in ((self.guest, peer), (peer, self.guest)):
             _, target = site.host(server.name)
             with self.assertRaisesRegex(OperationError, "host differs"):
                 target.recipe.lifecycle("authorize", target.external_id, other.name, other.address)
 
+    def test_colocated_services_share_one_allocation_and_limit_the_selected_steps(self):
+        first = Service("resolver", ("dns-recursive",))
+        second = Service("tunnel", ("connector",))
+        one = FedoraLXC(name="one", address="192.0.2.5", zone="infra", vmid=111,
+                        mac="02:03:04:05:06:07", release=99)
+        two = replace(one, name="two", address="192.0.2.6", vmid=112, mac="02:03:04:05:06:08")
+        both = Recipe(members=(one,), apply=(first, second), after=("restored-agent",))
+        recipes = (self.resolvers, both, Recipe(members=(two,), apply=(second,)))
+        data = inventory(recipes)
+        self.assertEqual(service_targets(recipes), {"resolver": ["one"], "tunnel": ["one", "two"]})
+        self.assertEqual(data["svc_dns_recursive"]["hosts"], ["one"])
+        self.assertEqual(data["svc_connector"]["hosts"], ["one", "two"])
+        host = data["_meta"]["hostvars"]["one"]
+        host.update(os_distribution="Fedora", ansible_host_key_checking=True,
+                    group_names=["default", "platform_lxc", "provider_proxmox", "infra",
+                                 "svc_dns_recursive", "svc_connector", "svc_zabbix_agent"])
+        groups = {"all": ["one"], "default": ["one"]}
+        self.assertEqual(select("one", {"one": host}, groups, recipes)["components"],
+                         ["foundation", "dns-recursive", "connector", "restored-agent"])
+        self.assertEqual(select("one", {"one": host}, groups, recipes, "tunnel")["components"],
+                         ["foundation", "connector", "restored-agent"])
+        with self.assertRaises(ValueError):
+            select("one", {"one": host}, groups, recipes, "unknown")
+        with self.assertRaises(ValueError):
+            replace(both, apply=(first, services.DNS_AUTHORITATIVE))
+        with self.assertRaises(ValueError):
+            replace(both, apply=(first, first))
+        with self.assertRaisesRegex(ValueError, "dedicated CI host"):
+            replace(both, apply=(services.GITHUB_RUNNER, second))
+
     def test_controller_reservation_is_not_a_power_target(self):
         self.key.write_text("ssh-ed25519 " + b64encode(
             b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + b"x" * 32).decode())
         controller = replace(self.guest, name="control", vmid=112, address="192.0.2.11", controller=True)
-        control = Service(name="control", recipe=Recipe(components=("foundation",)), members=(controller,))
-        services = (self.resolvers, control, self.daemon)
-        site = infrastructure((self.provider,), services, self.key)
+        control = Recipe(members=(controller,), apply=(services.GAMEAP_DAEMON,))
+        recipes = (self.resolvers, control, self.daemon)
+        self.assertEqual(service_targets(recipes), {"gameap-daemon": ["worker"]})
+        site = infrastructure((self.provider,), recipes, self.key)
         self.assertEqual(site.host("control")[1].vm.vmid, controller.vmid)
         self.assertIsNone(site.host("control")[1].recipe.lifecycle)
-        self.assertEqual(inventory(services)["control_plane_nodes"]["hosts"], ["control"])
-        with patch("scripts.infrastructure.SERVICES", services), patch("scripts.infrastructure.build", return_value=site):
+        self.assertEqual(inventory(recipes)["control_plane_nodes"]["hosts"], ["control"])
+        with patch("scripts.infrastructure.RECIPES", recipes), patch("scripts.infrastructure.build", return_value=site):
             operations = build_host_operations()
         with self.assertRaises(ConfigurationError):
             operations.host("control")
@@ -100,8 +128,7 @@ class SiteTests(TestCase):
     def test_migrated_container_requires_the_registered_interface_and_keeps_agent_identity(self):
         ct = FedoraLXC(name="resolver", address="192.0.2.7", zone="infra", vmid=114,
                        mac="02:03:04:05:06:07", release=99)
-        dns = Service(name="dns", members=(ct,),
-                      recipe=Recipe(components=("foundation", "restored-agent", "dns-recursive")))
+        dns = Recipe(members=(ct,), apply=(services.DNS_RECURSIVE,), after=("restored-agent",))
         data = inventory((self.resolvers, dns))
         host = data["_meta"]["hostvars"]["resolver"]
         host.update(os_distribution="Fedora", ansible_host_key_checking=True,
@@ -109,7 +136,7 @@ class SiteTests(TestCase):
                                  "svc_dns_recursive", "svc_zabbix_agent"])
         groups = {"all": ["resolver"], "default": ["resolver"]}
         target = select("resolver", {"resolver": host}, groups, (dns,))
-        self.assertEqual(target["components"], list(dns.recipe.components))
+        self.assertEqual(target["components"], list(dns.components))
         self.assertNotIn("resolver", data["os_ubuntu"]["hosts"])
         for field, changed in (("lxc_mac", "02:03:04:05:06:08"), ("proxmox_vmid", 116),
                                ("recipe_components", ["foundation", "monitoring"])):
@@ -119,7 +146,7 @@ class SiteTests(TestCase):
     def test_image_only_and_physical_inventory_need_no_operator_key(self):
         uid = "92bd45a2-b69d-4a1f-8fc9-09eeafdd14f6"
         server = Physical(name="metal", address="192.0.2.15", zone="infra", uuid=uid, release=99)
-        dns = Service(name="dns", members=(server,), recipe=Recipe(components=("foundation", "dns-recursive")))
+        dns = Recipe(members=(server,), apply=(services.DNS_RECURSIVE,))
         site = infrastructure((self.provider,), (self.resolvers, dns), self.key)
         self.assertEqual(site.host("metal")[1].external_id, f"physical/{uid}")
         self.assertIsNone(site.host("metal")[1].recipe.lifecycle)
@@ -142,8 +169,8 @@ class SiteTests(TestCase):
                     inventory((self.resolvers, replace(self.daemon, members=(guest,))))
 
     def test_operation_groups_do_not_schedule_panel_or_enrollment(self):
-        recipe = Recipe(components=("foundation", "restored-agent"))
-        panel = replace(self.daemon, operation_groups=("svc_gameap_panel",), recipe=recipe)
+        panel = Recipe(members=(self.guest,), operations=(services.GAMEAP_PANEL,), after=("restored-agent",))
+        self.assertEqual(panel.components_for("gameap-panel"), ("foundation", "restored-agent"))
         data = inventory((self.resolvers, panel))
         self.assertEqual(data["svc_gameap_panel"]["hosts"], ["worker"])
         self.assertEqual(data["svc_zabbix_restored"]["hosts"], ["worker"])
@@ -155,33 +182,30 @@ class SiteTests(TestCase):
         self.assertEqual(select("worker", {"worker": host}, groups, (panel,))["components"],
                          ["foundation", "restored-agent"])
         with self.assertRaises(ValueError):
-            replace(recipe, components=(*recipe.components, "monitoring"))
+            replace(panel, after=("restored-agent", "monitoring"))
 
     def test_monitoring_and_recovery_stay_isolated(self):
-        for step in ("zabbix-server", "zabbix-recovery"):
-            recipe = Recipe(components=("foundation", step))
-            with self.subTest(step=step), self.assertRaises(ValueError):
-                replace(self.daemon, recipe=replace(recipe, services={"web": Route("traffic")}))
-            with self.subTest(step=step), self.assertRaises(ValueError):
-                replace(self.daemon, recipe=replace(recipe, components=(*recipe.components, "restored-agent")))
+        for service in (services.ZABBIX_SERVER, services.ZABBIX_RECOVERY):
+            recipe = Recipe(members=(self.guest,), apply=(service,))
+            with self.subTest(service=service), self.assertRaises(ValueError):
+                replace(recipe, services={"web": Route("traffic")})
+            with self.subTest(service=service), self.assertRaises(ValueError):
+                replace(recipe, after=("restored-agent",))
 
     def test_mysql_requires_separate_vms_with_the_database_cpu_model(self):
         vm = replace(self.guest, template=replace(self.image, release=45), cpu_model="x86-64-v3")
-        database = Service(
-            name="db", members=(vm,), recipe=Recipe(components=("foundation", "restored-agent")),
-            operation_groups=("svc_mysql", "svc_zabbix_mysql"),
-        )
+        database = Recipe(members=(vm,), operations=(services.MYSQL_SHARED,), after=("restored-agent",))
         with self.assertRaises(ValueError):
             replace(database, members=(vm, replace(vm, name="peer", cpu_model=None)))
         with self.assertRaises(ValueError):
-            replace(database, operation_groups=("svc_mysql", "mysql_router_clients"))
+            replace(database, operations=(services.MYSQL_SHARED, services.MYSQL_ROUTER))
         with self.assertRaises(ValueError):
-            replace(database, operation_groups=("svc_zabbix_mysql",))
+            replace(database, operations=(Operation(("svc_zabbix_mysql",)),))
 
     def test_incompatible_assignments_are_rejected_before_build(self):
         with self.assertRaises(ValueError):
-            replace(self.daemon, operation_groups=("svc_gameap_panel",))
+            replace(self.daemon, operations=(services.GAMEAP_PANEL,))
         with self.assertRaises(ValueError):
-            replace(self.daemon.recipe, services={"game": Route("traffic")})
+            replace(self.daemon, services={"game": Route("traffic")})
         with self.assertRaises(ConfigurationError):
             infrastructure((), (self.resolvers, self.daemon), self.key)
