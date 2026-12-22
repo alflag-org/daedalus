@@ -1,8 +1,9 @@
 ---
-- name: Require Ubuntu before using the distribution-specific service packages
+- name: Require both members on the same distribution for database convergence
   ansible.builtin.assert:
-    that: ansible_facts.distribution == 'Ubuntu'
-    fail_msg: This service requires the Ubuntu package and recovery workflow.
+    that:
+      - ansible_play_hosts_all | sort == groups['svc_mysql'] | sort
+      - groups['svc_mysql'] | map('extract', hostvars, ['ansible_facts', 'distribution']) | unique | length == 1
 
 - name: Validate shared MySQL platform secrets and inventory
   ansible.builtin.assert:

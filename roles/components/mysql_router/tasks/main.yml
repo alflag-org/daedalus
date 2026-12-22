@@ -1,9 +1,4 @@
 ---
-- name: Require Ubuntu before using the distribution-specific service packages
-  ansible.builtin.assert:
-    that: ansible_facts.distribution == 'Ubuntu'
-    fail_msg: This service requires the Ubuntu package and recovery workflow.
-
 - name: Validate client-local MySQL Router inputs
   ansible.builtin.assert:
     that:
@@ -24,30 +19,12 @@
       bootstrap and monitoring secrets.
     quiet: true
 
-- name: Pin MySQL Router to the 8.4 LTS series
-  ansible.builtin.copy:
-    content: |
-      Package: mysql-router mysql-client mysql-client-core-*
-      Pin: version 8.4.*
-      Pin-Priority: 1001
-    dest: "{{ mysql_router_apt_pin_path }}"
-    owner: root
-    group: root
-    mode: "0644"
-  register: mysql_router_apt_pin
+- name: Check MySQL platform compatibility  # noqa role-name[path]
+  ansible.builtin.include_role:
+    name: components/mysql_tools
 
-- name: Install MySQL Router 8.4 and bootstrap dependencies
-  ansible.builtin.apt:
-    name:
-      - "{{ mysql_router_package }}"
-      - "{{ mysql_router_client_package }}"
-      - python3-pexpect
-      - acl
-    state: present
-    update_cache: true
-    cache_valid_time: >-
-      {{ 0 if (mysql_router_apt_pin.changed | default(false)) | bool else apt_cache_valid_time | default(86400) }}
-  become: true
+- name: Install distribution packages
+  ansible.builtin.include_tasks: "{{ ansible_facts.distribution | lower }}.yml"
 
 - name: Create the MySQL Router system group
   ansible.builtin.group:
@@ -93,13 +70,17 @@
     path: "{{ mysql_router_bootstrap_config_path }}"
   register: mysql_router_bootstrap_config
 
-- name: Remove an incomplete Router bootstrap directory
-  ansible.builtin.file:
+- name: Inspect the registration directory before a new bootstrap
+  ansible.builtin.stat:
     path: "{{ mysql_router_bootstrap_dir }}"
-    state: absent
-  when:
-    - not mysql_router_bootstrap_config.stat.exists
-    - not ansible_check_mode
+  register: mysql_router_registration
+  when: not mysql_router_bootstrap_config.stat.exists
+
+- name: Preserve partial registrations for inspection
+  ansible.builtin.assert:
+    that: not mysql_router_registration.stat.exists
+    fail_msg: Inspect the existing Router keyring and metadata before another bootstrap.
+  when: not mysql_router_bootstrap_config.stat.exists
 
 - name: Build stable ReplicaSet bootstrap candidates
   ansible.builtin.set_fact:

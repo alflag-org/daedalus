@@ -3,7 +3,16 @@
 # configured through the components/mysql_server role variables.
 #
 
+{% if ansible_facts.distribution == 'Fedora' %}
+[client]
+socket = {{ mysql_login_unix_socket }}
+
+{% endif %}
 [mysqld]
+{% if ansible_facts.distribution == 'Fedora' %}
+socket = {{ mysql_login_unix_socket }}
+pid-file = /run/mysqld/mysqld.pid
+{% endif %}
 user = {{ mysql_server_user }}
 bind-address = {{ mysql_server_bind_address }}
 port = {{ mysql_server_port }}

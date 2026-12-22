@@ -1,0 +1,25 @@
+---
+- name: Pin MySQL Router to the 8.4 LTS series
+  ansible.builtin.copy:
+    content: |
+      Package: mysql-router mysql-client mysql-client-core-*
+      Pin: version 8.4.*
+      Pin-Priority: 1001
+    dest: "{{ mysql_router_apt_pin_path }}"
+    owner: root
+    group: root
+    mode: "0644"
+  register: mysql_router_apt_pin
+
+- name: Install MySQL Router 8.4 and bootstrap dependencies
+  ansible.builtin.apt:
+    name:
+      - "{{ mysql_router_package }}"
+      - "{{ mysql_router_client_package }}"
+      - python3-pexpect
+      - acl
+    state: present
+    update_cache: true
+    cache_valid_time: >-
+      {{ 0 if (mysql_router_apt_pin.changed | default(false)) | bool else apt_cache_valid_time | default(86400) }}
+  become: true

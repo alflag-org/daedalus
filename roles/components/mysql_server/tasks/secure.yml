@@ -8,6 +8,16 @@
   changed_when: false
   when: not ansible_check_mode
 
+- name: Verify the Fedora local administrator uses the operating system identity
+  ansible.mysql.mysql_query:
+    login_user: root
+    login_unix_socket: "{{ mysql_login_unix_socket }}"
+    query: SELECT plugin FROM mysql.user WHERE User = 'root' AND Host = 'localhost'
+  register: mysql_root_identity
+  changed_when: false
+  failed_when: mysql_root_identity.query_result[0][0].plugin != 'auth_socket'
+  when: ansible_facts.distribution == 'Fedora' and not ansible_check_mode
+
 - name: Record whether local account changes are allowed
   ansible.builtin.set_fact:
     mysql_server_is_writable: >-

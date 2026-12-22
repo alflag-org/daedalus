@@ -17,7 +17,8 @@
          ('platform_lxc' in group_names or ansible_facts.selinux.mode | default('') == 'enforcing'))
       - >-
         os_distribution == 'Ubuntu' or
-        (group_names | intersect(['svc_mysql', 'mysql_router_clients']) | length == 0 and
+        ((group_names | intersect(['svc_mysql', 'mysql_router_clients']) | length == 0 or
+          ('platform_vm' in group_names and 'infra' in group_names and fedora_release | string == '45')) and
          ('svc_zabbix_server' not in group_names or
           ('platform_vm' in group_names and 'infra' in group_names and
            groups['svc_zabbix_server'] == [inventory_hostname])))

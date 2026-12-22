@@ -1,0 +1,6 @@
+---
+required_secrets:
+  mysql_replicaset_admin_password: mysql.replication.password
+  mysql_router_bootstrap_password: mysql.router.password
+  mysql_router_monitor_password: mysql.monitor.password
+  mysql_backup_password: mysql.backup.password

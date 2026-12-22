@@ -1,0 +1,30 @@
+---
+- name: Require coordinated MySQL server package upgrades
+  ansible.builtin.copy:
+    src: unattended-upgrades.conf
+    dest: /etc/apt/apt.conf.d/52mysql-server-maintenance
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /usr/bin/apt-config -c %s shell mysql_server_policy Unattended-Upgrade::Package-Blacklist
+
+- name: Pin MySQL packages to the 8.4 LTS series
+  ansible.builtin.copy:
+    content: |
+      Package: mysql-server mysql-server-core-* mysql-client mysql-client-core-* mysql-shell mysql-router
+      Pin: version 8.4.*
+      Pin-Priority: 1001
+    dest: "{{ mysql_server_apt_pin_path }}"
+    owner: root
+    group: root
+    mode: "0644"
+  register: mysql_server_apt_pin
+
+- name: Install MySQL 8.4 server and administration packages
+  ansible.builtin.apt:
+    name: "{{ mysql_server_packages }}"
+    state: present
+    update_cache: true
+    cache_valid_time: >-
+      {{ 0 if (mysql_server_apt_pin.changed | default(false)) | bool else apt_cache_valid_time | default(86400) }}
+  become: true

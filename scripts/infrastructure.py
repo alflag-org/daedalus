@@ -49,7 +49,7 @@ def infrastructure(providers, servers, key, *, staging=()):
                 bridge=server.bridge, address=f"{server.address}/{subnet.prefixlen}",
                 vlan_id=ZONES[server.zone]["vlan_id"] if server.tagged else None,
                 gateway=ZONES[server.zone]["gateway"], dns=dns, ssh_key=operator_key,
-                external_scsi1=server.external_scsi1,
+                external_scsi1=server.external_scsi1, cpu_model=server.cpu_model,
             )
             vms[server.provider.alias].append(Host(vm, server.recipe))
         containers = {provider.alias: [] for provider in providers}

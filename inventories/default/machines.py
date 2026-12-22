@@ -38,7 +38,6 @@ class Server:
         forbidden = {
             "default", "all", "ungrouped", "os_ubuntu", "control_plane_nodes",
             "platform_lxc", "platform_vm", "platform_physical", "provider_proxmox",
-            "svc_mysql", "mysql_router_clients", "svc_zabbix_mysql",
             "zabbix_remote_targets", "zabbix_network_devices", "mgmt", "infra", "dmz",
         }
         if (not re.fullmatch(r"[a-z][a-z0-9-]{0,62}", self.name)
@@ -46,6 +45,16 @@ class Server:
                 or any(not re.fullmatch(r"[a-z][a-z0-9_]*", group) for group in self.groups)
                 or forbidden.intersection(self.groups)):
             raise ValueError("invalid Fedora target or conflicting placement")
+        mysql = {"svc_mysql", "mysql_router_clients", "svc_zabbix_mysql"}.intersection(self.groups)
+        if mysql and (
+            not isinstance(self, Guest) or self.zone != "infra" or self.cpu_model != "x86-64-v3"
+            or self.template.release != 45 or self.recipe.on_create != "standby"
+            or self.recipe.services or self.recipe.install_only
+            or ("svc_mysql" in mysql) == ("mysql_router_clients" in mysql)
+            or ("svc_zabbix_mysql" in mysql and "svc_mysql" not in mysql)
+            or ("svc_mysql" in mysql and set(self.groups) - mysql - {"svc_zabbix_restored", "cloudflare_ssh_targets"})
+        ):
+            raise ValueError("MySQL requires dedicated Fedora 45 database VMs and separate x86-64-v3 clients")
         if "svc_zabbix_agent" in self.groups and not self.recipe.monitoring:
             raise ValueError("agent enrollment requires a monitoring adapter")
         if "svc_zabbix_restored" in self.groups and (
@@ -90,6 +99,7 @@ class Guest(Server):
     bridge: str
     tagged: bool = False
     external_scsi1: str | None = None
+    cpu_model: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -140,6 +150,20 @@ STAGING: tuple[LXCReplacement, ...] = ()
 
 PROVIDERS = (PROXMOX,)
 SERVERS: tuple[Guest | Physical, ...] = (
+    Guest(
+        name="mysql-shared01", address="10.10.20.221", zone="infra",
+        groups=("svc_mysql", "svc_zabbix_mysql", "svc_zabbix_restored", "cloudflare_ssh_targets"),
+        recipe=StandardRecipe(services={}),
+        provider=PROXMOX, template=FEDORA, vmid=144, bridge="vmbr0", tagged=True,
+        cores=2, memory_mib=2048, disk_gib=50, cpu_model="x86-64-v3",
+    ),
+    Guest(
+        name="mysql-shared02", address="10.10.20.222", zone="infra",
+        groups=("svc_mysql", "svc_zabbix_mysql", "svc_zabbix_restored", "cloudflare_ssh_targets"),
+        recipe=StandardRecipe(services={}),
+        provider=PROXMOX, template=FEDORA, vmid=145, bridge="vmbr0", tagged=True,
+        cores=2, memory_mib=2048, disk_gib=50, cpu_model="x86-64-v3",
+    ),
     Guest(
         name="app01", address="10.10.21.21", zone="infra",
         groups=("app_hosts", "svc_yomiage", "svc_zabbix_restored"),

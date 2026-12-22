@@ -1,5 +1,6 @@
 {
   "repository_directory": {{ mysql_backup_repository_dir | to_json }},
+  "xtrabackup": {{ mysql_backup_xtrabackup | to_json }},
   "credentials_file": {{ mysql_backup_credentials_path | to_json }},
   "staging_directory": {{ mysql_backup_staging_dir | to_json }},
   "restore_directory": {{ mysql_backup_restore_dir | to_json }},

@@ -20,6 +20,13 @@
 - name: Apply pending mysql-server handlers
   ansible.builtin.meta: flush_handlers
 
+- name: Ensure the configured MySQL server is started
+  ansible.builtin.systemd_service:
+    name: "{{ mysql_server_service_name }}"
+    state: started
+    enabled: true
+  when: not ansible_check_mode
+
 - name: Read local MySQL state and secure writable instances
   ansible.builtin.include_tasks:
     file: secure.yml

@@ -57,6 +57,7 @@
           ansible.builtin.command:
             argv:
               - /usr/bin/mysqlsh
+              - --no-wizard
               - --py
               - --file
               - "{{ mysql_replicaset_script_path }}"

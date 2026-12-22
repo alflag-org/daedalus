@@ -108,6 +108,21 @@
     mode: "0640"
     force: false
 
+- name: Check whether the SELinux management tools are already installed
+  ansible.builtin.stat:
+    path: /usr/bin/semanage
+  register: mysql_backup_semanage
+  when: ansible_facts.distribution == 'Fedora' and ansible_check_mode
+
+- name: Label only the isolated restore directory as MySQL data on Fedora
+  community.general.sefcontext:
+    target: "{{ mysql_backup_restore_dir | regex_escape }}(/.*)?"
+    setype: mysqld_db_t
+    state: present
+  when:
+    - ansible_facts.distribution == 'Fedora'
+    - not ansible_check_mode or mysql_backup_semanage.stat.exists
+
 - name: Check for the MySQL AppArmor profile
   ansible.builtin.stat:
     path: /etc/apparmor.d/usr.sbin.mysqld

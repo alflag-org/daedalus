@@ -1,0 +1,4 @@
+---
+required_secrets:
+  mysql_router_bootstrap_password: mysql.router.password
+  mysql_router_monitor_password: mysql.monitor.password

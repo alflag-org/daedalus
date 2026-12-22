@@ -1,6 +1,6 @@
 [Unit]
 Description=Hold the MySQL backup and restore lock during a topology operation
-After=mysql.service
+After={{ 'mysqld' if ansible_facts.distribution == 'Fedora' else 'mysql' }}.service
 
 [Service]
 Type=notify
