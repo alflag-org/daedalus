@@ -11,7 +11,7 @@ from inventories.default import machines, network
 from inventories.default.hosts import inventory
 from inventories.default.machines import Guest, LXCReplacement, Physical
 from inventories.default.recipes import DNSRecipe, StandardRecipe
-from scripts.infrastructure import infrastructure
+from scripts.infrastructure import build_host_operations, infrastructure
 from scripts.target import select, service_components
 
 
@@ -45,6 +45,21 @@ class SiteTests(TestCase):
         self.assertTrue(attrs["services_gameap_daemon_install_only"])
         self.assertNotIn(key, str(data))
         self.assertNotIn("worker", data["os_ubuntu"]["hosts"])
+
+    def test_controller_reservation_is_not_a_power_target(self):
+        self.key.write_text("ssh-ed25519 " + b64encode(
+            b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + b"x" * 32).decode())
+        controller = replace(self.guest, name="control", vmid=112, address="192.0.2.11",
+                             groups=(), recipe=StandardRecipe(services={}), controller=True)
+        servers = (controller, self.guest)
+        site = infrastructure((self.provider,), servers, self.key)
+        self.assertEqual(site.host("control")[1].vm.vmid, controller.vmid)
+        self.assertEqual(inventory(servers)["control_plane_nodes"]["hosts"], ["control"])
+        with patch("scripts.infrastructure.SERVERS", servers), patch("scripts.infrastructure.build", return_value=site):
+            operations = build_host_operations()
+        with self.assertRaises(ConfigurationError):
+            operations.host("control")
+        self.assertEqual(operations.host("worker")[1].vm.vmid, self.guest.vmid)
 
     def test_replacement_reserves_a_separate_address_and_uses_the_other_resolver(self):
         source, peer = network.RESOLVERS

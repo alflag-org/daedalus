@@ -89,6 +89,8 @@ def select(name, hostvars, groups, servers):
         expected.add("svc_zabbix_agent")
     if isinstance(server, Guest):
         expected.update(("provider_proxmox", "platform_vm"))
+        if server.controller:
+            expected.add("control_plane_nodes")
         if host["proxmox_vmid"] != server.vmid or "physical_uuid" in host:
             raise ValueError("unexpected VM identity")
         release = server.template.release
