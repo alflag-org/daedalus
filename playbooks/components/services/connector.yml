@@ -1,0 +1,9 @@
+---
+- name: Maintain an existing Cloudflare Tunnel connector
+  hosts: svc_connector
+  serial: 1
+  any_errors_fatal: true
+  gather_facts: true
+  roles:
+    - role: cloudflared
+      cloudflared_use_existing_token: true

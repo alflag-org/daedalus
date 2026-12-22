@@ -26,6 +26,15 @@ class FedoraLXC:
 
 # Add a verified replacement here only at cutover.
 FEDORA_LXC: dict[str, FedoraLXC] = {
+    "connector01": FedoraLXC(
+        address="10.10.20.41", zone="infra", vmid=139, mac="bc:24:11:d7:06:71", release=45,
+    ),
+    "connector02": FedoraLXC(
+        address="10.10.20.42", zone="infra", vmid=138, mac="bc:24:11:e1:38:0d", release=45,
+    ),
+    "runner01": FedoraLXC(
+        address="10.10.20.64", zone="infra", vmid=140, mac="bc:24:11:d5:ae:22", release=45,
+    ),
     "dns-authoritative01": FedoraLXC(
         address="10.10.20.242", zone="infra", vmid=137, mac="bc:24:11:99:2d:2f", release=45,
     ),
@@ -44,13 +53,8 @@ FEDORA_LXC: dict[str, FedoraLXC] = {
 # Existing hosts are configuration-only. A VM group grants no lifecycle authority.
 UBUNTU = {
     "monitor01": ("10.10.10.250", "mgmt"),
-    "app01": ("10.10.21.21", "infra"),
-    "game-control01": ("10.10.20.63", "infra"),
-    "runner01": ("10.10.20.64", "infra"),
     "mysql-shared01": ("10.10.20.221", "infra"),
     "mysql-shared02": ("10.10.20.222", "infra"),
-    "connector01": ("10.10.20.41", "infra"),
-    "connector02": ("10.10.20.42", "infra"),
     "workbench01": ("10.10.20.61", "infra"),
     "control01": ("10.10.20.62", "infra"),
 }
@@ -61,7 +65,7 @@ GROUPS = {
         "dns-authoritative02", "connector01", "connector02",
     ),
     "platform_vm": (
-        "monitor01", "app01", "game-control01",
+        "monitor01",
         "control01", "mysql-shared01", "mysql-shared02",
         "workbench01",
     ),
@@ -92,23 +96,18 @@ GROUPS = {
         "workbench01", "control01",
     ),
     "web_hosts": (),
-    "app_hosts": (
-        "app01",
-    ),
-    "svc_yomiage": (
-        "app01",
-    ),
-    "svc_gameap_panel": (
-        "game-control01",
-    ),
+    "app_hosts": (),
+    "svc_yomiage": (),
+    "svc_gameap_panel": (),
     "svc_github_runner": (
         "runner01",
     ),
     "svc_zabbix_server": (),
+    "svc_zabbix_restored": (),
     "svc_zabbix_agent": (
-        "app01", "connector01", "connector02", "control01",
+        "connector01", "connector02", "control01",
         "dns-authoritative01", "dns-authoritative02", "dns-recursive01", "dns-recursive02",
-        "game-control01", "mysql-shared01", "mysql-shared02",
+        "mysql-shared01", "mysql-shared02",
         "runner01", "workbench01",
     ),
     "svc_zabbix_mysql": (

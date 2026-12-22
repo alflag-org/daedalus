@@ -48,6 +48,11 @@ class Server:
             raise ValueError("invalid Fedora target or conflicting placement")
         if "svc_zabbix_agent" in self.groups and not self.recipe.monitoring:
             raise ValueError("agent enrollment requires a monitoring adapter")
+        if "svc_zabbix_restored" in self.groups and (
+            not isinstance(self, Guest) or self.recipe.monitoring or self.recipe.on_create != "standby"
+            or "svc_zabbix_agent" in self.groups
+        ):
+            raise ValueError("restore an existing agent only on a standby VM without enrollment")
         if "svc_zabbix_server" in self.groups and (
             not isinstance(self, Guest) or self.groups != ("svc_zabbix_server",)
             or self.zone != "infra" or self.recipe.services or self.recipe.monitoring
@@ -135,6 +140,20 @@ STAGING: tuple[LXCReplacement, ...] = ()
 
 PROVIDERS = (PROXMOX,)
 SERVERS: tuple[Guest | Physical, ...] = (
+    Guest(
+        name="app01", address="10.10.21.21", zone="infra",
+        groups=("app_hosts", "svc_yomiage", "svc_zabbix_restored"),
+        recipe=StandardRecipe(services={}),
+        provider=PROXMOX, template=FEDORA, vmid=142, bridge="vmbr0", tagged=True,
+        cores=2, memory_mib=1024, disk_gib=30,
+    ),
+    Guest(
+        name="game-control01", address="10.10.20.63", zone="infra",
+        groups=("svc_gameap_panel", "svc_zabbix_restored"),
+        recipe=StandardRecipe(services={}),
+        provider=PROXMOX, template=FEDORA, vmid=141, bridge="vmbr0", tagged=True,
+        cores=2, memory_mib=2048, disk_gib=30,
+    ),
     Guest(
         name="game-node01", address="10.10.20.65", zone="infra", groups=("svc_gameap_daemon",),
         recipe=StandardRecipe(services={}, install_only=True),

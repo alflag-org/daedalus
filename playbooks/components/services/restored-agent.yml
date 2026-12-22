@@ -1,14 +1,17 @@
 ---
-- name: Maintain the existing agent identity on a migrated LXC
+- name: Maintain the existing agent identity on a migrated guest
   hosts: svc_zabbix_agent
   gather_facts: true
   tasks:
-    - name: Require the verified Fedora container recipe
+    - name: Require the verified Fedora guest recipe
       ansible.builtin.assert:
         that:
           - recipe_component == 'restored-agent'
           - recipe_host == inventory_hostname
-          - os_distribution == 'Fedora' and 'platform_lxc' in group_names
+          - os_distribution == 'Fedora'
+          - >-
+            'platform_lxc' in group_names or
+            ('platform_vm' in group_names and 'svc_zabbix_restored' in group_names)
 
     - name: Configure the agent using the local PSK
       ansible.builtin.include_role:

@@ -77,7 +77,9 @@ Only explicit server allocations grant lifecycle authority.
 Choose a [Python recipe](../inventories/default/recipes.py) and supply all
 service bindings. `StandardRecipe(services={})` is for a standalone machine.
 For a DNS member use `DNSRecipe` with the matching mode and SOA probe zone.
-A Zabbix agent assignment requires a monitoring adapter. See the
+New Zabbix enrollment requires a monitoring adapter. For a replacement VM
+with an existing agent identity, restore the original PSK before convergence
+and assign `svc_zabbix_restored` on a standby guest. See the
 [Talos adapter contract](https://github.com/alflag-org/talos/blob/master/docs/recipes.md)
 for evidence and recovery rules. A VM needs a lifecycle adapter for deletion.
 
