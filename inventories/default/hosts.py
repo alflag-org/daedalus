@@ -33,6 +33,8 @@ def inventory(servers):
         if isinstance(server, Guest):
             attrs.update(fedora_release=str(server.template.release), proxmox_vmid=server.vmid)
             placement = ("provider_proxmox", "platform_vm")
+            if server.controller:
+                placement += ("control_plane_nodes",)
         else:
             attrs.update(fedora_release=str(server.release), physical_uuid=server.uuid)
             placement = ("platform_physical",)

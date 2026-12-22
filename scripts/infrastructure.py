@@ -20,6 +20,17 @@ def build():
     return infrastructure(PROVIDERS, SERVERS, key, staging=STAGING)
 
 
+def build_host_operations():
+    # Validate all reservations before excluding the controller from power operations.
+    site = build()
+    controllers = {server.name for server in SERVERS if isinstance(server, Guest) and server.controller}
+    providers = [
+        replace(provider, hosts=tuple(host for host in provider.hosts if host.machine.name not in controllers))
+        for provider in site.providers.values()
+    ]
+    return Infrastructure(providers, atlas=site.atlas, secrets=site.secrets)
+
+
 def infrastructure(providers, servers, key, *, staging=()):
     try:
         if any(provider.hosts or provider.containers for provider in providers):

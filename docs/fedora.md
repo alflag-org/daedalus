@@ -157,7 +157,13 @@ at a time. If acceptance fails, route traffic back to the previous guest and
 inspect any writes before resuming. Retire resources only after accepting the
 new service and its backups. Removing an allocation never destroys a VM.
 
-MySQL and Router clients remain on Ubuntu.
+Deploy the controller from a separate operator host with the
+[controller playbook](../playbooks/operations/deploy-controller.yml). Its VM
+allocation reserves the address, VMID and image in the inventory. The controller
+is excluded from `host-ctl` to prevent it from powering itself off.
+
+Use the [database operations](mysql-platform.md) for MySQL and Router clients.
+
 The [Zabbix recovery recipe](zabbix.md#stage-a-fedora-replacement) prepares a
 standby VM. The active server recipe requires a verified restored database and
 the existing agent identity before starting services.

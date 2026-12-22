@@ -100,6 +100,7 @@ class Guest(Server):
     tagged: bool = False
     external_scsi1: str | None = None
     cpu_model: str | None = None
+    controller: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -150,6 +151,13 @@ STAGING: tuple[LXCReplacement, ...] = ()
 
 PROVIDERS = (PROXMOX,)
 SERVERS: tuple[Guest | Physical, ...] = (
+    Guest(
+        name="control01", address="10.10.20.62", zone="infra", controller=True,
+        groups=("mysql_router_clients", "svc_zabbix_restored", "cloudflare_ssh_targets"),
+        recipe=StandardRecipe(services={}),
+        provider=PROXMOX, template=FEDORA, vmid=146, bridge="vmbr0", tagged=True,
+        cores=2, memory_mib=2048, disk_gib=50, cpu_model="x86-64-v3",
+    ),
     Guest(
         name="mysql-shared01", address="10.10.20.221", zone="infra",
         groups=("svc_mysql", "svc_zabbix_mysql", "svc_zabbix_restored", "cloudflare_ssh_targets"),

@@ -54,7 +54,6 @@ FEDORA_LXC: dict[str, FedoraLXC] = {
 UBUNTU = {
     "monitor01": ("10.10.10.250", "mgmt"),
     "workbench01": ("10.10.20.61", "infra"),
-    "control01": ("10.10.20.62", "infra"),
 }
 
 GROUPS = {
@@ -64,14 +63,11 @@ GROUPS = {
     ),
     "platform_vm": (
         "monitor01",
-        "control01",
         "workbench01",
     ),
-    "control_plane_nodes": (
-        "control01",
-    ),
+    "control_plane_nodes": (),
     "cloudflare_ssh_targets": (
-        "connector01", "connector02", "workbench01", "control01",
+        "connector01", "connector02", "workbench01",
         "dns-recursive01", "dns-recursive02",
         "dns-authoritative01", "dns-authoritative02",
     ),
@@ -89,7 +85,7 @@ GROUPS = {
     ),
     "svc_mysql": (),
     "mysql_router_clients": (
-        "workbench01", "control01",
+        "workbench01",
     ),
     "web_hosts": (),
     "app_hosts": (),
@@ -101,7 +97,7 @@ GROUPS = {
     "svc_zabbix_server": (),
     "svc_zabbix_restored": (),
     "svc_zabbix_agent": (
-        "connector01", "connector02", "control01",
+        "connector01", "connector02",
         "dns-authoritative01", "dns-authoritative02", "dns-recursive01", "dns-recursive02",
         "runner01", "workbench01",
     ),
