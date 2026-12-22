@@ -39,7 +39,6 @@ mysql_server_extra_mysqld_options: []
 
 mysql_server_remove_anonymous_users: true
 mysql_server_remove_test_database: true
-mysql_server_required_secret_vars: []
 mysql_server_local_bootstrap_users: []
 mysql_server_databases: []
 mysql_server_users: []

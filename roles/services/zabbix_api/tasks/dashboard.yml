@@ -3,7 +3,6 @@
   ansible.builtin.assert:
     that:
       - groups['svc_zabbix_server'] == [inventory_hostname]
-      - inventory_hostname in groups['svc_zabbix_server']
 
 # community.zabbix 4.2.0 has no global dashboard module. Keep the API calls
 # explicit and isolated from host enrollment and template configuration.

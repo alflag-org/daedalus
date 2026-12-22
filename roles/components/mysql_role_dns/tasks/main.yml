@@ -3,11 +3,11 @@
   ansible.builtin.assert:
     that:
       - mysql_role_dns_primary in groups['svc_mysql']
-      - mysql_role_dns_secondary | length == 0 or mysql_role_dns_secondary in groups['svc_mysql']
-      - mysql_role_dns_secondary | length == 0 or mysql_role_dns_primary != mysql_role_dns_secondary
+      - >-
+        mysql_role_dns_secondary | length == 0 or
+        (mysql_role_dns_secondary in groups['svc_mysql'] and mysql_role_dns_primary != mysql_role_dns_secondary)
       - groups['svc_dns_authoritative'] | length == 2
-      - mysql_role_dns_ttl | int >= 30
-      - mysql_role_dns_ttl | int <= 60
+      - 30 <= mysql_role_dns_ttl | int <= 60
     fail_msg: Runtime role DNS requires distinct ReplicaSet roles and two authoritative DNS servers.
   run_once: true
 

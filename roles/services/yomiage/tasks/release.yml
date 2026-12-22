@@ -2,7 +2,6 @@
 - name: Validate yomiage release platform and integrity inputs
   ansible.builtin.assert:
     that:
-      - ansible_facts.system == 'Linux'
       - ansible_facts.architecture == 'x86_64'
       - ansible_facts.service_mgr == 'systemd'
       - >-
@@ -43,19 +42,14 @@
       become: false
       check_mode: false
 
-    - name: Calculate downloaded release checksum
+    - name: Verify the downloaded release checksum before extraction
       ansible.builtin.stat:
         path: "{{ services_yomiage_release_directory.path }}/discord-yomiage-v{{ services_yomiage_version }}-x86_64-unknown-linux-gnu.tar.gz"
         checksum_algorithm: sha256
       register: services_yomiage_archive
+      failed_when: services_yomiage_archive.stat.checksum | default('') != services_yomiage_release_checksum
       delegate_to: localhost
       become: false
-
-    - name: Verify the pinned release checksum before host mutation
-      ansible.builtin.assert:
-        that:
-          - services_yomiage_archive.stat.checksum == services_yomiage_release_checksum
-        fail_msg: The downloaded yomiage release does not match its inventory checksum.
 
     - name: Extract the verified controller release
       ansible.builtin.unarchive:

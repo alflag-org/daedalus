@@ -2,7 +2,7 @@
 - name: Require a list of Runner instances and a valid operation
   ansible.builtin.assert:
     that:
-      - services_github_runner_instances is sequence and services_github_runner_instances is not string and services_github_runner_instances is not mapping
+      - services_github_runner_instances | type_debug == 'list'
       - services_github_runner_operation in ['install', 'register', 'remove']
       - services_github_runner_checksum is match('^sha256:[a-f0-9]{64}$')
 
@@ -37,7 +37,6 @@
       - ansible_facts.architecture == 'x86_64'
       - ansible_facts.service_mgr == 'systemd'
       - group_names | intersect(['platform_vm', 'platform_lxc']) | length == 1
-      - "'svc_github_runner' in group_names"
       - group_names | select('match', '^svc_') | difference(['svc_github_runner', 'svc_zabbix_agent']) | length == 0
       - "'control_plane_nodes' not in group_names"
       - "'app_hosts' not in group_names and 'web_hosts' not in group_names"
@@ -45,18 +44,21 @@
     fail_msg: Approve the host network and use a dedicated x64 CI host.
   when: services_github_runner_instances | length > 0
 
-- name: Inspect the container root UID mapping
-  ansible.builtin.slurp:
-    src: /proc/self/uid_map
-  register: services_github_runner_uid_map
-  when: services_github_runner_instances | length > 0 and ('platform_lxc' in group_names or ansible_facts.virtualization_type | default('') == 'lxc')
+- name: Verify container isolation before managing Runner instances
+  when:
+    - services_github_runner_instances | length > 0
+    - "'platform_lxc' in group_names or ansible_facts.virtualization_type | default('') == 'lxc'"
+  block:
+    - name: Inspect the container root UID mapping
+      ansible.builtin.slurp:
+        src: /proc/self/uid_map
+      register: services_github_runner_uid_map
 
-- name: Require an unprivileged LXC
-  ansible.builtin.assert:
-    that:
-      - mapping[0] == '0'
-      - mapping[1] | int > 0
-    fail_msg: Container root must not map to host root; use an unprivileged LXC.
-  vars:
-    mapping: "{{ (services_github_runner_uid_map.content | b64decode).split() }}"
-  when: services_github_runner_instances | length > 0 and ('platform_lxc' in group_names or ansible_facts.virtualization_type | default('') == 'lxc')
+    - name: Require an unprivileged LXC
+      ansible.builtin.assert:
+        that:
+          - mapping[0] == '0'
+          - mapping[1] | int > 0
+        fail_msg: Container root must not map to host root.
+      vars:
+        mapping: "{{ (services_github_runner_uid_map.content | b64decode).split() }}"

@@ -1,21 +1,9 @@
 ---
-- name: Check operator public keys exist on the controller
-  ansible.builtin.stat:
-    path: "{{ item }}"
-  delegate_to: localhost
-  become: false
-  register: foundation_operator_key_stats
-  loop: "{{ foundation_operator_authorized_key_files }}"
-  when: foundation_operator_manage_authorized_keys | bool
-
-- name: Require operator public keys on the controller
+- name: Require operator public keys on the controller before changing accounts
   ansible.builtin.assert:
-    that:
-      - item.stat.exists
-    fail_msg: >-
-      Missing operator public key on the controller: {{ item.item }}.
-      Create it or override foundation_operator_authorized_key_files before bootstrapping host access.
-  loop: "{{ foundation_operator_key_stats.results | default([]) }}"
+    that: item | expanduser is file
+    fail_msg: "Missing operator public key on the controller: {{ item }}"
+  loop: "{{ foundation_operator_authorized_key_files }}"
   when: foundation_operator_manage_authorized_keys | bool
 
 - name: Ensure operator group exists

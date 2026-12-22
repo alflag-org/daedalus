@@ -36,7 +36,7 @@ for access requirements and recovery.
 
 ## Stage an LXC replacement
 
-Add one `LXCReplacement` to `STAGING` in the [inventory](../inventories/default/machines.py).
+Add one `LXCReplacement` to `STAGING` in the [inventory](../inventories/default/recipes/__init__.py).
 Use the current container name as the source and reserve a distinct CTID and
 temporary IP. Verify the signed SHA256SUMS for the [Linux Containers image](https://images.linuxcontainers.org/).
 Use `python -m scripts.fedora_lxc rootfs.tar.xz fedora-ssh.tar.gz` to prepare the
@@ -54,16 +54,18 @@ If creation is interrupted, inspect the task, archive and guest before retrying.
 Handle service state, identity transfer and cutover separately.
 
 After verifying the new service and withdrawing its predecessor, remove the
-staging entry and move the existing address from `UBUNTU` to `FEDORA_LXC`.
-Keep group membership unchanged. Record the Proxmox CTID, release and MAC
-from the verified container. Manual convergence checks its interface, hostname
+staging entry and replace the `Ubuntu` declaration in its recipe file with
+`FedoraLXC`. Keep the address and service assignments. Record the Proxmox CTID,
+release and MAC from the verified container. Use `restored-agent` for a previously
+enrolled container. Manual convergence checks its interface, hostname
 and unprivileged UID mapping. A monitored container requires its original
 agent PSK before convergence.
 
 ## VM allocation
 
-Add a `Guest` to `SERVERS` using its declared provider and template. The
-[GameAP allocation](../inventories/default/machines.py) shows the inputs.
+Add a `Guest` to the appropriate [service](../inventories/default/recipes/).
+Register new services in the [inventory](../inventories/default/recipes/__init__.py).
+The [GameAP allocation](../inventories/default/recipes/game.py) shows the inputs.
 Set `tagged=True` on a VLAN-aware bridge to use the zone's VLAN ID.
 Leave it unset for an untagged interface or a VNet.
 Select an available IPv4 address from one [network zone](../inventories/default/network.py).
@@ -98,14 +100,20 @@ After an interrupted write, inspect the Registry audit log and the live guest
 before repeating the same operation. A VM missing without a recorded deletion
 requires investigation. Avoid deleting records manually to unblock a retry.
 
-## Define the host recipe
+## Define a service recipe
 
-Choose a [Python recipe](../inventories/default/recipes.py) and supply all
-service bindings. `StandardRecipe(services={})` is for a standalone machine.
-For a DNS member use `DNSRecipe` with the matching mode and SOA probe zone.
-New Zabbix enrollment requires a monitoring adapter. For a replacement VM
-with an existing agent identity, restore the original PSK before convergence
-and assign `svc_zabbix_restored` on a standby guest. See the
+Declare one `Service` for members that share a configuration and operational
+role. List the [components](../inventories/default/components.py) in execution
+order, starting with `foundation`. Keep each member's address, placement and
+machine identity explicit. Use `operation_groups` for additional playbook
+targets such as shared MySQL. The recipe's `services` field supplies Talos
+traffic bindings. Leave it empty for machines without managed traffic.
+
+For a DNS member the selected component determines the SOA probe mode.
+Set `probe_zone` when the default zone does not apply. New Zabbix enrollment
+requires a monitoring adapter. For a replacement VM with an existing agent
+identity, restore the original PSK before convergence and use `restored-agent`
+on a standby guest. See the
 [Talos adapter contract](https://github.com/alflag-org/talos/blob/master/docs/recipes.md)
 for ownership and recovery rules. Daedalus supplies the VM allocation hook.
 
@@ -136,14 +144,16 @@ convergence never changes service membership.
 ## Reapply configuration
 
 ```sh
-provision worker01 --dry-run
-provision worker01
+provision --service app --dry-run
+provision app01 --dry-run
 ```
 
-The host command and manual convergence share one lock and the same
-configuration function. For a VM, manual convergence uses the provider token
-to verify a running guest and read its SMBIOS UUID. Physical machines use
-the reserved UUID. Each component checks the UUID on the SSH target.
+Omit `--dry-run` to apply the recipe. Service runs complete one member at
+a time. Use individual host runs for staged rollouts with manual verification
+between members. A Talos `create` configures only the selected machine.
+All three paths use the same lock and configuration function. For a VM,
+manual convergence uses the provider token to verify a running guest and
+read its SMBIOS UUID. Physical machines use the reserved UUID. Each component checks the UUID on the SSH target.
 
 Manual convergence leaves power, allocation, enrollment and traffic unchanged.
 It can restart managed services. Withdraw traffic with `host-ctl out` first
@@ -188,7 +198,8 @@ new service and its backups. Removing an allocation never destroys a VM.
 Deploy the controller from a separate operator host with the
 [controller playbook](../playbooks/operations/deploy-controller.yml). Its VM
 allocation reserves the address, VMID and image in the inventory. The controller
-is excluded from `host-ctl` to prevent it from powering itself off.
+is excluded from `host-ctl` to prevent it from powering itself off. The Fedora
+host playbook also excludes the controller from routine host runs.
 
 Use the [database operations](mysql-platform.md) for MySQL and Router clients.
 

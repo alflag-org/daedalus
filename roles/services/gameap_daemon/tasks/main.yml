@@ -6,7 +6,6 @@
       - ansible_facts.architecture == 'x86_64'
       - ansible_facts.service_mgr == 'systemd'
       - ansible_facts.virtualization_type not in ['lxc', 'docker', 'podman', 'container']
-      - inventory_hostname not in groups.get('svc_gameap_panel', [])
       - services_gameap_daemon_version is match('^[0-9]+\.[0-9]+\.[0-9]+$')
       - services_gameap_daemon_checksum is match('^sha256:[a-f0-9]{64}$')
     fail_msg: The Daemon requires a VM with systemd and a separately mounted /srv/gameap data volume.

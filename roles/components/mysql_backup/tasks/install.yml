@@ -13,11 +13,7 @@
       - --version
   register: mysql_backup_xtrabackup_version
   changed_when: false
-  when: not ansible_check_mode
-
-- name: Require the XtraBackup 8.4 series
-  ansible.builtin.assert:
-    that:
-      - (mysql_backup_xtrabackup_version.stdout ~ mysql_backup_xtrabackup_version.stderr) is search('8\\.4\\.')
-    fail_msg: "Installed XtraBackup is outside the required 8.4 series: {{ mysql_backup_xtrabackup_version.stdout }}{{ mysql_backup_xtrabackup_version.stderr }}"
+  failed_when: >-
+    mysql_backup_xtrabackup_version.rc != 0 or
+    (mysql_backup_xtrabackup_version.stdout ~ mysql_backup_xtrabackup_version.stderr) is not search('8[.]4[.]')
   when: not ansible_check_mode

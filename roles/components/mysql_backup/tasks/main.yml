@@ -5,7 +5,7 @@
       - lookup('ansible.builtin.vars', mysql_backup_password_var, default='') | string | length > 0
     fail_msg: >-
       The physical backup account secret is missing.
-    quiet: true
+  no_log: true
 
 - name: Require separate production and local backup storage paths
   ansible.builtin.assert:

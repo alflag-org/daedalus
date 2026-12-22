@@ -7,17 +7,9 @@
       - mysql_router_rw_port | int == 6446
       - mysql_router_ro_port | int == 6447
       - mysql_router_split_port | int == 6450
-      - >-
-        lookup(
-          'ansible.builtin.vars',
-          mysql_router_bootstrap_password_var,
-          default=''
-        ) | string | length > 0
-      - lookup('ansible.builtin.vars', mysql_router_monitor_password_var, default='') | string | length > 0
-    fail_msg: >-
-      MySQL Router requires the local endpoint policy plus its dedicated
-      bootstrap and monitoring secrets.
-    quiet: true
+      - lookup('ansible.builtin.vars', mysql_router_bootstrap_password_var, default='') | length > 0
+      - lookup('ansible.builtin.vars', mysql_router_monitor_password_var, default='') | length > 0
+  no_log: true
 
 - name: Check MySQL platform compatibility  # noqa role-name[path]
   ansible.builtin.include_role:
@@ -214,7 +206,6 @@
   ansible.builtin.assert:
     that:
       - item.item.path is match('^/')
-      - item.stat.exists
       - item.stat.isreg | default(false)
       - not item.stat.islnk | default(false)
     fail_msg: "MySQL Router generated {{ item.item.name }} is missing or unsafe."

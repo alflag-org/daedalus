@@ -15,7 +15,8 @@ import yaml
 from atlas_core.secrets import SecretConfigurationError, SecretResolutionError
 from commands import provision
 from talos import VerifiedHost, exclusive, OperationError
-from inventories.default.recipes import StandardRecipe
+from inventories.default.components import Recipe
+from inventories.default.machines import Service, Ubuntu
 
 
 class SecretExecutionTests(unittest.TestCase):
@@ -146,7 +147,7 @@ class RecipeTargetTests(unittest.TestCase):
         self.enterContext(patch.object(provision, "LOCK", Path(directory) / "operation.lock"))
 
     def test_manual_run_refuses_an_active_recipe_before_resolving_anything(self):
-        with exclusive(provision.LOCK), patch.object(provision, "read_target") as read, redirect_stderr(io.StringIO()):
+        with exclusive(provision.LOCK), patch.object(provision, "read_targets") as read, redirect_stderr(io.StringIO()):
             self.assertEqual(provision.main(["worker"]), 2)
         read.assert_not_called()
 
@@ -169,9 +170,9 @@ class RecipeTargetTests(unittest.TestCase):
         self.assertEqual(values["recipe_machine_id"], identity)
 
     def test_missing_late_secret_stops_before_foundation_without_printing_values(self):
-        target = {"platform": "ubuntu", "address": "192.0.2.1", "components": ["monitoring"]}
+        target = {"platform": "ubuntu", "address": "192.0.2.1", "components": ["foundation", "monitoring"]}
         output = io.StringIO()
-        with patch.object(provision, "read_target", return_value=target), patch.object(
+        with patch.object(provision, "read_targets", return_value={"worker": target}), patch.object(
             provision, "load_provider"
         ) as provider, patch.object(provision, "run") as run, redirect_stderr(output):
             provider.return_value.get_many.return_value = {"unrelated": "private"}
@@ -180,9 +181,9 @@ class RecipeTargetTests(unittest.TestCase):
         self.assertNotIn("private", output.getvalue())
 
     def test_manual_vm_reuses_one_live_uuid_and_stops_at_first_failed_component(self):
-        target = {"platform": "vm", "address": "192.0.2.1", "components": ["dns-recursive", "applications"]}
+        target = {"platform": "vm", "address": "192.0.2.1", "components": ["foundation", "dns-recursive", "applications"]}
         identity = "92bd45a2-b69d-4a1f-8fc9-09eeafdd14f6"
-        with patch.object(provision, "read_target", return_value=target), patch.object(
+        with patch.object(provision, "read_targets", return_value={"worker": target}), patch.object(
             provision, "guest_uuid", return_value=identity
         ) as observe, patch.object(provision, "run", side_effect=[0, 4]) as run, redirect_stdout(io.StringIO()):
             self.assertEqual(provision.main(["worker", "--dry-run"]), 4)
@@ -193,12 +194,41 @@ class RecipeTargetTests(unittest.TestCase):
             self.assertEqual(step["recipe_machine_id"], identity)
             self.assertEqual(invocation.args[2], ["--limit", "worker", "--check"])
 
+    def test_service_prepares_all_members_then_stops_before_the_next_member_on_failure(self):
+        recipe = Recipe(components=("foundation", "applications"))
+        service = Service(
+            name="workers", recipe=recipe,
+            members=(Ubuntu(name="blue", address="192.0.2.1", zone="infra"),
+                     Ubuntu(name="green", address="192.0.2.2", zone="infra")),
+        )
+        targets = {
+            member.name: dict(platform=member.platform, address=member.address, components=recipe.components)
+            for member in service.members
+        }
+        with patch.object(provision, "SERVICES", (service,)), patch.object(
+            provision, "read_targets", return_value=targets
+        ), patch.object(provision, "run") as run, redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            with patch.dict(targets["green"], address="invalid"):
+                self.assertEqual(provision.main(["--service", "workers"]), 2)
+            run.assert_not_called()
+            run.side_effect = [0, 4]
+            self.assertEqual(provision.main(["--service", "workers"]), 4)
+            self.assertEqual([step.args[2] for step in run.call_args_list], [["--limit", "blue"]] * 2)
+            run.reset_mock()
+            run.side_effect = None
+            run.return_value = 0
+            self.assertEqual(provision.main(["--service", "workers"]), 0)
+            self.assertEqual([(step.kwargs["transient"]["recipe_host"], step.kwargs["transient"]["recipe_component"])
+                              for step in run.call_args_list],
+                             [("blue", "foundation"), ("blue", "applications"),
+                              ("green", "foundation"), ("green", "applications")])
+
     def test_site_hook_rejects_drift_and_stops_on_component_failure_under_existing_lock(self):
         uid = "92bd45a2-b69d-4a1f-8fc9-09eeafdd14f6"
-        target = {"platform": "physical", "address": "192.0.2.1", "components": ["applications"],
+        target = {"platform": "physical", "address": "192.0.2.1", "components": ["foundation", "applications"],
                   "machine_id": uid}
-        recipe = StandardRecipe(services={})
-        with exclusive(provision.LOCK), patch.object(provision, "read_target", return_value=target), patch.object(
+        recipe = Recipe(components=("foundation", "applications"))
+        with exclusive(provision.LOCK), patch.object(provision, "read_targets", return_value={"worker": target}), patch.object(
             provision, "run", side_effect=[0, 4]
         ) as run, redirect_stdout(io.StringIO()):
             for address, identity in [("192.0.2.2", uid), ("192.0.2.1", "369bd7e1-ac09-49d0-b27b-cb3241ea36aa")]:

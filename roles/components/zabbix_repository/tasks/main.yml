@@ -7,6 +7,16 @@
       - ansible_facts.architecture == 'x86_64'
     fail_msg: Zabbix packages are pinned for Ubuntu 24.04 and 26.04 amd64.
 
+- name: Inspect installed packages before changing the repository
+  ansible.builtin.package_facts:
+    manager: apt
+
+- name: Refuse implicit Zabbix package or schema upgrades
+  ansible.builtin.assert:
+    that: item not in ansible_facts.packages or ansible_facts.packages[item][0].version == zabbix_package_version
+    fail_msg: Upgrade the installed Zabbix packages explicitly before convergence.
+  loop: "{{ zabbix_repository_packages }}"
+
 - name: Create apt keyring directory
   ansible.builtin.file:
     path: /etc/apt/keyrings

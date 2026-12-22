@@ -6,15 +6,11 @@
       - ansible_facts.architecture == 'x86_64'
       - ansible_facts.service_mgr == 'systemd'
       - ansible_facts.virtualization_type not in ['lxc', 'docker', 'podman', 'container']
-      - inventory_hostname not in groups.get('svc_gameap_daemon', [])
       - services_gameap_panel_version is match('^[0-9]+\.[0-9]+\.[0-9]+$')
       - services_gameap_panel_checksum is match('^sha256:[a-f0-9]{64}$')
-      - services_gameap_panel_grpc_external_host | length > 0
       - services_gameap_panel_grpc_external_host is match('^[a-zA-Z0-9.-]+$')
-      - services_gameap_panel_http_port | int > 0
-      - services_gameap_panel_http_port | int < 65536
-      - services_gameap_panel_grpc_port | int > 0
-      - services_gameap_panel_grpc_port | int < 65536
+      - 0 < services_gameap_panel_http_port | int < 65536
+      - 0 < services_gameap_panel_grpc_port | int < 65536
 
 - name: Validate independent Panel secrets
   ansible.builtin.assert:
@@ -125,6 +121,9 @@
     daemon_reload: true
   when: not ansible_check_mode
 
-- name: Validate Panel runtime
-  ansible.builtin.include_tasks: validation.yml
+- name: Verify Panel database and WAL
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, /usr/local/libexec/gameap-bootstrap.py, verify]
+  changed_when: false
+  check_mode: false
   when: not ansible_check_mode or not services_gameap_panel_install_required

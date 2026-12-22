@@ -11,21 +11,15 @@
   ansible.builtin.assert:
     that:
       - zabbix_mysql_password | default('') | length >= 24
-      - zabbix_mysql_password is not search('[\r\n]')
+      - zabbix_mysql_password is not search('[\r\n\x00]')
       - zabbix_mysql_password == zabbix_mysql_password | trim
-      - "'\u0000' not in zabbix_mysql_password"
   no_log: true
 
 - name: Require the explicitly enrolled agent before adding a local session
   ansible.builtin.stat:
     path: /etc/zabbix/zabbix_agent2.conf
   register: zabbix_mysql_agent_config
-
-- name: Require an installed monitoring agent
-  ansible.builtin.assert:
-    that:
-      - zabbix_mysql_agent_config.stat.exists
-    fail_msg: Apply the agent playbook before preparing its local MySQL session.
+  failed_when: not zabbix_mysql_agent_config.stat.exists
 
 - name: Read runtime writability and replication threads without changing topology
   ansible.mysql.mysql_query:
@@ -39,15 +33,17 @@
   check_mode: false
 
 - name: Require a healthy local primary or running replica
+  vars:
+    server: "{{ zabbix_mysql_runtime.query_result[0][0] }}"
+    receivers: "{{ zabbix_mysql_runtime.query_result[1] }}"
+    appliers: "{{ zabbix_mysql_runtime.query_result[2] }}"
   ansible.builtin.assert:
     that:
-      - zabbix_mysql_runtime.query_result[0][0].read_only | int == zabbix_mysql_runtime.query_result[0][0].super_read_only | int
+      - server.read_only | int == server.super_read_only | int
       - >-
-        zabbix_mysql_runtime.query_result[0][0].read_only | int == 0 or
-        (zabbix_mysql_runtime.query_result[1] | length > 0 and
-         zabbix_mysql_runtime.query_result[2] | length > 0 and
-         zabbix_mysql_runtime.query_result[1] | map(attribute='SERVICE_STATE') | unique | list == ['ON'] and
-         zabbix_mysql_runtime.query_result[2] | map(attribute='SERVICE_STATE') | unique | list == ['ON'])
+        server.read_only | int == 0 or
+        (receivers | map(attribute='SERVICE_STATE') | unique | list == ['ON'] and
+         appliers | map(attribute='SERVICE_STATE') | unique | list == ['ON'])
 
 - name: Require exactly one writable member from the live observations
   ansible.builtin.assert:
