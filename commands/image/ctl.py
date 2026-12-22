@@ -1,4 +1,4 @@
-"""Run the site's image lifecycle from the active Daedalus release."""
+"""Run the site's image lifecycle from the Daedalus checkout."""
 
 from pathlib import Path
 import sys

@@ -4,55 +4,89 @@
   vars:
     revision_hosts: control01
 
-- name: Deploy the verified controller release and Atlas commands
+- name: Set up controller checkouts and Atlas commands
   hosts: control01
   gather_facts: false
   vars:
     atlas:
       programs:
         daedalus:
-          root: "/opt/daedalus-{{ atlas_provisioning_archive_sha256 }}"
+          root: "{{ controller_source_dir }}/daedalus"
           runtime: "{{ atlas_daedalus_runtime }}"
-    atlas_candidate_config: "{{ atlas_tmp_dir }}/config-{{ atlas_cli_revision }}-{{ atlas_provisioning_archive_sha256 }}.yml"
+    atlas_candidate_config: "{{ atlas_tmp_dir }}/config-{{ atlas_cli_revision }}.yml"
   tasks:
-    - name: Require a verified controller source archive
-      ansible.builtin.assert:
-        that:
-          - atlas_provisioning_archive is defined
-          - atlas_provisioning_archive_sha256 is string
-          - atlas_provisioning_archive_sha256 is regex('[0-9a-f]{64}', match_type='fullmatch')
-          - atlas.programs.daedalus.root == '/opt/daedalus-' ~ atlas_provisioning_archive_sha256
-          - atlas.programs.daedalus.runtime.environment == 'daedalus'
-        fail_msg: Supply the reviewed source archive and SHA-256 for the separate controller deployment.
-
-    - name: Inspect the selected source deployment
-      ansible.builtin.stat:
-        path: "{{ atlas.programs.daedalus.root }}"
-      register: atlas_source_deployment
-
-    - name: Inspect the existing source archive identity
-      ansible.builtin.stat:
-        path: "{{ atlas.programs.daedalus.root }}/.source-archive-sha256"
-      register: atlas_source_identity
-
-    - name: Read the existing source archive identity
-      ansible.builtin.slurp:
-        src: "{{ atlas.programs.daedalus.root }}/.source-archive-sha256"
-      register: atlas_source_digest
-      when: atlas_source_identity.stat.exists
-
-    - name: Refuse to overwrite a different or unrecognized source deployment
-      ansible.builtin.assert:
-        that: >-
-          not atlas_source_deployment.stat.exists or
-          (atlas_source_digest.content | default('') | b64decode | trim)
-          == atlas_provisioning_archive_sha256
-
     - name: Load Atlas paths and prepare operator-owned directories
       ansible.builtin.include_role:
         name: atlas_host
         tasks_from: directories.yml
         public: true
+
+    - name: Inspect controller checkout locations
+      ansible.builtin.stat:
+        path: "{{ controller_source_dir }}/{{ item }}"
+      loop: "{{ controller_repositories | list }}"
+      register: controller_paths
+      failed_when: controller_paths.stat.exists and not controller_paths.stat.isdir
+
+    - name: Create missing checkout directories for the operator
+      ansible.builtin.file:
+        path: "{{ controller_source_dir }}/{{ item.item }}"
+        state: directory
+        owner: "{{ atlas_operator_user }}"
+        group: "{{ atlas_operator_group }}"
+        mode: "0755"
+      loop: "{{ controller_paths.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      when: not item.stat.exists
+
+    - name: Prepare controller sources as the operator
+      become: true
+      become_user: "{{ atlas_operator_user }}"
+      environment:
+        GIT_TERMINAL_PROMPT: "0"
+      block:
+        - name: Clone missing repositories and leave existing checkouts in place
+          ansible.builtin.git:
+            repo: "{{ controller_repositories[item] }}"
+            dest: "{{ controller_source_dir }}/{{ item }}"
+            version: master
+            update: false
+          loop: "{{ controller_repositories | list }}"
+          register: controller_clones
+
+        # The Git module skips origin verification on existing checkouts with update disabled.
+        - name: Require the configured origin before using a checkout
+          ansible.builtin.command:
+            argv: [git, config, --local, --get, remote.origin.url]
+            chdir: "{{ controller_source_dir }}/{{ item }}"
+          loop: "{{ controller_repositories | list }}"
+          register: controller_origin
+          changed_when: false
+          failed_when: controller_origin.rc != 0 or controller_origin.stdout != controller_repositories[item]
+          no_log: true
+          when: not ansible_check_mode
+
+        - name: Require clean master branches tracking origin/master
+          ansible.builtin.command:
+            argv: [git, status, --porcelain=v1, --branch]
+            chdir: "{{ controller_source_dir }}/{{ item }}"
+          loop: "{{ controller_repositories | list }}"
+          register: controller_status
+          changed_when: false
+          failed_when: controller_status.rc != 0 or controller_status.stdout != '## master...origin/master'
+          when: not ansible_check_mode
+
+        - name: Keep ordinary pulls fast-forward only in the controller checkouts
+          community.general.git_config:
+            repo: "{{ controller_source_dir }}/{{ item.item }}"
+            scope: local
+            name: pull.ff
+            value: only
+          loop: "{{ controller_clones.results }}"
+          loop_control:
+            label: "{{ item.item }}"
+          when: not ansible_check_mode or not item.changed
 
     - name: Install the candidate Atlas without changing the active command
       ansible.builtin.include_role:
@@ -61,54 +95,6 @@
         apply:
           environment:
             TMPDIR: "{{ atlas_tmp_dir }}"
-
-    - name: Copy the selected controller source archive
-      ansible.builtin.copy:
-        src: "{{ atlas_provisioning_archive }}"
-        dest: "{{ atlas_tmp_dir }}/daedalus-{{ atlas_provisioning_archive_sha256 }}.tar"
-        owner: "{{ atlas_operator_user }}"
-        group: "{{ atlas_operator_group }}"
-        mode: "0644"
-
-    - name: Verify the transferred source archive
-      ansible.builtin.stat:
-        path: "{{ atlas_tmp_dir }}/daedalus-{{ atlas_provisioning_archive_sha256 }}.tar"
-        checksum_algorithm: sha256
-      register: atlas_provisioning_archive_state
-      when: not ansible_check_mode
-
-    - name: Require the reviewed archive contents before extraction
-      ansible.builtin.assert:
-        that: atlas_provisioning_archive_state.stat.checksum == atlas_provisioning_archive_sha256
-      when: not ansible_check_mode
-
-    - name: Create the separate controller source directory
-      ansible.builtin.file:
-        path: "{{ atlas.programs.daedalus.root }}"
-        state: directory
-        owner: "{{ atlas_operator_user }}"
-        group: "{{ atlas_operator_group }}"
-        mode: "0755"
-
-    - name: Extract the selected controller source
-      ansible.builtin.unarchive:
-        src: "{{ atlas_tmp_dir }}/daedalus-{{ atlas_provisioning_archive_sha256 }}.tar"
-        dest: "{{ atlas.programs.daedalus.root }}"
-        remote_src: true
-        owner: "{{ atlas_operator_user }}"
-        group: "{{ atlas_operator_group }}"
-      when:
-        - not ansible_check_mode
-        - not atlas_source_deployment.stat.exists
-
-    - name: Record the installed source archive identity
-      ansible.builtin.copy:
-        content: "{{ atlas_provisioning_archive_sha256 }}\n"
-        dest: "{{ atlas.programs.daedalus.root }}/.source-archive-sha256"
-        owner: "{{ atlas_operator_user }}"
-        group: "{{ atlas_operator_group }}"
-        mode: "0644"
-      when: not ansible_check_mode
 
     - name: Render the candidate configuration
       ansible.builtin.template:
@@ -133,9 +119,10 @@
             argv: ["{{ atlas_cli_venv }}/bin/atlas", env, create, daedalus]
             creates: "{{ atlas_home }}/environments/python/daedalus/bin/python"
 
-        - name: Install Ansible and the pinned Talos library in Daedalus
+        - name: Install Ansible and the sibling Talos checkout in editable mode
           ansible.builtin.pip:
-            requirements: "{{ atlas.programs.daedalus.root }}/requirements-ansible.txt"
+            chdir: "{{ atlas.programs.daedalus.root }}"
+            requirements: requirements-ansible.txt
             virtualenv: "{{ atlas_home }}/environments/python/daedalus"
 
         - name: Install the same Atlas commit in the Daedalus environment
@@ -146,7 +133,7 @@
             atlas_install_venv: "{{ atlas_home }}/environments/python/daedalus"
             atlas_install_extras: secrets
 
-        - name: Install the declared collections in the reviewed release
+        - name: Install the declared collections in the Daedalus checkout
           ansible.builtin.command:
             argv:
               - "{{ atlas_home }}/environments/python/daedalus/bin/ansible-galaxy"

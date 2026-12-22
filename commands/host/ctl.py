@@ -1,4 +1,4 @@
-"""Run the site's host lifecycle from the active Daedalus release."""
+"""Run the site's host lifecycle from the Daedalus checkout."""
 
 from pathlib import Path
 import sys
