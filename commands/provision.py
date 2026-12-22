@@ -32,7 +32,7 @@ sys.path.insert(0, str(ROOT))
 
 from inventories.default.components import COMPONENTS
 from inventories.default.hosts import SNAPSHOT
-from inventories.default.recipe import service_targets
+from inventories.default.recipe import assignment_targets
 from inventories.default.recipes import RECIPES, members
 from scripts.global_registry import read_placements
 from scripts.infrastructure import LOCK, build
@@ -280,6 +280,7 @@ def host_steps(host, target, verified, placements):
     identity = target.get("machine_id")
     if verified is not None:
         if (ubuntu or verified.name != host or verified.address != address
+                or verified.external_id != target.get("external_id")
                 or (identity and str(UUID(verified.machine_id)) != identity)):
             raise ValueError("verified machine does not match the allocation")
         identity = verified.machine_id
@@ -296,7 +297,7 @@ def converge(*hosts, service=None, dry_run=False, verified=None):
         check_host(host)
     placements = read_placements()
     if service is not None:
-        hosts = service_targets(members(placements)).get(service, ())
+        hosts = assignment_targets(members(placements)).get(service, ())
         if not hosts:
             raise OperationError("no registered hosts for the selected service")
     targets = read_targets(hosts, service, placements=placements)

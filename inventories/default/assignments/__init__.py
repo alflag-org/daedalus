@@ -1,23 +1,23 @@
-"""Reusable services and checks on the whole host, including co-located services."""
+"""Reusable assignments and checks across all items on a host."""
 
 from . import app, dns, gameap, mysql, runner, zabbix
 from .app import YOMIAGE
-from .base import Service
+from .base import Assignment
 from .dns import DNS_AUTHORITATIVE, DNS_RECURSIVE
 from .gameap import GAMEAP_DAEMON, GAMEAP_PANEL
 from .mysql import MYSQL_ROUTER, MYSQL_SHARED
 from .runner import GITHUB_RUNNER
-from .zabbix import ZABBIX_SERVER, ZABBIX_RECOVERY
+from .zabbix import ZABBIX_AGENT_EXISTING_PSK, ZABBIX_AGENT_MANAGED_PSK, ZABBIX_RECOVERY, ZABBIX_SERVER
 
 
-CONNECTOR = Service("connector", ("connector",))
-CLOUDFLARE_SSH = Service(groups=("cloudflare_ssh_targets",))
-WORKBENCH = Service("workbench", groups=("svc_workbench",))
+CONNECTOR = Assignment("connector", ("connector",))
+CLOUDFLARE_SSH = Assignment(groups=("cloudflare_ssh_targets",))
+WORKBENCH = Assignment("workbench", groups=("svc_workbench",))
 
 # Only explicit playbook groups may be assigned independently of their components.
 EXTRA_GROUPS = {
-    group for service in (CLOUDFLARE_SSH, GAMEAP_PANEL, MYSQL_ROUTER, MYSQL_SHARED, WORKBENCH)
-    for group in service.groups
+    group for item in (CLOUDFLARE_SSH, GAMEAP_PANEL, MYSQL_ROUTER, MYSQL_SHARED, WORKBENCH)
+    for group in item.groups
 }
 
 

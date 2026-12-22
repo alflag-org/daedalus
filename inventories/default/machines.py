@@ -6,9 +6,9 @@ from typing import ClassVar
 
 from talos import Container, ProxmoxProvider, Template
 
+from inventories.default.assignments import EXTRA_GROUPS
 from inventories.default.components import COMPONENTS
 from inventories.default.network import DEVICES, RESOLVERS, ZONES, network
-from inventories.default.services import EXTRA_GROUPS
 
 ATLAS = "/home/ops/.local/bin/atlas"
 REGISTRY_URL = "https://registry.alflag.org"

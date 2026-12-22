@@ -10,10 +10,11 @@ from ansible.plugins.loader import init_plugin_loader
 from ansible.vars.hostvars import HostVars
 from ansible.vars.manager import VariableManager
 
+from inventories.default.assignments import check_variables
+from inventories.default.assignments.zabbix import AGENT_CHILDREN
 from inventories.default.hosts import current_members, host_entry
-from inventories.default.machines import FedoraLXC, Physical, Ubuntu
-from inventories.default.services import check_variables
-from inventories.default.services.zabbix import AGENT_CHILDREN
+from inventories.default.machines import FedoraLXC, Guest, Physical, Ubuntu
+from scripts.global_registry import slot_for
 
 
 def select(name, hostvars, groups, members, service=None):
@@ -43,8 +44,11 @@ def select(name, hostvars, groups, members, service=None):
     result = {"address": server.address, "platform": server.platform, "components": list(recipe.components_for(service))}
     if isinstance(server, FedoraLXC):
         result["mac"] = server.mac
+    elif isinstance(server, Guest):
+        result["external_id"] = slot_for(server)
     elif isinstance(server, Physical):
         result["machine_id"] = str(UUID(server.uuid))
+        result["external_id"] = f"physical/{server.uuid}"
     return result
 
 

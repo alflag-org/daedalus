@@ -8,11 +8,11 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from inventories.default.assignments.zabbix import AGENT_CHILDREN
 from inventories.default.machines import ATLAS, FedoraLXC, Guest, Ubuntu, addresses
 from inventories.default.network import DEVICES, RESOLVERS, ZONES
 from inventories.default.placements import Placement
 from inventories.default.recipes import GROUP_ORDER, family, members
-from inventories.default.services.zabbix import AGENT_CHILDREN
 from scripts.global_registry import read_placements
 
 SNAPSHOT = "DAEDALUS_INVENTORY"

@@ -1,4 +1,4 @@
-"""Service contributions to host configuration and explicit playbooks."""
+"""Host configuration and membership in explicit playbooks."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -7,8 +7,8 @@ from talos import VerifiedHost
 
 
 @dataclass(frozen=True)
-class Service:
-    """A CLI name selects the service. Only components participate in apply."""
+class Assignment:
+    """Named items participate in --service selection. Unnamed items apply host-wide."""
 
     name: str | None = None
     components: tuple[str, ...] = ()

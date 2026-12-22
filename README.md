@@ -42,13 +42,13 @@ provision --service dns-recursive
 To find a [family recipe](inventories/default/recipes/), remove the trailing
 digits from the registered host name and replace hyphens with underscores.
 For example, `app01` and `app02` both use [app.py](inventories/default/recipes/app.py).
-The recipe selects the machine settings, [services](inventories/default/services/) and
-[host lifecycle](inventories/default/lifecycles.py). Inspect `recipe_family`
+The recipe lists machine settings and ordered [assignments](inventories/default/assignments/).
+Talos runs the same [host lifecycle](https://github.com/alflag-org/talos/blob/master/docs/recipes.md#host-lifecycle) for every family. Inspect `recipe_family`
 and `recipe_components` with `inventories/default/hosts.py --host app01`.
 
 - `provision app01 --dry-run` selects the complete recipe on one registered host.
 - `provision --service app --dry-run` selects just that service on each matching
-  host. Shared steps in the host's apply sequence still run once.
+  host. Foundation and unnamed assignments still run once.
 - A service with only inventory groups selects targets for explicit playbooks.
   Selecting it by name runs only the shared host steps.
 

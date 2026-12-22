@@ -1,9 +1,9 @@
 """Keep private CI isolated even during a single-service run."""
 
-from .base import Service
+from .base import Assignment
 
 
-GITHUB_RUNNER = Service("github-runner", ("github-runner",))
+GITHUB_RUNNER = Assignment("github-runner", ("github-runner",))
 
 
 def check_assignment(recipe):

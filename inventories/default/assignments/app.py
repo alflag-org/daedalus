@@ -1,9 +1,9 @@
-"""Application settings must match the host's declared application services."""
+"""Application settings must match the host's declared application assignments."""
 
-from .base import Service
+from .base import Assignment
 
 
-YOMIAGE = Service("app", ("yomiage", "applications"))
+YOMIAGE = Assignment("app", ("yomiage", "applications"))
 
 
 def check_variables(recipe, host):
