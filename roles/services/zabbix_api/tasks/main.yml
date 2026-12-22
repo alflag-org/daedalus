@@ -3,7 +3,6 @@
   ansible.builtin.assert:
     that:
       - groups['svc_zabbix_server'] == [inventory_hostname]
-      - groups['svc_zabbix_agent'] | length > 0
       - inventory_hostname in groups['svc_zabbix_agent']
   no_log: true
 

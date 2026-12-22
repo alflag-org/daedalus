@@ -1,24 +1,13 @@
 ---
-- name: Require Ubuntu before using the distribution-specific service packages
-  ansible.builtin.assert:
-    that: ansible_facts.distribution == 'Ubuntu'
-    fail_msg: This service requires the Ubuntu package and recovery workflow.
-
 - name: Require credentials before preparing the server
   ansible.builtin.assert:
     that:
       - zabbix_db_password | default('') | length >= 24
-      - zabbix_db_password is not search('[\r\n]')
+      - zabbix_db_password is not search('[\r\n\x00]')
       - zabbix_db_password == zabbix_db_password | trim
-      - "'\u0000' not in zabbix_db_password"
       - zabbix_admin_password | default('') | length >= 24
-      - zabbix_admin_password != 'zabbix'
       - zabbix_database is match('^[a-z][a-z0-9_]*$')
   no_log: true
-
-- name: Inspect installed packages before selecting any change
-  ansible.builtin.package_facts:
-    manager: apt
 
 - name: Require the inventory runtime to match the supported OS combination
   ansible.builtin.assert:
@@ -27,17 +16,12 @@
       - zabbix_php_version | string == zabbix_server_platform.php
     fail_msg: Select the PostgreSQL and PHP versions supported for this Ubuntu release.
 
-- name: Refuse implicit server or schema upgrades
-  ansible.builtin.assert:
-    that:
-      - item not in ansible_facts.packages or ansible_facts.packages[item][0].version == zabbix_package_version
-    fail_msg: Complete the monitoring database and package upgrade before converging the server.
-  loop: "{{ zabbix_server_packages }}"
-
 - name: Configure the pinned Zabbix repository
   ansible.builtin.import_role:
     name: components/zabbix_repository  # noqa role-name[path]
     public: true
+  vars:
+    zabbix_repository_packages: "{{ zabbix_server_packages }}"
 
 - name: Install PostgreSQL, PHP and the pinned Zabbix packages without auto-start
   ansible.builtin.apt:

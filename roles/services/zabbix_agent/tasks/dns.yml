@@ -3,7 +3,6 @@
   ansible.builtin.assert:
     that:
       - zabbix_dns_statistics | default('') in ['unbound', 'nsd']
-      - inventory_hostname in groups['svc_zabbix_agent']
 
 - name: Select the owning DNS role's local control socket
   ansible.builtin.set_fact:

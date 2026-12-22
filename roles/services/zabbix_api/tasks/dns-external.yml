@@ -3,8 +3,7 @@
   ansible.builtin.assert:
     that:
       - groups['svc_dns_recursive'] | length == 2
-      - zabbix_dns_external_name is match('^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?[.]?$')
-      - zabbix_dns_external_name == zabbix_dns_external_name | trim
+      - zabbix_dns_external_name is match('^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?[.]?\Z')
 
 - name: Probe external-name resolution through each recursive peer
   community.zabbix.zabbix_item:

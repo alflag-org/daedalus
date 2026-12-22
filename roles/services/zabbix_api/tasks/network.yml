@@ -3,7 +3,6 @@
   ansible.builtin.assert:
     that:
       - groups['svc_zabbix_server'] == [inventory_hostname]
-      - inventory_hostname in groups['svc_zabbix_server']
       - groups['zabbix_network_devices'] | length > 0
 
 - name: Select only inventory targets assigned the SNMP template
