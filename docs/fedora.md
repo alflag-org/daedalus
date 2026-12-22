@@ -63,8 +63,8 @@ agent PSK before convergence.
 
 ## VM allocation
 
-Add a `Guest` to the appropriate [service](../inventories/default/recipes/).
-Register new services in the [inventory](../inventories/default/recipes/__init__.py).
+Add each `Guest` once to the appropriate [recipe](../inventories/default/recipes/).
+Register new recipes in the [inventory](../inventories/default/recipes/__init__.py).
 The [GameAP allocation](../inventories/default/recipes/game.py) shows the inputs.
 Set `tagged=True` on a VLAN-aware bridge to use the zone's VLAN ID.
 Leave it unset for an untagged interface or a VNet.
@@ -102,12 +102,20 @@ requires investigation. Avoid deleting records manually to unblock a retry.
 
 ## Define a service recipe
 
-Declare one `Service` for members that share a configuration and operational
-role. List the [components](../inventories/default/components.py) in execution
-order, starting with `foundation`. Keep each member's address, placement and
-machine identity explicit. Use `operation_groups` for additional playbook
-targets such as shared MySQL. The recipe's `services` field supplies Talos
-traffic bindings. Leave it empty for machines without managed traffic.
+Define each [service](../inventories/default/services.py) once with its
+ordered [components](../inventories/default/components.py). Assign services to
+machines in the recipe. Members with the same configuration can share a recipe.
+When one member needs another service, move that member into a separate recipe
+and reuse the service definitions.
+
+List services in `apply` in execution order. For example,
+`apply=(services.DNS_RECURSIVE, services.CONNECTOR)` runs both on the same
+container. Keep dedicated CI, database and monitoring hosts separate.
+Keep shared components in `before` and `after` so they run once per
+host, including during a single-service run. Keep separate playbook targets in
+`operations`. A named preparation such as `mysql-shared` runs just the shared
+steps. The `services` field on the underlying Talos recipe supplies traffic
+bindings. Leave it empty for machines without managed traffic.
 
 For a DNS member the selected component determines the SOA probe mode.
 Set `probe_zone` when the default zone does not apply. New Zabbix enrollment

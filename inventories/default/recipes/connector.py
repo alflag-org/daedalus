@@ -1,10 +1,12 @@
-from inventories.default.components import Recipe
-from inventories.default.machines import FedoraLXC, Service
+from inventories.default import services
+from inventories.default.machines import FedoraLXC
+from inventories.default.recipe import Recipe
 
-CONNECTOR = Service(
-    name="connector",
-    recipe=Recipe(components=("foundation", "connector", "restored-agent")),
-    operation_groups=("cloudflare_ssh_targets",),
+CONNECTOR = Recipe(
+    before=("foundation",),
+    apply=(services.CONNECTOR,),
+    after=("restored-agent",),
+    operations=(services.CLOUDFLARE_SSH,),
     members=(
         FedoraLXC(name="connector01", address="10.10.20.41", zone="infra",
                   vmid=139, mac="bc:24:11:d7:06:71", release=45),

@@ -30,8 +30,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from inventories.default.components import COMPONENTS
-from inventories.default.machines import Guest
-from inventories.default.recipes import SERVICES
+from inventories.default.recipe import service_targets
+from inventories.default.recipes import RECIPES
 from scripts.infrastructure import LOCK, build
 
 REQUIREMENTS = ROOT / "inventories/default/secret-requirements"
@@ -254,10 +254,11 @@ def run(playbook, required, arguments, *, resolved=None, transient=None):
             signal.signal(number, handler)
 
 
-def read_targets(hosts):
+def read_targets(hosts, service=None):
     # Isolate Ansible initialization and its diagnostics from the secret consumer.
+    selection = ["--service", service] if service is not None else []
     result = subprocess.run(
-        [bin_dir() / "python", "-m", "scripts.target", *hosts], cwd=ROOT, env=environment(),
+        [bin_dir() / "python", "-m", "scripts.target", *selection, *hosts], cwd=ROOT, env=environment(),
         check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
     )
     return json.loads(result.stdout)
@@ -284,11 +285,11 @@ def host_steps(host, target, verified):
             for component in components]
 
 
-def converge(*hosts, dry_run=False, verified=None):
+def converge(*hosts, service=None, dry_run=False, verified=None):
     """Prepare every member under one lock, then finish one member at a time."""
     for host in hosts:
         check_host(host)
-    targets = read_targets(hosts)
+    targets = read_targets(hosts, service)
     steps = [step for host in hosts for step in host_steps(host, targets[host], verified)]
     # Resolve the entire selection before changing the first member.
     resolved = resolve(name for _, required, _ in steps for name in required.values())
@@ -304,11 +305,7 @@ def converge(*hosts, dry_run=False, verified=None):
 
 
 def main(argv=None):
-    services = {
-        service.name: tuple(member.name for member in service.members)
-        for service in SERVICES
-        if not any(isinstance(member, Guest) and member.controller for member in service.members)
-    }
+    services = service_targets(RECIPES)
     parser = argparse.ArgumentParser(
         prog="provision", description=__doc__, allow_abbrev=False,
         usage=("%(prog)s --service NAME [--dry-run]\n"
@@ -316,7 +313,7 @@ def main(argv=None):
                "       %(prog)s PLAYBOOK --limit TARGET --required-secrets FILE [--prompt-secret VARIABLE] [--dry-run]"),
     )
     selection = parser.add_mutually_exclusive_group(required=True)
-    selection.add_argument("--service", choices=services, help="apply the routine recipe to each member in order")
+    selection.add_argument("--service", choices=services, help="apply the selected service and shared steps in member order")
     selection.add_argument("target", nargs="?", metavar="HOST|PLAYBOOK")
     parser.add_argument("--required-secrets", type=Path)
     parser.add_argument("--limit")
@@ -328,7 +325,7 @@ def main(argv=None):
         if args.limit is None and args.required_secrets is None and not args.prompt_secret:
             hosts = services[args.service] if args.service is not None else (args.target,)
             with exclusive(LOCK):
-                return converge(*hosts, dry_run=args.dry_run)
+                return converge(*hosts, service=args.service, dry_run=args.dry_run)
         if (args.service is not None or not args.limit or not args.required_secrets
                 or Path(args.target).suffix not in {".yml", ".yaml"}):
             parser.error("operations require a YAML playbook, --limit and --required-secrets")

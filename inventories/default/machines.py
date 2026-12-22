@@ -6,7 +6,7 @@ from typing import ClassVar
 
 from talos import Container, ProxmoxProvider, Template
 
-from inventories.default.components import COMPONENTS, Recipe
+from inventories.default.components import COMPONENTS
 from inventories.default.network import DEVICES, RESOLVERS, ZONES, network
 
 ATLAS = "/home/ops/.local/bin/atlas"
@@ -86,71 +86,6 @@ class Physical(Server):
     platform = "physical"
     uuid: str
     release: int
-
-
-@dataclass(frozen=True, kw_only=True)
-class Service:
-    name: str
-    recipe: Recipe
-    members: tuple[Server, ...]
-    operation_groups: tuple[str, ...] = ()
-
-    def __post_init__(self):
-        if not self.members:
-            raise ValueError(f"{self.name}: expected at least one member")
-        if not set(self.operation_groups) <= OPERATION_GROUPS:
-            raise ValueError(f"{self.name}: assign services through recipe components")
-        for server in self.members:
-            self.check_placement(server)
-
-    def check_placement(self, server):
-        steps = self.recipe.components
-        for step in steps:
-            if server.platform not in COMPONENTS[step].platforms:
-                raise ValueError(f"{server.name}: {step} is not supported on {server.platform}")
-        if "gameap-daemon" in steps and "svc_gameap_panel" in self.groups(server):
-            raise ValueError("GameAP Panel and Daemon require separate hosts")
-        if isinstance(server, Ubuntu):
-            return
-        if "monitoring" in steps and not self.recipe.monitoring:
-            raise ValueError("agent enrollment requires a monitoring adapter")
-        if "zabbix-server" in steps or "zabbix-recovery" in steps:
-            if server.zone != "infra" or len(steps) != 2 or self.operation_groups:
-                raise ValueError("Zabbix requires a dedicated infrastructure VM")
-            if self.recipe.services or self.recipe.monitoring or self.recipe.on_create != "standby":
-                raise ValueError("restore Zabbix in standby without traffic or enrollment")
-        if set(self.operation_groups) & {"svc_mysql", "mysql_router_clients", "svc_zabbix_mysql"}:
-            self.check_database_placement(server)
-
-    def check_database_placement(self, server):
-        if (not isinstance(server, Guest) or server.zone != "infra" or server.cpu_model != "x86-64-v3"
-                or server.template.release != 45 or self.recipe.on_create != "standby"
-                or self.recipe.services or self.recipe.install_only):
-            raise ValueError("MySQL requires Fedora 45 infrastructure VMs with x86-64-v3")
-        groups = set(self.operation_groups)
-        if "svc_mysql" in groups:
-            if (set(self.recipe.components) - {"foundation", "restored-agent"}
-                    or groups - {"svc_mysql", "svc_zabbix_mysql", "cloudflare_ssh_targets"}):
-                raise ValueError("MySQL requires dedicated database VMs and separate clients")
-        elif "svc_zabbix_mysql" in groups:
-            raise ValueError("MySQL monitoring requires a database VM")
-
-    def groups(self, server):
-        groups = list(self.operation_groups)
-        for step in self.recipe.components:
-            group = COMPONENTS[step].group
-            if step == "restored-agent" and isinstance(server, FedoraLXC):
-                # The replacement operation only targets VMs in svc_zabbix_restored.
-                group = "svc_zabbix_agent"
-            if group:
-                groups.append(group)
-        return groups
-
-
-def allocations(services):
-    if len({service.name for service in services}) != len(services):
-        raise ValueError("duplicate service name")
-    return [(server, service) for service in services for server in service.members]
 
 
 @dataclass(frozen=True, kw_only=True)

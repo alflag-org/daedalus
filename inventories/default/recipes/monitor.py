@@ -1,9 +1,10 @@
-from inventories.default.components import Recipe
-from inventories.default.machines import FEDORA, Guest, PROXMOX, Service
+from inventories.default import services
+from inventories.default.machines import FEDORA, Guest, PROXMOX
+from inventories.default.recipe import Recipe
 
-MONITOR = Service(
-    name="zabbix-server",
-    recipe=Recipe(components=("foundation", "zabbix-server")),
+MONITOR = Recipe(
+    before=("foundation",),
+    apply=(services.ZABBIX_SERVER,),
     members=(
         Guest(
             name="monitor02", address="10.10.20.250", zone="infra",

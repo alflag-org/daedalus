@@ -1,10 +1,11 @@
-from inventories.default.components import Recipe
-from inventories.default.machines import FEDORA, Guest, PROXMOX, Service
+from inventories.default import services
+from inventories.default.machines import FEDORA, Guest, PROXMOX
+from inventories.default.recipe import Recipe
 
-CONTROL = Service(
-    name="control",
-    recipe=Recipe(components=("foundation", "restored-agent")),
-    operation_groups=("mysql_router_clients", "cloudflare_ssh_targets"),
+CONTROL = Recipe(
+    before=("foundation",),
+    after=("restored-agent",),
+    operations=(services.MYSQL_ROUTER, services.CLOUDFLARE_SSH),
     members=(
         Guest(
             name="control01", address="10.10.20.62", zone="infra", controller=True,

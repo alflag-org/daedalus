@@ -15,8 +15,9 @@ import yaml
 from atlas_core.secrets import SecretConfigurationError, SecretResolutionError
 from commands import provision
 from talos import VerifiedHost, exclusive, OperationError
-from inventories.default.components import Recipe
-from inventories.default.machines import Service, Ubuntu
+from inventories.default.machines import Physical, Ubuntu
+from inventories.default.recipe import Recipe
+from inventories.default.services import Service
 
 
 class SecretExecutionTests(unittest.TestCase):
@@ -195,17 +196,16 @@ class RecipeTargetTests(unittest.TestCase):
             self.assertEqual(invocation.args[2], ["--limit", "worker", "--check"])
 
     def test_service_prepares_all_members_then_stops_before_the_next_member_on_failure(self):
-        recipe = Recipe(components=("foundation", "applications"))
-        service = Service(
-            name="workers", recipe=recipe,
+        recipe = Recipe(
+            apply=(Service("workers", ("applications",)),),
             members=(Ubuntu(name="blue", address="192.0.2.1", zone="infra"),
                      Ubuntu(name="green", address="192.0.2.2", zone="infra")),
         )
         targets = {
             member.name: dict(platform=member.platform, address=member.address, components=recipe.components)
-            for member in service.members
+            for member in recipe.members
         }
-        with patch.object(provision, "SERVICES", (service,)), patch.object(
+        with patch.object(provision, "RECIPES", (recipe,)), patch.object(
             provision, "read_targets", return_value=targets
         ), patch.object(provision, "run") as run, redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             with patch.dict(targets["green"], address="invalid"):
@@ -227,7 +227,10 @@ class RecipeTargetTests(unittest.TestCase):
         uid = "92bd45a2-b69d-4a1f-8fc9-09eeafdd14f6"
         target = {"platform": "physical", "address": "192.0.2.1", "components": ["foundation", "applications"],
                   "machine_id": uid}
-        recipe = Recipe(components=("foundation", "applications"))
+        recipe = Recipe(
+            apply=(Service("workers", ("applications",)),),
+            members=(Physical(name="worker", address=target["address"], zone="infra", release=99, uuid=uid),),
+        )
         with exclusive(provision.LOCK), patch.object(provision, "read_targets", return_value={"worker": target}), patch.object(
             provision, "run", side_effect=[0, 4]
         ) as run, redirect_stdout(io.StringIO()):
