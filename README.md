@@ -20,7 +20,7 @@ Run `ansible-inventory --graph` to review membership without contacting hosts.
 
 ## New guests
 
-Use [Fedora host recipes](docs/fedora.md) for new VMs and explicitly allocated preinstalled machines. Existing Ubuntu VMs
+Use [Fedora service recipes](docs/fedora.md) for new VMs and explicitly allocated preinstalled machines. Existing Ubuntu VMs
 and containers retain their inventory assignments. Only explicit allocations
 can be created by Talos. Prepare [Global Registry](docs/fedora.md#global-registry)
 before using `host-ctl create` or `host-ctl delete` on a managed VM.
@@ -37,11 +37,12 @@ provision app01 --dry-run
 provision app01
 ```
 
-Find the [host recipe](inventories/default/recipes/) by hostname prefix.
-For example, `app01` is in [app.py](inventories/default/recipes/app.py).
-Its recipe lists the components in execution order. The inventory generates
-service groups from these components. Additional `operation_groups` select hosts
-for separate playbooks and do not schedule work in a host run.
+Each [service](inventories/default/recipes/) declares its members and their
+shared recipe. For example, [dns.py](inventories/default/recipes/dns.py)
+defines separate recipes for authoritative and recursive DNS. Each member
+runs its recipe's components in order. The inventory derives Ansible groups
+from the components. Additional `operation_groups` select targets for explicit
+playbooks and never schedule work during routine convergence.
 
 Supply an exact managed hostname. A host run resolves all declared secrets
 before starting the first component and passes each component only its own
@@ -91,7 +92,7 @@ before running it. Removing a host from inventory does not destroy the machine.
 The controller resolves Atlas master once per run and installs the
 [Talos revision pinned by the release](requirements-ansible.txt). The controller
 needs Git and read access to both repositories. Review [network assignments](inventories/default/network.py)
-alongside the [host recipes](inventories/default/recipes/). Keep application settings in Ansible group and host variables.
+alongside the [service recipes](inventories/default/recipes/). Keep application settings in Ansible group and host variables.
 
 Use `host-ctl ACTION HOST` for a declared [Fedora host](docs/fedora.md).
 The recipe supplies the provider, services and initial membership.

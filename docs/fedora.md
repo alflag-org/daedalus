@@ -63,8 +63,8 @@ agent PSK before convergence.
 
 ## VM allocation
 
-Declare a `Guest` in the [recipe file](../inventories/default/recipes/) named
-after the hostname prefix. Include new files in the [inventory](../inventories/default/recipes/__init__.py).
+Add a `Guest` to the appropriate [service](../inventories/default/recipes/).
+Register new services in the [inventory](../inventories/default/recipes/__init__.py).
 The [GameAP allocation](../inventories/default/recipes/game.py) shows the inputs.
 Set `tagged=True` on a VLAN-aware bridge to use the zone's VLAN ID.
 Leave it unset for an untagged interface or a VNet.
@@ -100,12 +100,14 @@ After an interrupted write, inspect the Registry audit log and the live guest
 before repeating the same operation. A VM missing without a recorded deletion
 requires investigation. Avoid deleting records manually to unblock a retry.
 
-## Define the host recipe
+## Define a service recipe
 
-List the [components](../inventories/default/components.py) in execution order,
-starting with `foundation`. A host run follows this list. Use `operation_groups`
-for additional playbook targets such as shared MySQL. The recipe's `services`
-field supplies Talos traffic bindings. Leave it empty for a standalone machine.
+Declare one `Service` for members that share a configuration and operational
+role. List the [components](../inventories/default/components.py) in execution
+order, starting with `foundation`. Keep each member's address, placement and
+machine identity explicit. Use `operation_groups` for additional playbook
+targets such as shared MySQL. The recipe's `services` field supplies Talos
+traffic bindings. Leave it empty for machines without managed traffic.
 
 For a DNS member the selected component determines the SOA probe mode.
 Set `probe_zone` when the default zone does not apply. New Zabbix enrollment

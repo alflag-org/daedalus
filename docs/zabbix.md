@@ -31,7 +31,7 @@ PSK secret is a JSON object mapping inventory host names to distinct random
 hexadecimal PSKs of at least 256 bits. Do not place values in inventory or
 command arguments.
 
-For routine convergence of the restored server, use the verified host recipe.
+For routine convergence of the restored server, use the verified server recipe.
 PostgreSQL must already be running with the restored database and owner,
 matching schema, local peer access and loopback-only TCP with SCRAM.
 The server requires the existing enrolled identity and its protected local

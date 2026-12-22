@@ -7,16 +7,16 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from inventories.default.machines import ATLAS, FedoraLXC, Guest, Ubuntu, addresses
+from inventories.default.machines import ATLAS, FedoraLXC, Guest, Ubuntu, addresses, allocations
 from inventories.default.network import DEVICES, RESOLVERS, ZONES
-from inventories.default.recipes import GROUP_ORDER, SERVERS
+from inventories.default.recipes import GROUP_ORDER, SERVICES
 
 AGENT_CHILDREN = ["svc_zabbix_server", "svc_zabbix_mysql", "svc_zabbix_restored"]
 
 
-def host_entry(server):
-    attrs = {"ansible_host": server.address, "recipe_components": list(server.recipe.components)}
-    groups = [server.zone, *server.groups]
+def host_entry(server, service):
+    attrs = {"ansible_host": server.address, "recipe_components": list(service.recipe.components)}
+    groups = [server.zone, *service.groups(server)]
     if isinstance(server, Ubuntu):
         groups.extend(("os_ubuntu", "provider_proxmox", "platform_lxc" if server.lxc else "platform_vm"))
     elif isinstance(server, FedoraLXC):
@@ -30,25 +30,26 @@ def host_entry(server):
     else:
         groups.append("platform_physical")
         attrs.update(fedora_release=str(server.release), physical_uuid=server.uuid)
-    if server.recipe.install_only:
+    if service.recipe.install_only:
         attrs["services_gameap_daemon_install_only"] = True
     return groups, attrs
 
 
-def inventory(servers):
-    addresses(servers)
+def inventory(services):
+    members = allocations(services)
+    addresses(server for server, _ in members)
     groups = {name: [] for name in (
         "mgmt", "infra", "dmz", "web_hosts", "os_ubuntu", "control_plane_nodes",
         "svc_zabbix_agent", *AGENT_CHILDREN,
     )}
     variables = dict(DEVICES)
-    for server in servers:
-        membership, variables[server.name] = host_entry(server)
+    for server, service in members:
+        membership, variables[server.name] = host_entry(server, service)
         for group in membership:
             groups.setdefault(group, []).append(server.name)
 
     for group, order in GROUP_ORDER.items():
-        priority = {server.name: index for index, server in enumerate(order)}
+        priority = {server.name: index for index, service in enumerate(order) for server in service.members}
         groups.get(group, []).sort(key=lambda name: priority.get(name, len(order)))
 
     result = {group: {"hosts": members} for group, members in groups.items()}
@@ -66,7 +67,7 @@ def inventory(servers):
 
 
 if __name__ == "__main__":
-    data = inventory(SERVERS)
+    data = inventory(SERVICES)
     if sys.argv[1:] == ["--list"]:
         print(json.dumps(data))
     elif len(sys.argv) == 3 and sys.argv[1] == "--host":
