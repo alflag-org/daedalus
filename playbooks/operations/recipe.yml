@@ -18,22 +18,10 @@
             ('platform_lxc' in group_names and recipe_lxc_mac == lxc_mac) or
             ('platform_vm' in group_names and proxmox_vmid is defined) or
             ('platform_physical' in group_names and physical_uuid | lower == recipe_machine_id)
-          - recipe_component != 'dns-recursive' or ('svc_dns_recursive' in group_names and dns_recursor_enabled | bool)
-          - recipe_component != 'dns-authoritative' or ('svc_dns_authoritative' in group_names and dns_authoritative_enabled | bool)
-          - recipe_component != 'connector' or ('svc_connector' in group_names and 'platform_lxc' in group_names and cloudflared_enabled | bool)
-          - recipe_component != 'github-runner' or 'svc_github_runner' in group_names
-          - >-
-            recipe_component != 'gameap-daemon' or
-            ('svc_gameap_daemon' in group_names and 'svc_gameap_panel' not in group_names)
-          - recipe_component != 'yomiage' or ('platform_vm' in group_names and 'svc_yomiage' in group_names)
-          - >-
-            recipe_component != 'restored-agent' or
-            ('svc_zabbix_agent' in group_names and
-             ('platform_lxc' in group_names or 'svc_zabbix_restored' in group_names))
-          - recipe_component != 'monitoring' or 'svc_zabbix_agent' in group_names
-          - recipe_component != 'zabbix-server' or 'svc_zabbix_server' in group_names
-          - recipe_component != 'zabbix-recovery' or 'svc_zabbix_recovery' in group_names
-          - recipe_component != 'applications' or application_services | default([]) | length > 0
+          - recipe_component in recipe_components
+          - recipe_component != 'dns-recursive' or dns_recursor_enabled | bool
+          - recipe_component != 'dns-authoritative' or dns_authoritative_enabled | bool
+          - recipe_component != 'connector' or cloudflared_enabled | bool
         fail_msg: Recipe allocation or component differs from the controller inventory.
 
     - name: Wait for the verified SSH endpoint

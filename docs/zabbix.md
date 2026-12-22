@@ -7,7 +7,7 @@ definitions and history. Retire resources explicitly after reviewing retention.
 
 ## Prepare the VM and access
 
-The [Fedora allocation](../inventories/default/machines.py) runs native PostgreSQL
+The [Fedora allocation](../inventories/default/recipes/zabbix.py) runs native PostgreSQL
 and Agent 2. Separate systemd services run the server, nginx and PHP-FPM from
 pinned Podman images. The server uses its own configuration and executable
 directly to avoid the image's database initialization path.
@@ -60,8 +60,8 @@ If initial import succeeds but administrator setup is interrupted, keep the
 frontend private and inspect the database; do not recreate it or leave the default
 password active to bypass a failed run.
 
-Add Linux hosts to `svc_zabbix_agent` in small batches. Apply the server playbook
-to refresh its enrolled-source ingress, synchronize the API host definitions,
+Add the `monitoring` component to new agent hosts in small batches.
+Apply the server playbook to refresh its enrolled-source ingress, synchronize the API host definitions,
 then apply agents with an explicit limit. Agents use encrypted active checks
 and expose no passive listener. Normal foundation cleanup preserves resources
 on explicitly enrolled monitoring hosts. Removing group membership alone is not
@@ -105,7 +105,7 @@ external availability.
 Use the [agent replacement operation](../playbooks/operations/zabbix-replace-agent.yml)
 when a Fedora VM takes over an existing Zabbix host name. Stop the previous
 agent first. Keep the original Zabbix host and its encrypted registration.
-Allocate the replacement in Talos with `svc_zabbix_restored` and verify its
+Use `restored-agent` in the replacement VM recipe and verify its
 SSH host key. Run from the controller with exactly the replacement and the
 active monitoring server in scope.
 
@@ -298,7 +298,7 @@ implicitly, and existing StatusFrame configuration is untouched.
 ## Stage a Fedora replacement
 
 Reserve the candidate address and VMID before deploying the reviewed
-[allocation](../inventories/default/machines.py). Follow the [Fedora host
+[allocation](../inventories/default/recipes/zabbix.py). Follow the [Fedora host
 workflow](fedora.md) for the recovery guest. Its recipe stages PostgreSQL tools
 and the [pinned server and web images](../inventories/default/group_vars/default/zabbix-images.yml)
 in root's Podman store. The [official containers](https://www.zabbix.com/documentation/8.0/en/manual/installation/install/containers)

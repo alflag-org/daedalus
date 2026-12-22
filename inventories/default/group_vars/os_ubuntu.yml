@@ -1,11 +1,3 @@
 ---
 os_distribution: Ubuntu
 apt_cache_valid_time: 86400
-
-# Additional service preparation for existing machines, before applications and the agent.
-ubuntu_components:
-  web_hosts: nginx
-  svc_gameap_panel: gameap-panel
-  svc_yomiage: yomiage
-  svc_github_runner: github-runner
-  svc_zabbix_server: zabbix-server

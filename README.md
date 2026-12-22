@@ -36,6 +36,11 @@ provision app01 --dry-run
 provision app01
 ```
 
+Find the host in its [service family](inventories/default/recipes/).
+Its recipe lists the components in execution order. The inventory generates
+service groups from these components. Additional `operation_groups` select hosts
+for separate playbooks and do not schedule work in a host run.
+
 Supply an exact managed hostname. A host run resolves all declared secrets
 before starting the first component and passes each component only its own
 inputs. The first failed component stops the run. A dry run uses Ansible
@@ -83,9 +88,8 @@ before running it. Removing a host from inventory does not destroy the machine.
 
 The controller resolves Atlas master once per run and installs the
 [Talos revision pinned by the release](requirements-ansible.txt). The controller
-needs Git and read access to both repositories. Review the [network assignments](inventories/default/network.py),
-[allocations](inventories/default/machines.py) and [recipes](inventories/default/recipes.py)
-together. Keep application settings in Ansible group and host variables.
+needs Git and read access to both repositories. Review [network assignments](inventories/default/network.py)
+alongside the [host recipes](inventories/default/recipes/). Keep application settings in Ansible group and host variables.
 
 Use `host-ctl ACTION HOST` for a declared [Fedora host](docs/fedora.md).
 The recipe supplies the provider, services and initial membership.

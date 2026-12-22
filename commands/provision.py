@@ -29,27 +29,10 @@ from atlas_core.secrets import (
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from inventories.default.components import COMPONENTS
 from scripts.infrastructure import LOCK, build
 
 REQUIREMENTS = ROOT / "inventories/default/secret-requirements"
-COMPONENTS = {
-    "foundation": ("foundation", "none"),
-    "applications": ("services/applications", "none"),
-    "yomiage": ("services/yomiage", "yomiage"),
-    "dns-recursive": ("services/dns", "none"),
-    "dns-authoritative": ("services/dns", "none"),
-    "connector": ("services/connector", "none"),
-    "github-runner": ("services/github-runner", "none"),
-    "gameap-daemon": ("services/gameap", "none"),
-    "restored-agent": ("services/restored-agent", "none"),
-    "monitoring": ("services/zabbix-agent", "zabbix-agent"),
-    "zabbix-server": ("services/zabbix-server", "zabbix-server"),
-    "zabbix-recovery": ("services/zabbix-recovery", "none"),
-}
-UBUNTU_COMPONENTS = {
-    "nginx": ("nginx", "none"),
-    "gameap-panel": ("services/gameap", "gameap-panel"),
-}
 
 
 def check_host(host):
@@ -61,15 +44,14 @@ def check_host(host):
 def component_inputs(component, host, address, machine_id, *, ubuntu=False, mac=None):
     """Bind a selected component to one inventory address and, on Fedora, its UUID or LXC interface."""
     check_host(host)
-    available = COMPONENTS | UBUNTU_COMPONENTS if ubuntu else COMPONENTS
-    if component not in available or not address:
+    if component not in COMPONENTS or not address:
         raise ValueError("invalid component target")
-    play, file = available[component]
+    spec = COMPONENTS[component]
     values = {
         "recipe_host": host,
         "recipe_address": str(IPv4Address(address)),
         "recipe_component": component,
-        "recipe_playbook": f"../components/{play}.yml",
+        "recipe_playbook": f"../components/{spec.playbook}.yml",
     }
     if mac is not None:
         if ubuntu or machine_id or not re.fullmatch(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}", mac):
@@ -79,7 +61,7 @@ def component_inputs(component, host, address, machine_id, *, ubuntu=False, mac=
         if not machine_id or not UUID(machine_id).int:
             raise ValueError("missing hardware identity")
         values["recipe_machine_id"] = str(UUID(machine_id))
-    required = declarations(REQUIREMENTS / f"{file}.yml")
+    required = declarations(REQUIREMENTS / f"{spec.secrets}.yml")
     if required.keys() & values.keys():
         raise SecretConfigurationError("conflicting component secrets")
     guard = "ubuntu.yml" if ubuntu else "recipe.yml"
@@ -288,9 +270,7 @@ def converge(host, *, dry_run=False, verified=None):
     check_host(host)
     target = read_target(host)
     ubuntu = target["platform"] == "ubuntu"
-    components = ["foundation", *target["components"]]
-    if len(set(components)) != len(components):
-        raise ValueError("duplicate components")
+    components = target["components"]
     address = target["address"]
     identity = target.get("machine_id")
     if verified is not None:

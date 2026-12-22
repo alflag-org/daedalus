@@ -7,14 +7,14 @@ data volume through the [service roles](../roles/services/).
 
 ## Prepare a new Fedora VM
 
-The [game-node01 allocation](../inventories/default/machines.py) installs
+The [game-node01 allocation](../inventories/default/recipes/gameap.py) installs
 the Daemon in standby without creating game
 directories, starting the service or contacting the Panel.
 
 Verify the [Fedora template placement](fedora.md#image-lifecycle) and resolve
-any existing guest with the same name before creation. Leave the replacement out of
-`svc_zabbix_agent` until its monitoring adapter is ready. Review existing
-monitoring separately, as removing membership preserves its history.
+any existing guest with the same name before creation. For an enrolled replacement,
+follow the [agent replacement procedure](zabbix.md#replace-an-enrolled-fedora-vm)
+before convergence.
 
 Deploy the matching controller release and use `host-ctl create game-node01`.
 Attach the data disk separately and record its exact Proxmox volume ID in

@@ -9,8 +9,9 @@ from talos import (
     VM, ConfigurationError, Host, Infrastructure, Machine, ManagedProvider, public_key,
 )
 
-from inventories.default.machines import ATLAS, Guest, Physical, PROVIDERS, SERVERS, STAGING, addresses
-from inventories.default.network import FEDORA_LXC, RESOLVERS, ZONES, network
+from inventories.default.machines import ATLAS, FedoraLXC, Guest, Physical, PROVIDERS, Ubuntu, addresses
+from inventories.default.network import RESOLVERS, ZONES, network
+from inventories.default.recipes import SERVERS, STAGING
 
 LOCK = get_paths().var / "daedalus.lock"
 
@@ -36,7 +37,7 @@ def infrastructure(providers, servers, key, *, staging=()):
         if any(provider.hosts or provider.containers for provider in providers):
             raise ConfigurationError("assign hosts through the shared inventory")
         ips = addresses(servers)
-        occupied = {ct.vmid for ct in FEDORA_LXC.values()}
+        occupied = {ct.vmid for ct in servers if isinstance(ct, FedoraLXC)}
         if any(item.vmid in occupied for item in staging) or any(
                 image.vmid in occupied for provider in providers for image in provider.templates):
             raise ConfigurationError("existing container CTID is reserved")
@@ -47,6 +48,8 @@ def infrastructure(providers, servers, key, *, staging=()):
         vms = {provider.alias: [] for provider in providers}
         physical = []
         for server in servers:
+            if isinstance(server, (FedoraLXC, Ubuntu)):
+                continue
             if isinstance(server, Physical):
                 machine = Machine(server.name, server.address, server.uuid)
                 physical.append(Host(machine, server.recipe))
@@ -67,7 +70,7 @@ def infrastructure(providers, servers, key, *, staging=()):
         for replacement in staging:
             if replacement.provider not in providers:
                 raise ConfigurationError("container has no declared provider")
-            containers[replacement.provider.alias].append(replacement.allocation(ips, operator_key))
+            containers[replacement.provider.alias].append(replacement.allocation(servers, ips, operator_key))
         sites = [
             replace(provider, hosts=tuple(vms[provider.alias]), containers=tuple(containers[provider.alias]))
             for provider in providers

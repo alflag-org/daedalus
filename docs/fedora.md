@@ -36,7 +36,7 @@ for access requirements and recovery.
 
 ## Stage an LXC replacement
 
-Add one `LXCReplacement` to `STAGING` in the [inventory](../inventories/default/machines.py).
+Add one `LXCReplacement` to `STAGING` in the [inventory](../inventories/default/recipes/__init__.py).
 Use the current container name as the source and reserve a distinct CTID and
 temporary IP. Verify the signed SHA256SUMS for the [Linux Containers image](https://images.linuxcontainers.org/).
 Use `python -m scripts.fedora_lxc rootfs.tar.xz fedora-ssh.tar.gz` to prepare the
@@ -54,16 +54,18 @@ If creation is interrupted, inspect the task, archive and guest before retrying.
 Handle service state, identity transfer and cutover separately.
 
 After verifying the new service and withdrawing its predecessor, remove the
-staging entry and move the existing address from `UBUNTU` to `FEDORA_LXC`.
-Keep group membership unchanged. Record the Proxmox CTID, release and MAC
-from the verified container. Manual convergence checks its interface, hostname
+staging entry and replace the `Ubuntu` declaration in its service family with
+`FedoraLXC`. Keep the address and service assignments. Record the Proxmox CTID,
+release and MAC from the verified container. Use `restored-agent` for a previously
+enrolled container. Manual convergence checks its interface, hostname
 and unprivileged UID mapping. A monitored container requires its original
 agent PSK before convergence.
 
 ## VM allocation
 
-Add a `Guest` to `SERVERS` using its declared provider and template. The
-[GameAP allocation](../inventories/default/machines.py) shows the inputs.
+Declare a `Guest` in the corresponding [service family](../inventories/default/recipes/).
+Include new families in the [inventory](../inventories/default/recipes/__init__.py).
+The [GameAP allocation](../inventories/default/recipes/gameap.py) shows the inputs.
 Set `tagged=True` on a VLAN-aware bridge to use the zone's VLAN ID.
 Leave it unset for an untagged interface or a VNet.
 Select a reserved IPv4 address from one [network zone](../inventories/default/network.py).
@@ -74,12 +76,16 @@ Only explicit server allocations grant lifecycle authority.
 
 ## Define the host recipe
 
-Choose a [Python recipe](../inventories/default/recipes.py) and supply all
-service bindings. `StandardRecipe(services={})` is for a standalone machine.
-For a DNS member use `DNSRecipe` with the matching mode and SOA probe zone.
-New Zabbix enrollment requires a monitoring adapter. For a replacement VM
-with an existing agent identity, restore the original PSK before convergence
-and assign `svc_zabbix_restored` on a standby guest. See the
+List the [components](../inventories/default/components.py) in execution order,
+starting with `foundation`. A host run follows this list. Use `operation_groups`
+for additional playbook targets such as shared MySQL. The recipe's `services`
+field supplies Talos traffic bindings. Leave it empty for a standalone machine.
+
+For a DNS member the selected component determines the SOA probe mode.
+Set `probe_zone` when the default zone does not apply. New Zabbix enrollment
+requires a monitoring adapter. For a replacement VM with an existing agent
+identity, restore the original PSK before convergence and use `restored-agent`
+on a standby guest. See the
 [Talos adapter contract](https://github.com/alflag-org/talos/blob/master/docs/recipes.md)
 for evidence and recovery rules. A VM needs a lifecycle adapter for deletion.
 
@@ -160,7 +166,8 @@ new service and its backups. Removing an allocation never destroys a VM.
 Deploy the controller from a separate operator host with the
 [controller playbook](../playbooks/operations/deploy-controller.yml). Its VM
 allocation reserves the address, VMID and image in the inventory. The controller
-is excluded from `host-ctl` to prevent it from powering itself off.
+is excluded from `host-ctl` to prevent it from powering itself off. The Fedora
+host playbook also excludes the controller from routine host runs.
 
 Use the [database operations](mysql-platform.md) for MySQL and Router clients.
 

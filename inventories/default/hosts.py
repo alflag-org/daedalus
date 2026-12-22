@@ -7,45 +7,52 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from inventories.default.machines import ATLAS, Guest, SERVERS, addresses
-from inventories.default.network import DEVICES, FEDORA_LXC, GROUPS, RESOLVERS, UBUNTU, ZONES
+from inventories.default.machines import ATLAS, FedoraLXC, Guest, Ubuntu, addresses
+from inventories.default.network import DEVICES, RESOLVERS, ZONES
+from inventories.default.recipes import GROUP_ORDER, SERVERS
+
+AGENT_CHILDREN = ["svc_zabbix_server", "svc_zabbix_mysql", "svc_zabbix_restored"]
+
+
+def host_entry(server):
+    attrs = {"ansible_host": server.address, "recipe_components": list(server.recipe.components)}
+    groups = [server.zone, *server.groups]
+    if isinstance(server, Ubuntu):
+        groups.extend(("os_ubuntu", "provider_proxmox", "platform_lxc" if server.lxc else "platform_vm"))
+    elif isinstance(server, FedoraLXC):
+        groups.extend(("provider_proxmox", "platform_lxc"))
+        attrs.update(fedora_release=str(server.release), proxmox_vmid=server.vmid, lxc_mac=server.mac)
+    elif isinstance(server, Guest):
+        groups.extend(("provider_proxmox", "platform_vm"))
+        attrs.update(fedora_release=str(server.template.release), proxmox_vmid=server.vmid)
+        if server.controller:
+            groups.append("control_plane_nodes")
+    else:
+        groups.append("platform_physical")
+        attrs.update(fedora_release=str(server.release), physical_uuid=server.uuid)
+    if server.recipe.install_only:
+        attrs["services_gameap_daemon_install_only"] = True
+    return groups, attrs
 
 
 def inventory(servers):
     addresses(servers)
-    groups = {"mgmt": [], "infra": [], "dmz": [], "provider_proxmox": list(UBUNTU), "os_ubuntu": list(UBUNTU)}
+    groups = {name: [] for name in (
+        "mgmt", "infra", "dmz", "web_hosts", "os_ubuntu", "control_plane_nodes",
+        "svc_zabbix_agent", *AGENT_CHILDREN,
+    )}
     variables = dict(DEVICES)
-    for name, (address, zone) in UBUNTU.items():
-        groups[zone].append(name)
-        variables[name] = {"ansible_host": address}
-    for name, ct in FEDORA_LXC.items():
-        groups[ct.zone].append(name)
-        groups["provider_proxmox"].append(name)
-        variables[name] = {"ansible_host": ct.address, "fedora_release": str(ct.release),
-                           "proxmox_vmid": ct.vmid, "lxc_mac": ct.mac}
-    for group, members in GROUPS.items():
-        if not set(members) <= (UBUNTU.keys() | FEDORA_LXC.keys()):
-            raise ValueError("unknown existing member")
-        groups[group] = list(members)
-
     for server in servers:
-        attrs = {"ansible_host": server.address}
-        if isinstance(server, Guest):
-            attrs.update(fedora_release=str(server.template.release), proxmox_vmid=server.vmid)
-            placement = ("provider_proxmox", "platform_vm")
-            if server.controller:
-                placement += ("control_plane_nodes",)
-        else:
-            attrs.update(fedora_release=str(server.release), physical_uuid=server.uuid)
-            placement = ("platform_physical",)
-        if server.recipe.install_only:
-            attrs["services_gameap_daemon_install_only"] = True
-        variables[server.name] = attrs
-        for group in (server.zone, *placement, *server.groups):
+        membership, variables[server.name] = host_entry(server)
+        for group in membership:
             groups.setdefault(group, []).append(server.name)
 
+    for group, order in GROUP_ORDER.items():
+        priority = {server.name: index for index, server in enumerate(order)}
+        groups.get(group, []).sort(key=lambda name: priority.get(name, len(order)))
+
     result = {group: {"hosts": members} for group, members in groups.items()}
-    result["svc_zabbix_agent"]["children"] = ["svc_zabbix_server", "svc_zabbix_mysql", "svc_zabbix_restored"]
+    result["svc_zabbix_agent"]["children"] = AGENT_CHILDREN
     result.update({
         "_meta": {"hostvars": variables},
         "all": {"children": ["default", "zabbix_remote_targets"]},

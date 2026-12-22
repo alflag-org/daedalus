@@ -2,13 +2,15 @@
 
 from dataclasses import dataclass
 import re
+from typing import ClassVar
 
 from talos import Container, ProxmoxProvider, Template
 
-from inventories.default.network import DEVICES, FEDORA_LXC, GROUPS, RESOLVERS, UBUNTU, ZONES, network
-from inventories.default.recipes import DNSRecipe, StandardRecipe
+from inventories.default.components import COMPONENTS, Recipe
+from inventories.default.network import DEVICES, RESOLVERS, ZONES, network
 
 ATLAS = "/home/ops/.local/bin/atlas"
+
 
 # SHA-256 from the signed Fedora Cloud x86_64 CHECKSUM.
 def fedora45(*, node, storage, import_storage, vmid):
@@ -24,72 +26,93 @@ PROXMOX = ProxmoxProvider(
     alias="proxmox", cluster="kng01-pve", url="https://proxmox.access.internal:8006",
     tls_server_name="proxmox.alflag.org", templates=(FEDORA,),
 )
+PROVIDERS = (PROXMOX,)
+OPERATION_GROUPS = {
+    "cloudflare_ssh_targets", "mysql_router_clients", "svc_mysql", "svc_zabbix_mysql",
+    "svc_gameap_panel", "svc_workbench",
+}
+GROUP_NAMES = OPERATION_GROUPS | {item.group for item in COMPONENTS.values() if item.group} | {
+    "all", "default", "ungrouped", "localhost", "os_ubuntu", "control_plane_nodes",
+    "platform_lxc", "platform_vm", "platform_physical", "provider_proxmox",
+    "zabbix_remote_targets", "zabbix_network_devices", *ZONES,
+}
 
 
 @dataclass(frozen=True, kw_only=True)
 class Server:
+    platform: ClassVar[str]
     name: str
     address: str
     zone: str
-    groups: tuple[str, ...]
-    recipe: StandardRecipe
+    recipe: Recipe
+    operation_groups: tuple[str, ...] = ()
 
     def __post_init__(self):
-        forbidden = {
-            "default", "all", "ungrouped", "os_ubuntu", "control_plane_nodes",
-            "platform_lxc", "platform_vm", "platform_physical", "provider_proxmox",
-            "zabbix_remote_targets", "zabbix_network_devices", "mgmt", "infra", "dmz",
-        }
-        if (not re.fullmatch(r"[a-z][a-z0-9-]{0,62}", self.name)
-                or self.name in {"localhost", *forbidden}
-                or any(not re.fullmatch(r"[a-z][a-z0-9_]*", group) for group in self.groups)
-                or forbidden.intersection(self.groups)):
-            raise ValueError("invalid Fedora target or conflicting placement")
-        mysql = {"svc_mysql", "mysql_router_clients", "svc_zabbix_mysql"}.intersection(self.groups)
-        if mysql and (
-            not isinstance(self, Guest) or self.zone != "infra" or self.cpu_model != "x86-64-v3"
-            or self.template.release != 45 or self.recipe.on_create != "standby"
-            or self.recipe.services or self.recipe.install_only
-            or ("svc_mysql" in mysql) == ("mysql_router_clients" in mysql)
-            or ("svc_zabbix_mysql" in mysql and "svc_mysql" not in mysql)
-            or ("svc_mysql" in mysql and set(self.groups) - mysql - {"svc_zabbix_restored", "cloudflare_ssh_targets"})
-        ):
-            raise ValueError("MySQL requires dedicated Fedora 45 database VMs and separate x86-64-v3 clients")
-        if "svc_zabbix_agent" in self.groups and not self.recipe.monitoring:
-            raise ValueError("agent enrollment requires a monitoring adapter")
-        if "svc_zabbix_restored" in self.groups and (
-            not isinstance(self, Guest) or self.recipe.monitoring or self.recipe.on_create != "standby"
-            or "svc_zabbix_agent" in self.groups
-        ):
-            raise ValueError("restore an existing agent only on a standby VM without enrollment")
-        if "svc_zabbix_server" in self.groups and (
-            not isinstance(self, Guest) or self.groups != ("svc_zabbix_server",)
-            or self.zone != "infra" or self.recipe.services or self.recipe.monitoring
-            or self.recipe.on_create != "standby"
-        ):
-            raise ValueError("A restored Zabbix server requires a dedicated infrastructure VM")
-        if "svc_zabbix_recovery" in self.groups and (
-            not isinstance(self, Guest) or self.groups != ("svc_zabbix_recovery",)
-            or self.recipe.services or self.recipe.monitoring or self.recipe.on_create != "standby"
-        ):
-            raise ValueError("Zabbix recovery requires a dedicated standby VM without traffic or enrollment")
-        if {"svc_gameap_daemon", "svc_gameap_panel"} <= set(self.groups):
+        if self.name in GROUP_NAMES or not re.fullmatch(r"[a-z][a-z0-9-]{0,62}", self.name):
+            raise ValueError(f"invalid or reserved hostname: {self.name}")
+        if not set(self.operation_groups) <= OPERATION_GROUPS:
+            raise ValueError(f"{self.name}: assign services through recipe components")
+        steps = self.recipe.components
+        for step in steps:
+            if self.platform not in COMPONENTS[step].platforms:
+                raise ValueError(f"{self.name}: {step} is not supported on {self.platform}")
+        if "gameap-daemon" in steps and "svc_gameap_panel" in self.groups:
             raise ValueError("GameAP Panel and Daemon require separate hosts")
-        if self.recipe.install_only and (
-            "svc_gameap_daemon" not in self.groups or self.recipe.services or self.recipe.on_create != "standby"
-        ):
-            raise ValueError("prepare the Daemon in standby without service bindings")
-        dns = {"svc_dns_recursive", "svc_dns_authoritative"}.intersection(self.groups)
-        if isinstance(self.recipe, DNSRecipe):
-            expected = "svc_dns_recursive" if self.recipe.recursive else "svc_dns_authoritative"
-            if dns != {expected}:
-                raise ValueError("DNS acceptance check must match the assigned role")
-        elif dns:
-            raise ValueError("DNS hosts require a DNS recipe")
+        if isinstance(self, Ubuntu):
+            return
+        if "monitoring" in steps and not self.recipe.monitoring:
+            raise ValueError("agent enrollment requires a monitoring adapter")
+        if "zabbix-server" in steps or "zabbix-recovery" in steps:
+            if self.zone != "infra" or len(steps) != 2 or self.operation_groups:
+                raise ValueError("Zabbix requires a dedicated infrastructure VM")
+            if self.recipe.services or self.recipe.monitoring or self.recipe.on_create != "standby":
+                raise ValueError("restore Zabbix in standby without traffic or enrollment")
+        if set(self.operation_groups) & {"svc_mysql", "mysql_router_clients", "svc_zabbix_mysql"}:
+            self.check_database_placement()
+
+    def check_database_placement(self):
+        if (not isinstance(self, Guest) or self.zone != "infra" or self.cpu_model != "x86-64-v3"
+                or self.template.release != 45 or self.recipe.on_create != "standby"
+                or self.recipe.services or self.recipe.install_only):
+            raise ValueError("MySQL requires Fedora 45 infrastructure VMs with x86-64-v3")
+        groups = set(self.operation_groups)
+        if "svc_mysql" in groups:
+            if (set(self.recipe.components) - {"foundation", "restored-agent"}
+                    or groups - {"svc_mysql", "svc_zabbix_mysql", "cloudflare_ssh_targets"}):
+                raise ValueError("MySQL requires dedicated database VMs and separate clients")
+        elif "svc_zabbix_mysql" in groups:
+            raise ValueError("MySQL monitoring requires a database VM")
+
+    @property
+    def groups(self):
+        groups = list(self.operation_groups)
+        for step in self.recipe.components:
+            group = COMPONENTS[step].group
+            if step == "restored-agent" and isinstance(self, FedoraLXC):
+                # The replacement operation only targets VMs in svc_zabbix_restored.
+                group = "svc_zabbix_agent"
+            if group:
+                groups.append(group)
+        return groups
+
+
+@dataclass(frozen=True, kw_only=True)
+class FedoraLXC(Server):
+    platform = "lxc"
+    vmid: int
+    mac: str
+    release: int
+
+
+@dataclass(frozen=True, kw_only=True)
+class Ubuntu(Server):
+    platform = "ubuntu"
+    lxc: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)
 class Guest(Server):
+    platform = "vm"
     provider: ProxmoxProvider
     template: Template
     vmid: int
@@ -105,6 +128,7 @@ class Guest(Server):
 
 @dataclass(frozen=True, kw_only=True)
 class Physical(Server):
+    platform = "physical"
     uuid: str
     release: int
 
@@ -128,12 +152,13 @@ class LXCReplacement:
     def name(self):
         return self.source + "-next"
 
-    def allocation(self, ips, key):
-        if self.source not in GROUPS["platform_lxc"] or self.source not in UBUNTU:
+    def allocation(self, servers, ips, key):
+        source = next((s for s in servers if s.name == self.source), None)
+        if not isinstance(source, Ubuntu) or not source.lxc:
             raise ValueError("expected an existing Ubuntu container")
-        zone = UBUNTU[self.source][1]
+        zone = source.zone
         subnet = network(zone, self.address)
-        if self.address in ips.values() or self.name in ips or self.name in GROUPS:
+        if self.address in ips.values() or self.name in ips or self.name in GROUP_NAMES:
             raise ValueError("staging address or name already reserved")
         return Container(
             name=self.name, vmid=self.vmid, node=self.node, storage=self.storage,
@@ -145,86 +170,21 @@ class LXCReplacement:
         )
 
 
-# Staging allocations never join Ansible groups or production service discovery.
-STAGING: tuple[LXCReplacement, ...] = ()
-
-
-PROVIDERS = (PROXMOX,)
-SERVERS: tuple[Guest | Physical, ...] = (
-    Guest(
-        name="control01", address="10.10.20.62", zone="infra", controller=True,
-        groups=("mysql_router_clients", "svc_zabbix_restored", "cloudflare_ssh_targets"),
-        recipe=StandardRecipe(services={}),
-        provider=PROXMOX, template=FEDORA, vmid=146, bridge="vmbr0", tagged=True,
-        cores=2, memory_mib=2048, disk_gib=50, cpu_model="x86-64-v3",
-    ),
-    Guest(
-        name="mysql-shared01", address="10.10.20.221", zone="infra",
-        groups=("svc_mysql", "svc_zabbix_mysql", "svc_zabbix_restored", "cloudflare_ssh_targets"),
-        recipe=StandardRecipe(services={}),
-        provider=PROXMOX, template=FEDORA, vmid=144, bridge="vmbr0", tagged=True,
-        cores=2, memory_mib=2048, disk_gib=50, cpu_model="x86-64-v3",
-    ),
-    Guest(
-        name="mysql-shared02", address="10.10.20.222", zone="infra",
-        groups=("svc_mysql", "svc_zabbix_mysql", "svc_zabbix_restored", "cloudflare_ssh_targets"),
-        recipe=StandardRecipe(services={}),
-        provider=PROXMOX, template=FEDORA, vmid=145, bridge="vmbr0", tagged=True,
-        cores=2, memory_mib=2048, disk_gib=50, cpu_model="x86-64-v3",
-    ),
-    Guest(
-        name="app01", address="10.10.21.21", zone="infra",
-        groups=("app_hosts", "svc_yomiage", "svc_zabbix_restored"),
-        recipe=StandardRecipe(services={}),
-        provider=PROXMOX, template=FEDORA, vmid=142, bridge="vmbr0", tagged=True,
-        cores=2, memory_mib=1024, disk_gib=30,
-    ),
-    Guest(
-        name="game-control01", address="10.10.20.63", zone="infra",
-        groups=("svc_gameap_panel", "svc_zabbix_restored"),
-        recipe=StandardRecipe(services={}),
-        provider=PROXMOX, template=FEDORA, vmid=141, bridge="vmbr0", tagged=True,
-        cores=2, memory_mib=2048, disk_gib=30,
-    ),
-    Guest(
-        name="game-node01", address="10.10.20.65", zone="infra", groups=("svc_gameap_daemon", "svc_zabbix_restored"),
-        recipe=StandardRecipe(services={}, install_only=True),
-        provider=PROXMOX, template=FEDORA, vmid=132, bridge="vmbr0", tagged=True,
-        cores=4, memory_mib=8192, disk_gib=20,
-    ),
-    Guest(
-        name="monitor02", address="10.10.20.250", zone="infra", groups=("svc_zabbix_server",),
-        recipe=StandardRecipe(services={}),
-        provider=PROXMOX, template=FEDORA, vmid=133, bridge="vmbr0", tagged=True,
-        cores=4, memory_mib=4096, disk_gib=50,
-    ),
-)
-
-
 def addresses(servers):
     """Reserve addresses across the whole inventory, including unmanaged devices."""
     result = {name: values["ansible_host"] for name, values in DEVICES.items()}
-    for name, (address, zone) in UBUNTU.items():
-        network(zone, address)
-        if name in result:
-            raise ValueError("duplicate inventory name")
-        result[name] = address
-    vmids = {s.vmid for s in servers if isinstance(s, Guest)}
-    for name, ct in FEDORA_LXC.items():
-        network(ct.zone, ct.address)
-        if (name in result or name not in GROUPS.get("platform_lxc", ()) or name in GROUPS.get("platform_vm", ())
-                or ct.vmid in vmids or not re.fullmatch(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}", ct.mac)):
-            raise ValueError("invalid or conflicting container")
-        vmids.add(ct.vmid)
-        result[name] = ct.address
-    group_names = set(GROUPS).union(*(server.groups for server in servers))
+    vmids = set()
     for server in servers:
         if server.name in result:
-            raise ValueError("duplicate inventory name")
+            raise ValueError(f"duplicate inventory name: {server.name}")
         network(server.zone, server.address)
+        if isinstance(server, (Guest, FedoraLXC)):
+            if server.vmid in vmids:
+                raise ValueError(f"duplicate Proxmox ID: {server.vmid}")
+            vmids.add(server.vmid)
+        if isinstance(server, FedoraLXC) and not re.fullmatch(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}", server.mac):
+            raise ValueError(f"{server.name}: invalid container MAC address")
         result[server.name] = server.address
-    if result.keys() & group_names:
-        raise ValueError("a host cannot also be a group")
     if len(set(result.values())) != len(result) or not set(RESOLVERS) <= result.keys():
         raise ValueError("duplicate address or missing production resolver")
     return result

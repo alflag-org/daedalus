@@ -15,7 +15,7 @@ import yaml
 from atlas_core.secrets import SecretConfigurationError, SecretResolutionError
 from commands import provision
 from talos import VerifiedHost, exclusive, OperationError
-from inventories.default.recipes import StandardRecipe
+from inventories.default.components import Recipe
 
 
 class SecretExecutionTests(unittest.TestCase):
@@ -169,7 +169,7 @@ class RecipeTargetTests(unittest.TestCase):
         self.assertEqual(values["recipe_machine_id"], identity)
 
     def test_missing_late_secret_stops_before_foundation_without_printing_values(self):
-        target = {"platform": "ubuntu", "address": "192.0.2.1", "components": ["monitoring"]}
+        target = {"platform": "ubuntu", "address": "192.0.2.1", "components": ["foundation", "monitoring"]}
         output = io.StringIO()
         with patch.object(provision, "read_target", return_value=target), patch.object(
             provision, "load_provider"
@@ -180,7 +180,7 @@ class RecipeTargetTests(unittest.TestCase):
         self.assertNotIn("private", output.getvalue())
 
     def test_manual_vm_reuses_one_live_uuid_and_stops_at_first_failed_component(self):
-        target = {"platform": "vm", "address": "192.0.2.1", "components": ["dns-recursive", "applications"]}
+        target = {"platform": "vm", "address": "192.0.2.1", "components": ["foundation", "dns-recursive", "applications"]}
         identity = "92bd45a2-b69d-4a1f-8fc9-09eeafdd14f6"
         with patch.object(provision, "read_target", return_value=target), patch.object(
             provision, "guest_uuid", return_value=identity
@@ -195,9 +195,9 @@ class RecipeTargetTests(unittest.TestCase):
 
     def test_site_hook_rejects_drift_and_stops_on_component_failure_under_existing_lock(self):
         uid = "92bd45a2-b69d-4a1f-8fc9-09eeafdd14f6"
-        target = {"platform": "physical", "address": "192.0.2.1", "components": ["applications"],
+        target = {"platform": "physical", "address": "192.0.2.1", "components": ["foundation", "applications"],
                   "machine_id": uid}
-        recipe = StandardRecipe(services={})
+        recipe = Recipe(components=("foundation", "applications"))
         with exclusive(provision.LOCK), patch.object(provision, "read_target", return_value=target), patch.object(
             provision, "run", side_effect=[0, 4]
         ) as run, redirect_stdout(io.StringIO()):
