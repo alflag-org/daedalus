@@ -53,8 +53,6 @@ FEDORA_LXC: dict[str, FedoraLXC] = {
 # Existing hosts are configuration-only. A VM group grants no lifecycle authority.
 UBUNTU = {
     "monitor01": ("10.10.10.250", "mgmt"),
-    "mysql-shared01": ("10.10.20.221", "infra"),
-    "mysql-shared02": ("10.10.20.222", "infra"),
     "workbench01": ("10.10.20.61", "infra"),
     "control01": ("10.10.20.62", "infra"),
 }
@@ -66,7 +64,7 @@ GROUPS = {
     ),
     "platform_vm": (
         "monitor01",
-        "control01", "mysql-shared01", "mysql-shared02",
+        "control01",
         "workbench01",
     ),
     "control_plane_nodes": (
@@ -74,7 +72,7 @@ GROUPS = {
     ),
     "cloudflare_ssh_targets": (
         "connector01", "connector02", "workbench01", "control01",
-        "mysql-shared01", "mysql-shared02", "dns-recursive01", "dns-recursive02",
+        "dns-recursive01", "dns-recursive02",
         "dns-authoritative01", "dns-authoritative02",
     ),
     "svc_dns_recursive": (
@@ -89,9 +87,7 @@ GROUPS = {
     "svc_workbench": (
         "workbench01",
     ),
-    "svc_mysql": (
-        "mysql-shared01", "mysql-shared02",
-    ),
+    "svc_mysql": (),
     "mysql_router_clients": (
         "workbench01", "control01",
     ),
@@ -107,12 +103,9 @@ GROUPS = {
     "svc_zabbix_agent": (
         "connector01", "connector02", "control01",
         "dns-authoritative01", "dns-authoritative02", "dns-recursive01", "dns-recursive02",
-        "mysql-shared01", "mysql-shared02",
         "runner01", "workbench01",
     ),
-    "svc_zabbix_mysql": (
-        "mysql-shared01", "mysql-shared02",
-    ),
+    "svc_zabbix_mysql": (),
 }
 
 DEVICES = {

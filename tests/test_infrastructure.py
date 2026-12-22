@@ -134,6 +134,18 @@ class SiteTests(TestCase):
         with self.assertRaises(ValueError):
             replace(server, groups=(*server.groups, "svc_gameap_daemon"))
 
+    def test_mysql_requires_separate_vms_with_the_database_cpu_model(self):
+        database = replace(
+            self.guest, template=replace(self.image, release=45), recipe=StandardRecipe(services={}),
+            cpu_model="x86-64-v3", groups=("svc_mysql", "svc_zabbix_mysql", "svc_zabbix_restored"),
+        )
+        with self.assertRaises(ValueError):
+            replace(database, cpu_model=None)
+        with self.assertRaises(ValueError):
+            replace(database, groups=("svc_mysql", "mysql_router_clients"))
+        with self.assertRaises(ValueError):
+            replace(database, groups=("svc_zabbix_mysql",))
+
     def test_incompatible_assignments_are_rejected_before_build(self):
         for group in ("os_ubuntu", "control_plane_nodes", "platform_lxc", "dmz", "svc_mysql", "svc_gameap_panel",
                       "svc_zabbix_agent", "svc_dns_authoritative"):

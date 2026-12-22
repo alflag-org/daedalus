@@ -85,7 +85,7 @@ def select(name, hostvars, groups, servers):
         raise ValueError("conflicting GameAP installation policy")
     result = {"address": address, "components": components}
     expected = {"default", server.zone, *server.groups}
-    if {"svc_zabbix_server", "svc_zabbix_restored"}.intersection(server.groups):
+    if {"svc_zabbix_server", "svc_zabbix_restored", "svc_zabbix_mysql"}.intersection(server.groups):
         expected.add("svc_zabbix_agent")
     if isinstance(server, Guest):
         expected.update(("provider_proxmox", "platform_vm"))
