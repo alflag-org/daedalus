@@ -3,10 +3,11 @@ ansible_become: true
 ansible_python_interpreter: /usr/bin/python3
 
 atlas_role: control
+atlas_operator_profile: "{{ atlas_operator_home }}/.bash_profile"
 atlas:
   programs:
     daedalus:
-      root: /opt/daedalus-recipes-v15
+      root: /opt/daedalus-recipes-v16
       runtime: "{{ (lookup('ansible.builtin.file', inventory_dir ~ '/../../manifest.yml') | from_yaml).commands.runtime }}"
 
 ssh_server_enabled: true
