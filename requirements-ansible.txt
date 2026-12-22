@@ -1,3 +1,3 @@
 ansible-core==2.22.1
 dnspython==2.8.0
-talos @ git+https://github.com/alflag-org/talos.git@edfd677fa476f7ed8e7857fa68ba555b4234cf48
+talos @ git+https://github.com/alflag-org/talos.git@7cfcb31e13b066c8cde4c5af0b392ceaa4270357

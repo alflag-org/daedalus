@@ -6,7 +6,7 @@ atlas_role: control
 atlas:
   programs:
     daedalus:
-      root: /opt/daedalus-recipes-v13
+      root: /opt/daedalus-recipes-v14
       runtime: "{{ (lookup('ansible.builtin.file', inventory_dir ~ '/../../manifest.yml') | from_yaml).commands.runtime }}"
 
 ssh_server_enabled: true
