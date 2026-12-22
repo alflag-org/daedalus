@@ -36,7 +36,8 @@ provision app01 --dry-run
 provision app01
 ```
 
-Find the host in its [service family](inventories/default/recipes/).
+Find the [host recipe](inventories/default/recipes/) by hostname prefix.
+For example, `app01` is in [app.py](inventories/default/recipes/app.py).
 Its recipe lists the components in execution order. The inventory generates
 service groups from these components. Additional `operation_groups` select hosts
 for separate playbooks and do not schedule work in a host run.

@@ -54,7 +54,7 @@ If creation is interrupted, inspect the task, archive and guest before retrying.
 Handle service state, identity transfer and cutover separately.
 
 After verifying the new service and withdrawing its predecessor, remove the
-staging entry and replace the `Ubuntu` declaration in its service family with
+staging entry and replace the `Ubuntu` declaration in its recipe file with
 `FedoraLXC`. Keep the address and service assignments. Record the Proxmox CTID,
 release and MAC from the verified container. Use `restored-agent` for a previously
 enrolled container. Manual convergence checks its interface, hostname
@@ -63,9 +63,9 @@ agent PSK before convergence.
 
 ## VM allocation
 
-Declare a `Guest` in the corresponding [service family](../inventories/default/recipes/).
-Include new families in the [inventory](../inventories/default/recipes/__init__.py).
-The [GameAP allocation](../inventories/default/recipes/gameap.py) shows the inputs.
+Declare a `Guest` in the [recipe file](../inventories/default/recipes/) named
+after the hostname prefix. Include new files in the [inventory](../inventories/default/recipes/__init__.py).
+The [GameAP allocation](../inventories/default/recipes/game.py) shows the inputs.
 Set `tagged=True` on a VLAN-aware bridge to use the zone's VLAN ID.
 Leave it unset for an untagged interface or a VNet.
 Select a reserved IPv4 address from one [network zone](../inventories/default/network.py).

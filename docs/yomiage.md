@@ -2,7 +2,7 @@
 
 Daedalus prepares the yomiage release and environment, then runs it through
 the shared `application@yomiage.service` instance. The controller needs an
-authenticated `gh` command to download the private release. Review the [host recipe](../inventories/default/recipes/applications.py)
+authenticated `gh` command to download the private release. Review the [host recipe](../inventories/default/recipes/app.py)
 and [release settings](../inventories/default/group_vars/svc_yomiage.yml) together.
 
 ## Configure the application
