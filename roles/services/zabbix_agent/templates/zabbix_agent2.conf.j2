@@ -11,6 +11,15 @@ Include=/etc/zabbix/zabbix_agent2.d/provisioning-*.conf
 AllowKey=systemd.unit.info[*]
 AllowKey=systemd.unit.discovery[*]
 DenyKey=system.run[*]
+{% if 'platform_lxc' in group_names %}
+# Agent 2 reads host swap via sysinfo(2). LXCFS exposes the container's swap in /proc/meminfo.
+Alias=system.swap.size[,total]:lxc.swap.total
+Alias=system.swap.size[,free]:lxc.swap.free
+Alias=system.swap.size[,pfree]:lxc.swap.pfree
+UserParameter=lxc.swap.total,/usr/bin/awk '/^SwapTotal:/ {printf "%.0f\n", $2 * 1024}' /proc/meminfo
+UserParameter=lxc.swap.free,/usr/bin/awk '/^SwapFree:/ {printf "%.0f\n", $2 * 1024}' /proc/meminfo
+UserParameter=lxc.swap.pfree,/usr/bin/awk '/^SwapTotal:/ {t=$2} /^SwapFree:/ && t != "" {print t ? 100 * $2 / t : 100}' /proc/meminfo
+{% endif %}
 {% if inventory_hostname in groups['svc_zabbix_server'] %}
 UserParameter=pgsql.database.bytes,/usr/bin/psql --no-psqlrc --dbname={{ zabbix_database | default('zabbix') }} --tuples-only --no-align --command='SELECT pg_database_size(current_database())'
 {% endif %}
