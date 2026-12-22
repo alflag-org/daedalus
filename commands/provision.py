@@ -11,6 +11,7 @@ import sys
 import tempfile
 import warnings
 from contextlib import nullcontext
+from dataclasses import asdict
 from ipaddress import IPv4Address
 from pathlib import Path
 from uuid import UUID
@@ -30,8 +31,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from inventories.default.components import COMPONENTS
+from inventories.default.hosts import SNAPSHOT
 from inventories.default.recipe import service_targets
-from inventories.default.recipes import RECIPES
+from inventories.default.recipes import RECIPES, members
+from scripts.global_registry import read_placements
 from scripts.infrastructure import LOCK, build
 
 REQUIREMENTS = ROOT / "inventories/default/secret-requirements"
@@ -76,8 +79,10 @@ def bin_dir():
     return Path(sys.executable).parent
 
 
-def environment():
-    env = {key: value for key, value in os.environ.items() if not key.startswith("ANSIBLE_")}
+def environment(placements=None):
+    env = {key: value for key, value in os.environ.items() if not key.startswith("ANSIBLE_") and key != SNAPSHOT}
+    if placements is not None:
+        env[SNAPSHOT] = json.dumps([asdict(item) for item in placements])
     env.update({
         "PATH": str(bin_dir()) + os.pathsep + env.get("PATH", os.defpath),
         "ANSIBLE_CONFIG": str(ROOT / "ansible.cfg"),
@@ -171,7 +176,7 @@ def resolve(names):
     return resolved
 
 
-def run(playbook, required, arguments, *, resolved=None, transient=None):
+def run(playbook, required, arguments, *, resolved=None, transient=None, placements=None):
     """Resolve all values, use owner-only volatile storage, and remove it on exit."""
     transient = {} if transient is None else transient
     if any(not isinstance(key, str) or not re.fullmatch(r"[a-z][a-z0-9_]*", key)
@@ -211,7 +216,7 @@ def run(playbook, required, arguments, *, resolved=None, transient=None):
             with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
                 yaml.dump(values, handle, Dumper=SecretDumper)
             del values, resolved
-            env = environment()
+            env = environment(placements)
             env["ANSIBLE_LOCAL_TEMP"] = str(Path(directory) / "ansible")
             if "recipe_host" in transient:
                 env["ANSIBLE_HOST_PATTERN_MISMATCH"] = "error"
@@ -254,21 +259,21 @@ def run(playbook, required, arguments, *, resolved=None, transient=None):
             signal.signal(number, handler)
 
 
-def read_targets(hosts, service=None):
+def read_targets(hosts, service=None, *, placements):
     # Isolate Ansible initialization and its diagnostics from the secret consumer.
     selection = ["--service", service] if service is not None else []
     result = subprocess.run(
-        [bin_dir() / "python", "-m", "scripts.target", *selection, *hosts], cwd=ROOT, env=environment(),
+        [bin_dir() / "python", "-m", "scripts.target", *selection, *hosts], cwd=ROOT, env=environment(placements),
         check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
     )
     return json.loads(result.stdout)
 
 
-def guest_uuid(host):
-    return running_uuid(build(), host)
+def guest_uuid(host, placements):
+    return running_uuid(build(placements), host)
 
 
-def host_steps(host, target, verified):
+def host_steps(host, target, verified, placements):
     ubuntu = target["platform"] == "ubuntu"
     components = target["components"]
     address = target["address"]
@@ -279,7 +284,7 @@ def host_steps(host, target, verified):
             raise ValueError("verified machine does not match the allocation")
         identity = verified.machine_id
     elif target["platform"] == "vm":
-        identity = guest_uuid(host)
+        identity = guest_uuid(host, placements)
 
     return [component_inputs(component, host, address, identity, ubuntu=ubuntu, mac=target.get("mac"))
             for component in components]
@@ -289,8 +294,13 @@ def converge(*hosts, service=None, dry_run=False, verified=None):
     """Prepare every member under one lock, then finish one member at a time."""
     for host in hosts:
         check_host(host)
-    targets = read_targets(hosts, service)
-    steps = [step for host in hosts for step in host_steps(host, targets[host], verified)]
+    placements = read_placements()
+    if service is not None:
+        hosts = service_targets(members(placements)).get(service, ())
+        if not hosts:
+            raise OperationError("no registered hosts for the selected service")
+    targets = read_targets(hosts, service, placements=placements)
+    steps = [step for host in hosts for step in host_steps(host, targets[host], verified, placements)]
     # Resolve the entire selection before changing the first member.
     resolved = resolve(name for _, required, _ in steps for name in required.values())
     mode = "dry-run" if dry_run else "apply"
@@ -298,14 +308,14 @@ def converge(*hosts, service=None, dry_run=False, verified=None):
         host = values["recipe_host"]
         arguments = ["--limit", host] + (["--check"] if dry_run else [])
         print(f"provision: {mode} {host} {values['recipe_component']}", flush=True)
-        status = run(playbook, required, arguments, transient=values, resolved=resolved)
+        status = run(playbook, required, arguments, transient=values, resolved=resolved, placements=placements)
         if status:
             return status
     return 0
 
 
 def main(argv=None):
-    services = service_targets(RECIPES)
+    services = sorted({name for recipe in RECIPES.values() for name in recipe.selectors})
     parser = argparse.ArgumentParser(
         prog="provision", description=__doc__, allow_abbrev=False,
         usage=("%(prog)s --service NAME [--dry-run]\n"
@@ -323,7 +333,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.limit is None and args.required_secrets is None and not args.prompt_secret:
-            hosts = services[args.service] if args.service is not None else (args.target,)
+            hosts = () if args.service is not None else (args.target,)
             with exclusive(LOCK):
                 return converge(*hosts, service=args.service, dry_run=args.dry_run)
         if (args.service is not None or not args.limit or not args.required_secrets
@@ -343,7 +353,7 @@ def main(argv=None):
                 warnings.simplefilter("error", getpass.GetPassWarning)
                 for key in args.prompt_secret:
                     transient[key] = getpass.getpass(f"{key}: ")
-        return run(Path(args.target), required, arguments, transient=transient)
+        return run(Path(args.target), required, arguments, transient=transient, placements=read_placements())
     except (AuthenticationError, OperationError) as error:
         print(f"provision: {error}", file=sys.stderr)
         return 2

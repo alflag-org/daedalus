@@ -10,6 +10,7 @@ import httpx
 from talos import AuthenticationError, OperationError
 
 from inventories.default.network import ZONES
+from inventories.default.placements import Placement
 from scripts import global_registry as registry
 
 
@@ -34,12 +35,15 @@ class RegistryTests(TestCase):
     def call(self, action, target=None):
         if target is None:
             target = self.slot if action in ("reserve", "authorize") else self.target
-        return registry.lifecycle(self.guest, action, target, self.guest.name, self.guest.address)
+        return registry.allocation_policy(self.guest, action, target, self.guest.name, self.guest.address)
 
     def handle(self, request):
         resource, _, key = request.url.path.removeprefix("/api/v1/").partition("/")
         rows = self.records[resource]
         if request.method == "GET" and not key:
+            for field in ("source", "source_scope"):
+                if field in request.url.params:
+                    rows = [row for row in rows if row.get(field) == request.url.params[field]]
             return httpx.Response(200, json={"items": rows, "total": len(rows)})
         if key:
             row, = (item for item in rows if item["id"] == key)
@@ -65,6 +69,57 @@ class RegistryTests(TestCase):
         if self.writes[-1] == self.lose_reply:
             raise httpx.ReadTimeout("private transport detail")
         return result
+
+    def test_planned_vm_is_visible_only_to_create_until_binding_then_only_to_delete_during_cleanup(self):
+        self.guest.name = "worker01"
+        planned = Placement("worker01", self.guest.address, self.guest.vmid)
+        with patch.object(registry, "PROXMOX", self.guest.provider), patch.dict(
+            registry.RECIPES, {"worker": object()}
+        ), patch.object(registry, "PLANNED", (planned,)):
+            self.assertEqual(registry.read_placements(), [])
+            self.assertEqual(registry.read_placements(action="create", target="worker02"), [])
+            self.assertEqual(registry.read_placements(action="in", target="worker01"), [])
+            self.assertEqual(registry.read_placements(action="create", target="worker01"), [planned])
+            self.call("reserve")
+            self.lose_reply = ("POST", "interfaces")
+            with self.assertRaises(OperationError):
+                self.call("bind")
+            self.assertEqual(registry.read_placements(), [])
+            self.assertEqual(registry.read_placements(action="create", target="worker01"), [planned])
+            self.call("bind")
+            self.assertEqual(registry.read_placements(), [planned])
+            self.call("begin-delete")
+            with self.assertRaises(OperationError):
+                registry.read_placements(action="create", target="worker01")
+            self.lose_reply = ("DELETE", "virtual-machines")
+            with self.assertRaises(OperationError):
+                self.call("release")
+            self.assertEqual(registry.read_placements(), [])
+            self.assertEqual(registry.read_placements(action="delete", target="worker01"), [planned])
+            self.call("release")
+            self.assertEqual(registry.read_placements(), [])
+
+    def test_registry_selects_scoped_guests_by_linked_interface_and_fails_on_ambiguous_addresses(self):
+        guest = dict(id=str(uuid4()), name="edge-dns02", source="proxmox", source_scope="lab", source_id="lxc:128")
+        self.records["virtual-machines"] = [
+            guest, dict(guest, id=str(uuid4()), name="edge-dns02-next"),
+            dict(guest, id=str(uuid4()), name="edge-dns"),
+            dict(guest, id=str(uuid4()), source_scope="another"),
+        ]
+        nic = dict(id=str(uuid4()), virtual_machine_id=guest["id"], device_id=None, mac_address="02:03:04:05:06:07")
+        self.records["interfaces"].append(nic)
+        ip = dict(id=str(uuid4()), address="192.0.2.42", status="assigned", interface_id=nic["id"], description=None)
+        self.records["ip-addresses"].append(ip)
+        with patch.object(registry, "PROXMOX", self.guest.provider), patch.dict(
+            registry.RECIPES, {"edge-dns": object()}
+        ):
+            self.assertEqual(registry.read_placements(), [
+                Placement("edge-dns02", ip["address"], 128, "lxc", nic["mac_address"]),
+            ])
+            self.records["ip-addresses"].append(dict(ip, id=str(uuid4()), address="192.0.2.43"))
+            with self.assertRaises(OperationError):
+                registry.read_placements()
+        self.assertEqual(self.writes, [])
 
     def test_retry_after_lost_interface_response_reuses_verified_records(self):
         self.call("reserve")

@@ -1,38 +1,38 @@
 """Resolve the ordered configuration and explicit operation targets for each member."""
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from talos import HAProxyBinding, OperationError, Recipe as TalosRecipe, Route, VerifiedHost
 
 from inventories.default.components import COMPONENTS
+from inventories.default.lifecycles import BASE, Lifecycle
 from inventories.default.machines import FedoraLXC, Guest, OPERATION_GROUPS, Server, Ubuntu
+from inventories.default.placements import Placement
 from inventories.default.services import Operation, Service
 from scripts.dns_probe import probe_dns, validate_zone
 
 
 @dataclass(frozen=True, kw_only=True)
 class Recipe(TalosRecipe):
-    members: tuple[Server, ...]
-    before: tuple[str, ...] = ("foundation",)
-    apply: tuple[Service, ...] = ()
-    after: tuple[str, ...] = ()
+    machine: Callable[[Placement], Server]
+    lifecycle: Lifecycle = BASE
+    services: tuple[Service, ...] = ()
     operations: tuple[Operation, ...] = ()
-    # Talos reserves "services" for traffic bindings.
-    services: dict[str, Route | HAProxyBinding] = field(default_factory=dict)
+    routes: dict[str, Route | HAProxyBinding] = field(default_factory=dict)
     install_only: bool = False
     probe_zone: str = "srv.alflag.internal."
 
     @property
     def selectors(self):
-        names = [service.name for service in self.apply]
+        names = [service.name for service in self.services]
         return names + [op.prepare_as for op in self.operations if op.prepare_as]
 
     def components_for(self, name=None):
         if name is not None and name not in self.selectors:
             raise ValueError(f"service not assigned: {name}")
-        selected = (service for service in self.apply if name is None or service.name == name)
-        steps = tuple(step for service in selected for step in service.components)
-        return self.before + steps + self.after
+        selected = (service for service in self.services if name is None or service.name == name)
+        return self.lifecycle.components(selected)
 
     @property
     def components(self):
@@ -43,8 +43,6 @@ class Recipe(TalosRecipe):
         return tuple(dict.fromkeys(group for op in self.operations for group in op.groups))
 
     def __post_init__(self):
-        if not self.members:
-            raise ValueError("a recipe needs at least one member")
         if len(set(self.selectors)) != len(self.selectors):
             raise ValueError("duplicate service assignment")
         if not set(self.operation_groups) <= OPERATION_GROUPS:
@@ -67,10 +65,8 @@ class Recipe(TalosRecipe):
             validate_zone(self.probe_zone)
         if "restored-agent" in steps and ("monitoring" in steps or self.monitoring or self.on_create != "standby"):
             raise ValueError("restore an agent in standby without enrollment")
-        if self.install_only and ("gameap-daemon" not in steps or self.services or self.on_create != "standby"):
+        if self.install_only and ("gameap-daemon" not in steps or self.routes or self.on_create != "standby"):
             raise ValueError("prepare the Daemon in standby without service bindings")
-        for server in self.members:
-            self.check_placement(server)
 
     @property
     def dns(self):
@@ -101,7 +97,7 @@ class Recipe(TalosRecipe):
         if "zabbix-server" in steps or "zabbix-recovery" in steps:
             if server.zone != "infra" or len(steps) != 2 or self.operations:
                 raise ValueError("Zabbix requires a dedicated infrastructure VM")
-            if self.services or self.monitoring or self.on_create != "standby":
+            if self.routes or self.monitoring or self.on_create != "standby":
                 raise ValueError("restore Zabbix in standby without traffic or enrollment")
         if set(self.operation_groups) & {"svc_mysql", "mysql_router_clients", "svc_zabbix_mysql"}:
             self.check_database_placement(server)
@@ -109,7 +105,7 @@ class Recipe(TalosRecipe):
     def check_database_placement(self, server):
         if (not isinstance(server, Guest) or server.zone != "infra" or server.cpu_model != "x86-64-v3"
                 or server.template.release != 45 or self.on_create != "standby"
-                or self.services or self.install_only):
+                or self.routes or self.install_only):
             raise ValueError("MySQL requires Fedora 45 infrastructure VMs with x86-64-v3")
         groups = set(self.operation_groups)
         if "svc_mysql" in groups:
@@ -131,13 +127,9 @@ class Recipe(TalosRecipe):
         return groups
 
 
-def allocations(recipes):
-    return [(server, recipe) for recipe in recipes for server in recipe.members]
-
-
-def service_targets(recipes):
+def service_targets(members):
     targets = {}
-    for server, recipe in allocations(recipes):
+    for server, recipe in members:
         if isinstance(server, Guest) and server.controller:
             continue
         for name in recipe.selectors:

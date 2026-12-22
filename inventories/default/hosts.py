@@ -2,6 +2,7 @@
 """Export the site's Python definitions through the Ansible inventory script protocol."""
 
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -9,14 +10,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from inventories.default.machines import ATLAS, FedoraLXC, Guest, Ubuntu, addresses
 from inventories.default.network import DEVICES, RESOLVERS, ZONES
-from inventories.default.recipe import allocations
-from inventories.default.recipes import GROUP_ORDER, RECIPES
+from inventories.default.placements import Placement
+from inventories.default.recipes import GROUP_ORDER, family, members
+from scripts.global_registry import read_placements
+
+SNAPSHOT = "DAEDALUS_INVENTORY"
 
 AGENT_CHILDREN = ["svc_zabbix_server", "svc_zabbix_mysql", "svc_zabbix_restored"]
 
 
 def host_entry(server, recipe):
-    attrs = {"ansible_host": server.address, "recipe_components": list(recipe.components)}
+    attrs = {"ansible_host": server.address, "recipe_family": family(server.name),
+             "recipe_components": list(recipe.components)}
     groups = [server.zone, *recipe.groups(server)]
     if isinstance(server, Ubuntu):
         groups.extend(("os_ubuntu", "provider_proxmox", "platform_lxc" if server.lxc else "platform_vm"))
@@ -36,8 +41,14 @@ def host_entry(server, recipe):
     return groups, attrs
 
 
-def inventory(recipes):
-    members = allocations(recipes)
+def current_members():
+    # The controller passes only normalized placements, never credentials or raw Registry rows.
+    if SNAPSHOT in os.environ:
+        return members(Placement(**item) for item in json.loads(os.environ[SNAPSHOT]))
+    return members(read_placements())
+
+
+def inventory(members):
     addresses(server for server, _ in members)
     groups = {name: [] for name in (
         "mgmt", "infra", "dmz", "web_hosts", "os_ubuntu", "control_plane_nodes",
@@ -50,7 +61,7 @@ def inventory(recipes):
             groups.setdefault(group, []).append(server.name)
 
     for group, order in GROUP_ORDER.items():
-        priority = {server.name: index for index, recipe in enumerate(order) for server in recipe.members}
+        priority = {server.name: order.index(recipe) for server, recipe in members if recipe in order}
         groups.get(group, []).sort(key=lambda name: priority.get(name, len(order)))
 
     result = {group: {"hosts": members} for group, members in groups.items()}
@@ -68,7 +79,7 @@ def inventory(recipes):
 
 
 if __name__ == "__main__":
-    data = inventory(RECIPES)
+    data = inventory(current_members())
     if sys.argv[1:] == ["--list"]:
         print(json.dumps(data))
     elif len(sys.argv) == 3 and sys.argv[1] == "--host":

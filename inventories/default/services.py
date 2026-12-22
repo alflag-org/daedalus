@@ -1,4 +1,4 @@
-"""Reusable service definitions. Machine assignments belong in recipes/."""
+"""Reusable service definitions. Recipes assign services to host families."""
 
 from dataclasses import dataclass
 

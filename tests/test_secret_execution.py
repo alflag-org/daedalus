@@ -15,7 +15,7 @@ import yaml
 from atlas_core.secrets import SecretConfigurationError, SecretResolutionError
 from commands import provision
 from talos import VerifiedHost, exclusive, OperationError
-from inventories.default.machines import Physical, Ubuntu
+from inventories.default.placements import Placement, physical, ubuntu
 from inventories.default.recipe import Recipe
 from inventories.default.services import Service
 
@@ -126,7 +126,8 @@ class SecretExecutionTests(unittest.TestCase):
             call(child.pid, signal.SIGTERM), call(child.pid, signal.SIGKILL),
         ])
 
-    def test_dry_run_does_not_prompt_for_one_shot_credentials(self):
+    @patch.object(provision, "read_placements", return_value=[])
+    def test_dry_run_does_not_prompt_for_one_shot_credentials(self, placements):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'required.yml'
             path.write_text('required_secrets: {}\n')
@@ -145,7 +146,17 @@ class SecretExecutionTests(unittest.TestCase):
 class RecipeTargetTests(unittest.TestCase):
     def setUp(self):
         directory = self.enterContext(tempfile.TemporaryDirectory())
+        self.read = self.enterContext(patch.object(provision, "read_placements", return_value=[]))
         self.enterContext(patch.object(provision, "LOCK", Path(directory) / "operation.lock"))
+
+    def test_empty_service_cannot_fall_back_to_an_inherited_inventory(self):
+        recipe = Recipe(machine=ubuntu, services=(Service("workers", ("applications",)),))
+        with patch.dict(provision.RECIPES, {"worker": recipe}), patch.dict(
+            os.environ, {provision.SNAPSHOT: "untrusted"}
+        ), patch.object(provision, "read_targets") as read, redirect_stderr(io.StringIO()):
+            self.assertEqual(provision.main(["--service", "workers"]), 2)
+            read.assert_not_called()
+            self.assertEqual(provision.environment([])[provision.SNAPSHOT], "[]")
 
     def test_manual_run_refuses_an_active_recipe_before_resolving_anything(self):
         with exclusive(provision.LOCK), patch.object(provision, "read_targets") as read, redirect_stderr(io.StringIO()):
@@ -188,7 +199,7 @@ class RecipeTargetTests(unittest.TestCase):
             provision, "guest_uuid", return_value=identity
         ) as observe, patch.object(provision, "run", side_effect=[0, 4]) as run, redirect_stdout(io.StringIO()):
             self.assertEqual(provision.main(["worker", "--dry-run"]), 4)
-        observe.assert_called_once_with("worker")
+        observe.assert_called_once_with("worker", [])
         steps = [step.kwargs["transient"] for step in run.call_args_list]
         self.assertEqual([step["recipe_component"] for step in steps], ["foundation", "dns-recursive"])
         for step, invocation in zip(steps, run.call_args_list):
@@ -196,41 +207,35 @@ class RecipeTargetTests(unittest.TestCase):
             self.assertEqual(invocation.args[2], ["--limit", "worker", "--check"])
 
     def test_service_prepares_all_members_then_stops_before_the_next_member_on_failure(self):
-        recipe = Recipe(
-            apply=(Service("workers", ("applications",)),),
-            members=(Ubuntu(name="blue", address="192.0.2.1", zone="infra"),
-                     Ubuntu(name="green", address="192.0.2.2", zone="infra")),
-        )
+        recipe = Recipe(machine=ubuntu, services=(Service("workers", ("applications",)),))
+        self.read.return_value = [Placement("worker01", "192.0.2.1"), Placement("worker02", "192.0.2.2")]
         targets = {
-            member.name: dict(platform=member.platform, address=member.address, components=recipe.components)
-            for member in recipe.members
+            host.name: dict(platform="ubuntu", address=host.address, components=recipe.components)
+            for host in self.read.return_value
         }
-        with patch.object(provision, "RECIPES", (recipe,)), patch.object(
+        with patch.dict(provision.RECIPES, {"worker": recipe}), patch.object(
             provision, "read_targets", return_value=targets
         ), patch.object(provision, "run") as run, redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
-            with patch.dict(targets["green"], address="invalid"):
+            with patch.dict(targets["worker02"], address="invalid"):
                 self.assertEqual(provision.main(["--service", "workers"]), 2)
             run.assert_not_called()
             run.side_effect = [0, 4]
             self.assertEqual(provision.main(["--service", "workers"]), 4)
-            self.assertEqual([step.args[2] for step in run.call_args_list], [["--limit", "blue"]] * 2)
+            self.assertEqual([step.args[2] for step in run.call_args_list], [["--limit", "worker01"]] * 2)
             run.reset_mock()
             run.side_effect = None
             run.return_value = 0
             self.assertEqual(provision.main(["--service", "workers"]), 0)
             self.assertEqual([(step.kwargs["transient"]["recipe_host"], step.kwargs["transient"]["recipe_component"])
                               for step in run.call_args_list],
-                             [("blue", "foundation"), ("blue", "applications"),
-                              ("green", "foundation"), ("green", "applications")])
+                             [("worker01", "foundation"), ("worker01", "applications"),
+                              ("worker02", "foundation"), ("worker02", "applications")])
 
     def test_site_hook_rejects_drift_and_stops_on_component_failure_under_existing_lock(self):
         uid = "92bd45a2-b69d-4a1f-8fc9-09eeafdd14f6"
         target = {"platform": "physical", "address": "192.0.2.1", "components": ["foundation", "applications"],
                   "machine_id": uid}
-        recipe = Recipe(
-            apply=(Service("workers", ("applications",)),),
-            members=(Physical(name="worker", address=target["address"], zone="infra", release=99, uuid=uid),),
-        )
+        recipe = Recipe(machine=physical, services=(Service("workers", ("applications",)),))
         with exclusive(provision.LOCK), patch.object(provision, "read_targets", return_value={"worker": target}), patch.object(
             provision, "run", side_effect=[0, 4]
         ) as run, redirect_stdout(io.StringIO()):
