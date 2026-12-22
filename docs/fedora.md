@@ -108,7 +108,7 @@ Define one `RECIPE` per [family module](../inventories/default/recipes/).
 Drop the trailing digits from the host name and replace hyphens with underscores.
 For example, `game-node01` uses [game_node.py](../inventories/default/recipes/game_node.py).
 Include the module in the [rollout order](../inventories/default/recipes/__init__.py).
-List [services](../inventories/default/services.py) in apply order.
+List [services](../inventories/default/services/) in apply order.
 For example, `services=(services.DNS_RECURSIVE, services.CONNECTOR)` selects
 both on the same container. Keep dedicated CI, database and monitoring hosts separate.
 
@@ -122,10 +122,10 @@ Assign traffic bindings in `routes`. The
 [Talos host operations](https://github.com/alflag-org/talos/blob/master/docs/recipes.md#ordered-host-operations)
 govern creation, admission, withdrawal and deletion.
 
-For a DNS member the selected component determines the SOA probe mode.
-Set `probe_zone` when the default zone does not apply. New Zabbix enrollment
-requires a monitoring adapter. For a replacement VM with an existing agent
-identity, restore the original PSK before convergence and use `restored-agent`
+The [DNS service](../inventories/default/services/dns.py) selects the SOA check
+and its zone. Pass `probe_zone` to `dns_service` for a different zone.
+New Zabbix enrollment requires a monitoring adapter. For a replacement VM
+with an existing agent identity, restore the original PSK before convergence and use `restored-agent`
 on a standby guest. See the
 [Talos adapter contract](https://github.com/alflag-org/talos/blob/master/docs/recipes.md)
 for ownership and recovery rules. Daedalus supplies the VM allocation hook.

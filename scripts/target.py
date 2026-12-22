@@ -10,8 +10,10 @@ from ansible.plugins.loader import init_plugin_loader
 from ansible.vars.hostvars import HostVars
 from ansible.vars.manager import VariableManager
 
-from inventories.default.hosts import AGENT_CHILDREN, current_members, host_entry
+from inventories.default.hosts import current_members, host_entry
 from inventories.default.machines import FedoraLXC, Physical, Ubuntu
+from inventories.default.services import check_variables
+from inventories.default.services.zabbix import AGENT_CHILDREN
 
 
 def select(name, hostvars, groups, members, service=None):
@@ -36,10 +38,7 @@ def select(name, hostvars, groups, members, service=None):
         raise ValueError("conflicting machine identity")
     if host["os_distribution"] != ("Ubuntu" if isinstance(server, Ubuntu) else "Fedora"):
         raise ValueError("unexpected operating system")
-    if host.get("services_gameap_daemon_install_only", False) is not recipe.install_only:
-        raise ValueError("conflicting GameAP installation policy")
-    if bool(host.get("application_services")) != ("applications" in recipe.components):
-        raise ValueError("application_services must match the applications component")
+    check_variables(recipe, host)
 
     result = {"address": server.address, "platform": server.platform, "components": list(recipe.components_for(service))}
     if isinstance(server, FedoraLXC):

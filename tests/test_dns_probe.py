@@ -1,11 +1,22 @@
+from dataclasses import replace
 from unittest import TestCase
 from unittest.mock import patch
 
-from talos import OperationError
-from scripts.dns_probe import probe_dns
+from talos import ConfigurationError, OperationError, VerifiedHost
+
+from inventories.default.placements import physical
+from inventories.default.recipe import Recipe
+from inventories.default.services import Service
+from inventories.default.services.dns import dns_service
 
 
 class DirectAnswerTest(TestCase):
+    def test_dns_requires_a_valid_probe(self):
+        with self.assertRaises(ConfigurationError):
+            dns_service(recursive=False, probe_zone="invalid")
+        with self.assertRaisesRegex(ValueError, "SOA probe"):
+            Recipe(machine=physical, services=(Service("resolver", ("dns-recursive",)),))
+
     def test_direct_response(self):
         for result in ("valid", "servfail", "wrong-zone", "missing-ra"):
             with self.subTest(result=result):
@@ -33,9 +44,12 @@ class DirectAnswerTest(TestCase):
             )
             return reply, False
 
+        resolver = dns_service(recursive=True, probe_zone="example.test.")
+        recipe = Recipe(machine=physical, services=(replace(resolver, name="resolver"),))
+        host = VerifiedHost("worker", "192.0.2.24", "test")
         with patch.object(dns.query, "udp_with_fallback", response):
             if result == "valid":
-                probe_dns("192.0.2.24", "example.test.", recursive=True)
+                recipe.verify(host)
             else:
                 with self.assertRaises(OperationError):
-                    probe_dns("192.0.2.24", "example.test.", recursive=True)
+                    recipe.verify(host)

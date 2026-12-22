@@ -19,9 +19,10 @@ before convergence.
 Deploy the matching controller release and use `host-ctl create game-node01`.
 Attach the data disk separately and record its exact Proxmox volume ID in
 `Guest.external_scsi1`. Mount the verified volume at `/srv/gameap`
-outside the role, remove the installation-only flag, refresh the controller
-and run `provision` for this host before enrollment. Talos refuses deletion
-while the external volume is declared.
+outside the role. Remove the installation-only flag from the
+[Daemon service](../inventories/default/services/gameap.py), refresh the
+controller and run `provision` for this host before enrollment. Talos refuses
+deletion while the external volume is declared.
 
 ## Enrollment
 

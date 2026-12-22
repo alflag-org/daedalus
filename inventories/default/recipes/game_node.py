@@ -7,5 +7,4 @@ RECIPE = Recipe(
     machine=vm(cores=4, memory_mib=8192, disk_gib=20),
     lifecycle=STANDARD,
     services=(services.GAMEAP_DAEMON,),
-    install_only=True,
 )

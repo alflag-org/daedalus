@@ -8,6 +8,7 @@ from talos import Container, ProxmoxProvider, Template
 
 from inventories.default.components import COMPONENTS
 from inventories.default.network import DEVICES, RESOLVERS, ZONES, network
+from inventories.default.services import EXTRA_GROUPS
 
 ATLAS = "/home/ops/.local/bin/atlas"
 REGISTRY_URL = "https://registry.alflag.org"
@@ -28,10 +29,6 @@ PROXMOX = ProxmoxProvider(
     tls_server_name="proxmox.alflag.org", templates=(FEDORA,),
 )
 PROVIDERS = (PROXMOX,)
-EXTRA_GROUPS = {
-    "cloudflare_ssh_targets", "mysql_router_clients", "svc_mysql", "svc_zabbix_mysql",
-    "svc_gameap_panel", "svc_workbench",
-}
 GROUP_NAMES = EXTRA_GROUPS | {item.group for item in COMPONENTS.values() if item.group} | {
     "all", "default", "ungrouped", "localhost", "os_ubuntu", "control_plane_nodes",
     "platform_lxc", "platform_vm", "platform_physical", "provider_proxmox",

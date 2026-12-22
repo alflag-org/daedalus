@@ -42,7 +42,7 @@ provision --service dns-recursive
 To find a [family recipe](inventories/default/recipes/), remove the trailing
 digits from the registered host name and replace hyphens with underscores.
 For example, `app01` and `app02` both use [app.py](inventories/default/recipes/app.py).
-The recipe selects the machine settings, [services](inventories/default/services.py) and
+The recipe selects the machine settings, [services](inventories/default/services/) and
 [host lifecycle](inventories/default/lifecycles.py). Inspect `recipe_family`
 and `recipe_components` with `inventories/default/hosts.py --host app01`.
 

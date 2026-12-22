@@ -30,7 +30,7 @@ class SiteTests(TestCase):
         )
         self.profile = vm(provider=self.provider, template=self.image, bridge="lab", tagged=False,
                           cores=2, memory_mib=2048, disk_gib=10)
-        self.daemon = Recipe(machine=self.profile, services=(services.GAMEAP_DAEMON,), install_only=True)
+        self.daemon = Recipe(machine=self.profile, services=(services.GAMEAP_DAEMON,))
         self.enterContext(patch.dict(network.ZONES, {"infra": {"cidr": "192.0.2.0/24", "gateway": "192.0.2.1"}}))
         self.resolvers = tuple(
             (Ubuntu(name=name, address=f"192.0.2.{i}", zone="infra", lxc=True), Recipe(machine=ubuntu))
@@ -79,7 +79,7 @@ class SiteTests(TestCase):
                 target.recipe.allocation("authorize", target.external_id, other.name, other.address)
 
     def test_colocated_services_share_one_allocation_and_limit_the_selected_steps(self):
-        first = Service("resolver", ("dns-recursive",))
+        first = replace(services.DNS_RECURSIVE, name="resolver")
         second = Service("tunnel", ("connector",), groups=("cloudflare_ssh_targets",))
         one = FedoraLXC(name="one", address="192.0.2.5", zone="infra", vmid=111,
                         mac="02:03:04:05:06:07", release=99)
@@ -188,9 +188,11 @@ class SiteTests(TestCase):
     def test_group_only_service_does_not_schedule_panel_or_enrollment(self):
         panel = Recipe(machine=self.profile, services=(services.GAMEAP_PANEL,), lifecycle=STANDARD)
         self.assertEqual(panel.components_for("gameap-panel"), ("foundation", "restored-agent"))
-        mixed = replace(panel, services=(services.YOMIAGE, services.WORKBENCH, services.CLOUDFLARE_SSH))
-        self.assertEqual(mixed.selectors, ["app", "workbench"])
-        self.assertEqual(mixed.components_for("workbench"), ("foundation", "restored-agent"))
+        mixed = replace(panel, services=(
+            Service("worker", ("applications",)), *panel.services, services.CLOUDFLARE_SSH,
+        ))
+        self.assertEqual(mixed.selectors, ["worker", "gameap-panel"])
+        self.assertEqual(mixed.components_for("gameap-panel"), panel.components)
         data = inventory((*self.resolvers, (self.guest, panel)))
         self.assertEqual(data["svc_gameap_panel"]["hosts"], ["worker"])
         self.assertEqual(data["svc_zabbix_restored"]["hosts"], ["worker"])
@@ -201,6 +203,9 @@ class SiteTests(TestCase):
         groups = {"all": ["worker"], "default": ["worker"]}
         self.assertEqual(select("worker", {"worker": host}, groups, ((self.guest, panel),))["components"],
                          ["foundation", "restored-agent"])
+        with self.assertRaisesRegex(ValueError, "GameAP installation"):
+            select("worker", {"worker": dict(host, services_gameap_daemon_install_only=True)},
+                   groups, ((self.guest, panel),))
         with self.assertRaises(ValueError):
             replace(panel, lifecycle=Lifecycle(apply=("foundation", "services", "restored-agent", "monitoring")))
 
