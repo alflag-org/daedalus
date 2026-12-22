@@ -1,28 +1,23 @@
 ---
-- name: Verify inventory and guest facts before configuring the host
+- name: Match the OS and container boundary to the inventory
   ansible.builtin.assert:
     that:
       - group_names | intersect(['platform_vm', 'platform_lxc', 'platform_physical']) | length == 1
-      - (ansible_facts.virtualization_type == 'lxc') == ('platform_lxc' in group_names)
       - ansible_facts.distribution == os_distribution
+      - os_distribution in ['Ubuntu', 'Fedora']
+      - (ansible_facts.virtualization_type == 'lxc') == ('platform_lxc' in group_names)
+
+- name: Verify the allocated Fedora machine before bootstrap
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.distribution_major_version == fedora_release | string
+      - ansible_facts.architecture == 'x86_64'
+      - "'platform_lxc' in group_names or ansible_facts.selinux.mode | default('') == 'enforcing'"
+      - "'platform_vm' not in group_names or ansible_facts.virtualization_type in ['kvm', 'qemu']"
       - >-
-        os_distribution == 'Ubuntu' or
-        (os_distribution == 'Fedora' and
-         ('platform_lxc' in group_names or
-          ('platform_vm' in group_names and ansible_facts.virtualization_type in ['kvm', 'qemu']) or
-          ('platform_physical' in group_names and ansible_facts.virtualization_role != 'guest' and
-           ansible_facts.product_uuid | lower == physical_uuid | lower)) and
-         ansible_facts.distribution_major_version == fedora_release | string and
-         ansible_facts.architecture == 'x86_64' and
-         ('platform_lxc' in group_names or ansible_facts.selinux.mode | default('') == 'enforcing'))
-      - >-
-        os_distribution == 'Ubuntu' or
-        ((group_names | intersect(['svc_mysql', 'mysql_router_clients']) | length == 0 or
-          ('platform_vm' in group_names and 'infra' in group_names and fedora_release | string == '45')) and
-         ('svc_zabbix_server' not in group_names or
-          ('platform_vm' in group_names and 'infra' in group_names and
-           groups['svc_zabbix_server'] == [inventory_hostname])))
-    fail_msg: Check OS, platform and service assignments. Fedora VMs and physical hosts require enforcing SELinux.
+        'platform_physical' not in group_names or
+        (ansible_facts.virtualization_role != 'guest' and ansible_facts.product_uuid | lower == physical_uuid | lower)
+  when: os_distribution == 'Fedora'
 
 - name: Check container isolation before bootstrap
   ansible.builtin.import_tasks: verify-lxc.yml

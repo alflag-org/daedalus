@@ -5,25 +5,20 @@
       - cloudflared_enabled | bool
       - cloudflared_metrics_enabled | bool
       - cloudflared_metrics_address == '127.0.0.1'
-      - cloudflared_metrics_port | int >= 1024
-      - cloudflared_metrics_port | int <= 65535
+      - 1024 <= cloudflared_metrics_port | int <= 65535
       - inventory_hostname in groups['svc_zabbix_agent']
 
 - name: Inspect the existing connector prerequisites without reading credentials
   ansible.builtin.stat:
     path: "{{ item }}"
+    get_checksum: false
+    get_mime: false
   loop:
     - "{{ cloudflared_binary_path }}"
     - "{{ cloudflared_tunnel_token_env_file }}"
     - "/etc/systemd/system/{{ cloudflared_service_name }}.service"
-  register: cloudflared_monitoring_prerequisites
-
-- name: Require an existing connector installation
-  ansible.builtin.assert:
-    that:
-      - item.stat.isreg | default(false)
-    fail_msg: Configure the connector separately before enabling monitoring.
-  loop: "{{ cloudflared_monitoring_prerequisites.results }}"
+  register: cloudflared_monitoring_prerequisite
+  failed_when: not cloudflared_monitoring_prerequisite.stat.isreg | default(false)
 
 - name: Read the existing service definition
   ansible.builtin.slurp:

@@ -16,7 +16,6 @@
         - name: Validate SSH TCP forwarding policy
           ansible.builtin.assert:
             that:
-              - ssh_server_allow_tcp_forwarding is string
               - ssh_server_allow_tcp_forwarding in ['no', 'local', 'yes']
             fail_msg: >-
               ssh_server_allow_tcp_forwarding must be the string no, local, or yes.

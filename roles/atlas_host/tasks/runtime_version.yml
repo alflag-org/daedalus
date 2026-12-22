@@ -33,7 +33,6 @@
 - name: Require an executable Python source
   ansible.builtin.assert:
     that:
-      - atlas_runtime_source_state.stat.exists
       - atlas_runtime_source_state.stat.isreg | default(false)
       - atlas_runtime_source_state.stat.executable | default(false)
     fail_msg: The selected Atlas Python source must be an executable file.
