@@ -122,11 +122,12 @@ for unmanaged devices and services, optional reverse records, and DNS convergenc
 The [monitoring guide](docs/zabbix.md) covers the dedicated private Zabbix VM,
 explicit agent enrollment, API configuration, and rebuilding after data loss.
 
-For a new controller release, select an unused `/opt/daedalus-<release>` root
-in controller inventory. Run [controller deployment](playbooks/operations/deploy-controller.yml)
-from that reviewed checkout with the source archive and SHA-256. It installs
-the matching dependencies and verifies command startup before activating the
-new registration. An existing release with a different digest is rejected.
+Run [controller deployment](playbooks/operations/deploy-controller.yml) from
+the reviewed checkout with the source archive and its SHA-256. The digest
+selects the release directory. Reusing the same archive selects the same
+directory. Deployment rejects an existing directory with a missing or mismatched
+digest. It installs the dependencies and verifies command startup before activating
+the registration. Bootstrap preserves an existing controller registration.
 The controller uses the runtime in [manifest.yml](manifest.yml) for its single
 inline registration. Do not also install it under `$ATLAS_HOME/packages` or
 retain a second program exporting any of its commands. Deploy this release before
