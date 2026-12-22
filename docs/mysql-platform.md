@@ -17,6 +17,23 @@ Daedalus manages database accounts and access; application repositories own
 their schema migrations. Runtime and migration accounts should have separate
 responsibilities.
 
+## Fedora database hosts
+
+Use dedicated Fedora VMs with enforcing SELinux. The database server comes
+from Fedora. Shell, Router and XtraBackup use pinned EL10 binaries and require
+the CPU model in the [allocation](../inventories/default/machines.py).
+XtraBackup loads its matching procps library from its own private directory.
+Revalidate native dependencies, replication, routing and an isolated restore
+when updating the binary pins.
+
+Use the [shared service playbook](../playbooks/components/services/mysql.yml)
+through the explicit operation workflow. Limit the [database secret mapping](../inventories/default/secret-requirements/mysql.yml)
+to both database members together. Apply the [Router mapping](../inventories/default/secret-requirements/mysql-router.yml)
+separately to the selected client. A fresh ReplicaSet requires a new Router
+registration even when the database addresses are reused. Preserve the old
+registration with its keyring for rollback and inspect partial registrations
+before attempting another bootstrap.
+
 ## Backup and recovery
 
 A scheduled backup runs on a healthy replica. Taking one on the primary requires
@@ -58,8 +75,9 @@ provision playbooks/components/mysql-backup.yml \
 ```
 
 The [tool-only playbook](../playbooks/components/mysql-backup-tools.yml) installs
-XtraBackup independently when no backup configuration is needed. Both paths
-preview APT dependencies and reject database package replacements. Verify the
+XtraBackup independently when no backup configuration is needed. On Ubuntu both paths
+preview APT dependencies and reject database package replacements.
+Fedora extracts the pinned backup tools outside the system package database. Verify the
 installed version, unchanged MySQL process start time, and replica health after
 applying. Repeat the same check mode; its exit status alone does not prove that
 no changes were needed.
@@ -168,8 +186,8 @@ Never copy back into an existing member's production datadir during validation.
 Local backups share the storage host's failure domain. Recovery after losing
 that host requires a separately preserved copy of the repository. On a new
 recovery host, obtain the code and compatible MySQL/XtraBackup binaries, restore
-the repository, configure the role's paths and MySQL system account, and grant
-AppArmor access to the temporary restore directory. Run the same isolated test
+the repository, configure the role's paths and MySQL system account, and configure
+the restore directory for AppArmor on Ubuntu or SELinux on Fedora. Run the same isolated test
 before authorizing a production recovery. Local verification does not establish
 offsite or whole-site disaster recovery.
 

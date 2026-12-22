@@ -1,0 +1,22 @@
+---
+- name: Require a supported MySQL host
+  ansible.builtin.assert:
+    that:
+      - >-
+        ansible_facts.distribution == 'Ubuntu' or
+        (ansible_facts.distribution == 'Fedora' and ansible_facts.distribution_major_version == '45'
+         and ansible_facts.architecture == 'x86_64' and ansible_facts.selinux.mode | default('') == 'enforcing'
+         and 'platform_vm' in group_names and 'infra' in group_names)
+
+- name: Check CPU support for the EL10 binaries on Fedora
+  when: ansible_facts.distribution == 'Fedora'
+  block:
+    - name: Read supported glibc hardware capabilities
+      ansible.builtin.command: /usr/lib64/ld-linux-x86-64.so.2 --help
+      register: mysql_cpu
+      check_mode: false
+      changed_when: false
+
+    - name: Require x86-64-v3 before installing database tools
+      ansible.builtin.assert:
+        that: "'x86-64-v3 (supported' in mysql_cpu.stdout"

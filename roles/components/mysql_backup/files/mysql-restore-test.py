@@ -202,6 +202,7 @@ def main():
     args = parser.parse_args()
 
     config = json.loads(Path(args.config).read_text(encoding="utf-8"))
+    xtrabackup = config.get("xtrabackup", "/usr/bin/xtrabackup")
     lock_handle = Path(config["lock_file"]).open("w", encoding="utf-8")
     try:
         fcntl.flock(lock_handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -246,12 +247,14 @@ def main():
         shutil.copytree(backup, source_backup, dirs_exist_ok=True)
         verify_backup(source_backup, identity=backup)
         copy_duration = round(time.monotonic() - copy_started, 3)
-        run_isolated(source_backup, active_units, "/usr/bin/xtrabackup", "--no-defaults", "--prepare",
+        run_isolated(source_backup, active_units, xtrabackup, "--no-defaults", "--prepare",
                      f"--target-dir={source_backup}", f"--tmpdir={source_backup}")
         run_isolated(
-            scratch, active_units, "/usr/bin/xtrabackup", "--no-defaults", "--copy-back",
+            scratch, active_units, xtrabackup, "--no-defaults", "--copy-back",
             f"--target-dir={source_backup}", f"--datadir={scratch}", f"--tmpdir={scratch}",
         )
+        if Path("/sys/fs/selinux/enforce").exists():
+            run(["/usr/sbin/restorecon", "-R", str(scratch)])
         change_owner(scratch, "mysql", "mysql")
         mysql_unit = f"mysql-backup-restore-{os.getpid()}-{time.monotonic_ns()}.service"
         active_units.add(mysql_unit)
@@ -261,8 +264,9 @@ def main():
                 "--quiet",
                 "--collect",
                 f"--unit={mysql_unit}",
-                "--property=Type=forking",
-                f"--property=PIDFile={pid_path}",
+                "--property=User=mysql",
+                "--property=Group=mysql",
+                "--property=Type=exec",
                 "--property=TimeoutStartSec=60",
                 "--property=TimeoutStopSec=30",
                 "--property=RuntimeMaxSec=3600",
@@ -287,8 +291,6 @@ def main():
                 "--gtid-mode=ON",
                 "--enforce-gtid-consistency=ON",
                 "--server-id=4294967000",
-                "--user=mysql",
-                "--daemonize",
             ]
         )
         for _ in range(60):

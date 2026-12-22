@@ -1,6 +1,6 @@
 [Unit]
 Description=MySQL ReplicaSet physical backup
-After=mysql.service network-online.target
+After={{ 'mysqld' if ansible_facts.distribution == 'Fedora' else 'mysql' }}.service network-online.target
 Wants=network-online.target
 
 [Service]

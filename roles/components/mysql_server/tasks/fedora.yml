@@ -1,0 +1,79 @@
+---
+- name: Ensure the DNF configuration directory exists
+  ansible.builtin.file:
+    path: /etc/dnf/libdnf5.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Reserve MySQL package updates for coordinated maintenance
+  ansible.builtin.copy:
+    dest: /etc/dnf/libdnf5.conf.d/80-mysql-maintenance.conf
+    content: |
+      [main]
+      excludepkgs=mysql8.4*
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Install Fedora MySQL 8.4 and server dependencies
+  ansible.builtin.dnf5:
+    name: [mysql8.4-server, mysql8.4, python3-PyMySQL, python3-cryptography]
+    disable_excludes: main
+    state: present
+
+- name: Install MySQL Shell  # noqa role-name[path]
+  ansible.builtin.include_role:
+    name: components/mysql_tools
+    tasks_from: oracle.yml
+  vars:
+    mysql_tool: mysql-shell
+    mysql_tool_sha256: 6801bcae0c9070e49e3a6d6da5cde6791e1899741bc713d654afe39de8885b0a
+
+- name: Require the standard Fedora data directory and managed configuration
+  ansible.builtin.assert:
+    that:
+      - mysql_server_datadir == '/var/lib/mysql'
+      - mysql_server_manage_config | bool
+
+- name: Initialize a new database with local root socket authentication
+  when: not ansible_check_mode
+  block:
+    - name: Check for existing database files
+      ansible.builtin.find:
+        paths: /var/lib/mysql
+        hidden: true
+        file_type: any
+      register: mysql_datadir
+
+    - name: Install the local root authentication statements
+      ansible.builtin.copy:
+        dest: /etc/mysql-initialize.sql
+        content: |
+          INSTALL PLUGIN auth_socket SONAME 'auth_socket.so';
+          ALTER USER 'root'@'localhost' IDENTIFIED WITH auth_socket;
+        owner: root
+        group: mysql
+        mode: "0640"
+      when: mysql_datadir.matched == 0 and not mysql_datadir.skipped_paths
+
+    - name: Initialize without a listener or replicated bootstrap transactions
+      ansible.builtin.command:
+        argv:
+          - /usr/libexec/mysqld
+          - --no-defaults
+          - --initialize-insecure
+          - --user=mysql
+          - --datadir=/var/lib/mysql
+          - --skip-log-bin
+          - --init-file=/etc/mysql-initialize.sql
+        creates: /var/lib/mysql/mysql.ibd
+      when: mysql_datadir.matched == 0 and not mysql_datadir.skipped_paths
+
+    - name: Check for a complete server identity
+      ansible.builtin.stat:
+        path: "/var/lib/mysql/{{ item }}"
+      register: mysql_identity
+      failed_when: not mysql_identity.stat.isreg | default(false)
+      loop: [mysql.ibd, auto.cnf]

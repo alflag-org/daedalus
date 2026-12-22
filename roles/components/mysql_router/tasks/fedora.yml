@@ -1,0 +1,14 @@
+---
+- name: Install the Fedora MySQL client and Router bootstrap dependencies
+  ansible.builtin.dnf5:
+    name: [mysql8.4, python3-pexpect, acl]
+    disable_excludes: main
+    state: present
+
+- name: Install MySQL Router  # noqa role-name[path]
+  ansible.builtin.include_role:
+    name: components/mysql_tools
+    tasks_from: oracle.yml
+  vars:
+    mysql_tool: mysql-router-community
+    mysql_tool_sha256: 93293277730797714f3e5e03e64a1e92a59993fac0795ff8c1c0d80cb92cb808

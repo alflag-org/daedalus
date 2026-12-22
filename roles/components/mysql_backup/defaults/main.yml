@@ -2,7 +2,8 @@
 mysql_backup_enabled: false
 mysql_backup_user: mysql_backup
 mysql_backup_password_var: mysql_backup_password
-mysql_backup_credentials_path: /etc/mysql/mysql-backup.cnf
+mysql_backup_credentials_path: "{{ '/etc/mysql-backup/mysql-backup.cnf' if ansible_facts.distribution == 'Fedora' else '/etc/mysql/mysql-backup.cnf' }}"
+mysql_backup_xtrabackup: "{{ '/opt/pxb-8.4.0-7/usr/bin/xtrabackup' if ansible_facts.distribution == 'Fedora' else '/usr/bin/xtrabackup' }}"
 mysql_backup_config_path: /etc/mysql-backup/config.json
 mysql_backup_config_dir: "{{ mysql_backup_config_path | dirname }}"
 mysql_backup_repository_dir: /var/lib/mysql-backup/repository

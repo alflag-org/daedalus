@@ -203,6 +203,7 @@ def main():
     args = parser.parse_args()
 
     config = json.loads(Path(args.config).read_text(encoding="utf-8"))
+    xtrabackup = config.get("xtrabackup", "/usr/bin/xtrabackup")
     lock_handle = acquire_operation_lock(config["lock_file"], args.skip_if_lock_busy)
     if lock_handle is None:
         print(json.dumps({"changed": False, "reason": "shared lock busy"}))
@@ -255,7 +256,7 @@ def main():
         backup_started = time.monotonic()
         run(
             [
-                "/usr/bin/xtrabackup",
+                xtrabackup,
                 f"--defaults-extra-file={config['credentials_file']}",
                 "--backup",
                 f"--target-dir={staging}",
@@ -266,11 +267,11 @@ def main():
         backup_duration = round(time.monotonic() - backup_started, 3)
         lag_after = require_healthy_secondary(config, server_uuid) if role == "SECONDARY" else None
         prepare_started = time.monotonic()
-        run(["/usr/bin/xtrabackup", "--prepare", f"--target-dir={staging}"])
+        run([xtrabackup, "--prepare", f"--target-dir={staging}"])
         prepare_duration = round(time.monotonic() - prepare_started, 3)
         status["prepare_success"] = True
         binlog_info = staging / "xtrabackup_binlog_info"
-        xtrabackup_version = run(["/usr/bin/xtrabackup", "--version"], capture=True)
+        xtrabackup_version = run([xtrabackup, "--version"], capture=True)
         write_json_atomic(
             staging / "provisioning-backup.json",
             {

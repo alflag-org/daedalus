@@ -1,0 +1,38 @@
+---
+- name: Install native backup utilities without replacing MySQL packages
+  ansible.builtin.dnf5:
+    name: [cpio, libaio, libgcrypt, util-linux, zstd, policycoreutils-python-utils, python3-libsemanage]
+    exclude: ['mysql*', 'mariadb*', 'percona-server*']
+    state: present
+
+- name: Download the pinned XtraBackup and procps packages
+  ansible.builtin.get_url:
+    url: "{{ item.url }}"
+    dest: "/var/cache/{{ item.url | basename }}"
+    checksum: "sha256:{{ item.sha256 }}"
+    timeout: 90
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - url: https://repo.percona.com/pxb-84-lts/yum/release/10/RPMS/x86_64/percona-xtrabackup-84-8.4.0-7.1.el10.x86_64.rpm
+      sha256: debbf491664d01c8ebd32a5a547abe33ba88123a95b1a51112abad77fa835a23
+    - url: https://mirror.stream.centos.org/10-stream/BaseOS/x86_64/os/Packages/procps-ng-4.0.4-13.el10.x86_64.rpm
+      sha256: bd91d403871fc30eb969117d61f2be75255bdd218fe33567c8aa0c9d505ddff1
+
+# XtraBackup needs libproc2.so.0. Keep the EL10 ABI local to its private library path.
+- name: Extract XtraBackup with private libraries outside the system RPM database
+  ansible.builtin.shell: |
+    set -euo pipefail
+    stage=$(mktemp -d /opt/.pxb.XXXXXXXX)
+    cd "$stage"
+    rpm2cpio /var/cache/percona-xtrabackup-84-8.4.0-7.1.el10.x86_64.rpm |
+      cpio -id --quiet --no-absolute-filenames './usr/bin/xtrabackup' './usr/lib/private/*'
+    rpm2cpio /var/cache/procps-ng-4.0.4-13.el10.x86_64.rpm |
+      cpio -id --quiet --no-absolute-filenames './usr/lib64/libproc2.so.0*'
+    mv usr/lib64/libproc2.so.0* usr/lib/private/
+    usr/bin/xtrabackup --version
+    mv -T "$stage" /opt/pxb-8.4.0-7
+  args:
+    executable: /bin/bash
+    creates: "{{ mysql_backup_xtrabackup }}"

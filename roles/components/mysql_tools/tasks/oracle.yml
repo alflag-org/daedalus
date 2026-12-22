@@ -1,0 +1,37 @@
+---
+- name: Install RPM key verification tools
+  ansible.builtin.dnf5:
+    name: gnupg2
+    state: present
+
+- name: Download the MySQL signing key
+  ansible.builtin.get_url:
+    url: https://repo.mysql.com/RPM-GPG-KEY-mysql-2025
+    dest: /var/cache/RPM-GPG-KEY-mysql-2025
+    checksum: sha256:a4bcd9f16a53cc763f87b9955dbcdced33c7aa90296b157eb6ceef0f156f4327
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Trust the pinned MySQL RPM signing key
+  ansible.builtin.rpm_key:
+    key: /var/cache/RPM-GPG-KEY-mysql-2025
+    fingerprint: BCA43417C3B485DD128EC6D4B7B3B788A8D3785C
+    state: present
+  when: not ansible_check_mode
+
+- name: Download the verified Oracle MySQL tool for EL10
+  ansible.builtin.get_url:
+    url: "https://repo.mysql.com/yum/mysql-tools-8.4-community/el/10/x86_64/{{ mysql_tool }}-8.4.8-1.el10.x86_64.rpm"
+    dest: "/var/cache/{{ mysql_tool }}-8.4.8-1.el10.x86_64.rpm"
+    checksum: "sha256:{{ mysql_tool_sha256 }}"
+    timeout: 90
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Install the pinned Oracle package
+  ansible.builtin.dnf5:
+    name: "/var/cache/{{ mysql_tool }}-8.4.8-1.el10.x86_64.rpm"
+    state: present
+  when: not ansible_check_mode
