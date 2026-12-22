@@ -3,7 +3,7 @@ from inventories.default.lifecycles import STANDARD
 from inventories.default.placements import container
 from inventories.default.recipe import Recipe
 
-RUNNER = Recipe(
+RECIPE = Recipe(
     machine=container,
     lifecycle=STANDARD,
     services=(services.GITHUB_RUNNER,),

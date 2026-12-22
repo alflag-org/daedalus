@@ -3,8 +3,8 @@ from inventories.default.lifecycles import STANDARD
 from inventories.default.placements import vm
 from inventories.default.recipe import Recipe
 
-SHARED = Recipe(
+RECIPE = Recipe(
     machine=vm(cores=2, memory_mib=2048, disk_gib=50, cpu_model="x86-64-v3"),
     lifecycle=STANDARD,
-    operations=(services.MYSQL_SHARED, services.CLOUDFLARE_SSH),
+    services=(services.MYSQL_SHARED, services.CLOUDFLARE_SSH),
 )

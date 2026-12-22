@@ -39,17 +39,18 @@ provision --service dns-recursive --dry-run
 provision --service dns-recursive
 ```
 
-Remove the trailing digits from a registered host name to find its
-[recipe](inventories/default/recipes/__init__.py). For example, `app01` and
-`app02` both use [app.py](inventories/default/recipes/app.py). The recipe
-selects the machine settings, [services](inventories/default/services.py) and
+To find a [family recipe](inventories/default/recipes/), remove the trailing
+digits from the registered host name and replace hyphens with underscores.
+For example, `app01` and `app02` both use [app.py](inventories/default/recipes/app.py).
+The recipe selects the machine settings, [services](inventories/default/services/) and
 [host lifecycle](inventories/default/lifecycles.py). Inspect `recipe_family`
 and `recipe_components` with `inventories/default/hosts.py --host app01`.
 
 - `provision app01 --dry-run` selects the complete recipe on one registered host.
 - `provision --service app --dry-run` selects just that service on each matching
   host. Shared steps in the host's apply sequence still run once.
-- `operations` only assigns targets for explicit playbooks.
+- A service with only inventory groups selects targets for explicit playbooks.
+  Selecting it by name runs only the shared host steps.
 
 Use `provision --help` to list available service names.
 A service run holds one lock, checks the selected inventory and resolves all

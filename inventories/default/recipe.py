@@ -5,12 +5,12 @@ from dataclasses import dataclass, field
 
 from talos import HAProxyBinding, OperationError, Recipe as TalosRecipe, Route, VerifiedHost
 
+from inventories.default import services
 from inventories.default.components import COMPONENTS
 from inventories.default.lifecycles import BASE, Lifecycle
-from inventories.default.machines import FedoraLXC, Guest, OPERATION_GROUPS, Server, Ubuntu
+from inventories.default.machines import Guest, Server
 from inventories.default.placements import Placement
-from inventories.default.services import Operation, Service
-from scripts.dns_probe import probe_dns, validate_zone
+from inventories.default.services import Service
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -18,15 +18,11 @@ class Recipe(TalosRecipe):
     machine: Callable[[Placement], Server]
     lifecycle: Lifecycle = BASE
     services: tuple[Service, ...] = ()
-    operations: tuple[Operation, ...] = ()
     routes: dict[str, Route | HAProxyBinding] = field(default_factory=dict)
-    install_only: bool = False
-    probe_zone: str = "srv.alflag.internal."
 
     @property
     def selectors(self):
-        names = [service.name for service in self.services]
-        return names + [op.prepare_as for op in self.operations if op.prepare_as]
+        return [service.name for service in self.services if service.name is not None]
 
     def components_for(self, name=None):
         if name is not None and name not in self.selectors:
@@ -39,13 +35,17 @@ class Recipe(TalosRecipe):
         return self.components_for()
 
     @property
-    def operation_groups(self):
-        return tuple(dict.fromkeys(group for op in self.operations for group in op.groups))
+    def extra_groups(self):
+        return tuple(dict.fromkeys(group for service in self.services for group in service.groups))
+
+    @property
+    def host_flags(self):
+        return {flag for service in self.services for flag in service.host_flags}
 
     def __post_init__(self):
         if len(set(self.selectors)) != len(self.selectors):
             raise ValueError("duplicate service assignment")
-        if not set(self.operation_groups) <= OPERATION_GROUPS:
+        if not set(self.extra_groups) <= services.EXTRA_GROUPS:
             raise ValueError("assign routine services through the recipe")
         steps = self.components
         if not steps or steps[0] != "foundation" or len(steps) != len(set(steps)):
@@ -53,24 +53,7 @@ class Recipe(TalosRecipe):
         unknown = set(steps) - COMPONENTS.keys()
         if unknown:
             raise ValueError(f"unknown components: {sorted(unknown)}")
-        if "dns-recursive" in steps and "dns-authoritative" in steps:
-            raise ValueError("choose one DNS role")
-        # A run for a co-located service would skip the Runner role's isolation checks.
-        if "github-runner" in steps and (
-            set(steps) - {"foundation", "github-runner", "restored-agent", "monitoring"}
-            or set(self.operation_groups) - {"cloudflare_ssh_targets"}
-        ):
-            raise ValueError("GitHub Runner requires a dedicated CI host")
-        if self.dns:
-            validate_zone(self.probe_zone)
-        if "restored-agent" in steps and ("monitoring" in steps or self.monitoring or self.on_create != "standby"):
-            raise ValueError("restore an agent in standby without enrollment")
-        if self.install_only and ("gameap-daemon" not in steps or self.routes or self.on_create != "standby"):
-            raise ValueError("prepare the Daemon in standby without service bindings")
-
-    @property
-    def dns(self):
-        return "dns-recursive" in self.components or "dns-authoritative" in self.components
+        services.check_assignment(self)
 
     def configure(self, host: VerifiedHost):
         # Reuse the manual convergence path under the caller's lifecycle lock.
@@ -80,49 +63,21 @@ class Recipe(TalosRecipe):
             raise OperationError("host configuration failed")
 
     def verify(self, host: VerifiedHost):
-        if self.dns:
-            probe_dns(host.address, self.probe_zone, recursive="dns-recursive" in self.components)
+        for service in self.services:
+            if service.verify:
+                service.verify(host)
 
     def check_placement(self, server):
-        steps = self.components
-        for step in steps:
+        for step in self.components:
             if server.platform not in COMPONENTS[step].platforms:
                 raise ValueError(f"{server.name}: {step} is not supported on {server.platform}")
-        if "gameap-daemon" in steps and "svc_gameap_panel" in self.groups(server):
-            raise ValueError("GameAP Panel and Daemon require separate hosts")
-        if isinstance(server, Ubuntu):
-            return
-        if "monitoring" in steps and not self.monitoring:
-            raise ValueError("agent enrollment requires a monitoring adapter")
-        if "zabbix-server" in steps or "zabbix-recovery" in steps:
-            if server.zone != "infra" or len(steps) != 2 or self.operations:
-                raise ValueError("Zabbix requires a dedicated infrastructure VM")
-            if self.routes or self.monitoring or self.on_create != "standby":
-                raise ValueError("restore Zabbix in standby without traffic or enrollment")
-        if set(self.operation_groups) & {"svc_mysql", "mysql_router_clients", "svc_zabbix_mysql"}:
-            self.check_database_placement(server)
-
-    def check_database_placement(self, server):
-        if (not isinstance(server, Guest) or server.zone != "infra" or server.cpu_model != "x86-64-v3"
-                or server.template.release != 45 or self.on_create != "standby"
-                or self.routes or self.install_only):
-            raise ValueError("MySQL requires Fedora 45 infrastructure VMs with x86-64-v3")
-        groups = set(self.operation_groups)
-        if "svc_mysql" in groups:
-            if (set(self.components) - {"foundation", "restored-agent"}
-                    or groups - {"svc_mysql", "svc_zabbix_mysql", "cloudflare_ssh_targets"}):
-                raise ValueError("MySQL requires dedicated database VMs and separate clients")
-        elif "svc_zabbix_mysql" in groups:
-            raise ValueError("MySQL monitoring requires a database VM")
+        services.check_placement(self, server)
 
     def groups(self, server):
-        groups = list(self.operation_groups)
+        groups = list(self.extra_groups)
         for step in self.components:
-            group = COMPONENTS[step].group
-            if step == "restored-agent" and isinstance(server, FedoraLXC):
-                # The replacement operation only targets VMs in svc_zabbix_restored.
-                group = "svc_zabbix_agent"
-            if group:
+            group = COMPONENTS[step].group_for(server.platform)
+            if group and group not in groups:
                 groups.append(group)
         return groups
 

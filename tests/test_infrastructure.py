@@ -14,7 +14,7 @@ from inventories.default.machines import FedoraLXC, Guest, LXCReplacement, Physi
 from inventories.default.placements import Placement, container, physical, ubuntu, vm
 from inventories.default.recipes import RECIPES, members
 from inventories.default.recipe import Recipe, service_targets
-from inventories.default.services import Operation, Service
+from inventories.default.services import Service
 from scripts.infrastructure import host_operations, infrastructure
 from scripts.target import select
 
@@ -30,7 +30,7 @@ class SiteTests(TestCase):
         )
         self.profile = vm(provider=self.provider, template=self.image, bridge="lab", tagged=False,
                           cores=2, memory_mib=2048, disk_gib=10)
-        self.daemon = Recipe(machine=self.profile, services=(services.GAMEAP_DAEMON,), install_only=True)
+        self.daemon = Recipe(machine=self.profile, services=(services.GAMEAP_DAEMON,))
         self.enterContext(patch.dict(network.ZONES, {"infra": {"cidr": "192.0.2.0/24", "gateway": "192.0.2.1"}}))
         self.resolvers = tuple(
             (Ubuntu(name=name, address=f"192.0.2.{i}", zone="infra", lxc=True), Recipe(machine=ubuntu))
@@ -79,8 +79,8 @@ class SiteTests(TestCase):
                 target.recipe.allocation("authorize", target.external_id, other.name, other.address)
 
     def test_colocated_services_share_one_allocation_and_limit_the_selected_steps(self):
-        first = Service("resolver", ("dns-recursive",))
-        second = Service("tunnel", ("connector",))
+        first = replace(services.DNS_RECURSIVE, name="resolver")
+        second = Service("tunnel", ("connector",), groups=("cloudflare_ssh_targets",))
         one = FedoraLXC(name="one", address="192.0.2.5", zone="infra", vmid=111,
                         mac="02:03:04:05:06:07", release=99)
         two = replace(one, name="two", address="192.0.2.6", vmid=112, mac="02:03:04:05:06:08")
@@ -90,10 +90,11 @@ class SiteTests(TestCase):
         self.assertEqual(service_targets(recipes), {"resolver": ["one"], "tunnel": ["one", "two"]})
         self.assertEqual(data["svc_dns_recursive"]["hosts"], ["one"])
         self.assertEqual(data["svc_connector"]["hosts"], ["one", "two"])
+        self.assertEqual(data["cloudflare_ssh_targets"]["hosts"], ["one", "two"])
         host = data["_meta"]["hostvars"]["one"]
         host.update(os_distribution="Fedora", ansible_host_key_checking=True,
                     group_names=["default", "platform_lxc", "provider_proxmox", "infra",
-                                 "svc_dns_recursive", "svc_connector", "svc_zabbix_agent"])
+                                 "svc_dns_recursive", "svc_connector", "svc_zabbix_agent", "cloudflare_ssh_targets"])
         groups = {"all": ["one"], "default": ["one"]}
         self.assertEqual(select("one", {"one": host}, groups, recipes)["components"],
                          ["foundation", "dns-recursive", "connector", "restored-agent"])
@@ -184,9 +185,14 @@ class SiteTests(TestCase):
                     guest = replace(self.guest, address=addr)
                     inventory((*self.resolvers, (guest, self.daemon)))
 
-    def test_operation_groups_do_not_schedule_panel_or_enrollment(self):
-        panel = Recipe(machine=self.profile, operations=(services.GAMEAP_PANEL,), lifecycle=STANDARD)
+    def test_group_only_service_does_not_schedule_panel_or_enrollment(self):
+        panel = Recipe(machine=self.profile, services=(services.GAMEAP_PANEL,), lifecycle=STANDARD)
         self.assertEqual(panel.components_for("gameap-panel"), ("foundation", "restored-agent"))
+        mixed = replace(panel, services=(
+            Service("worker", ("applications",)), *panel.services, services.CLOUDFLARE_SSH,
+        ))
+        self.assertEqual(mixed.selectors, ["worker", "gameap-panel"])
+        self.assertEqual(mixed.components_for("gameap-panel"), panel.components)
         data = inventory((*self.resolvers, (self.guest, panel)))
         self.assertEqual(data["svc_gameap_panel"]["hosts"], ["worker"])
         self.assertEqual(data["svc_zabbix_restored"]["hosts"], ["worker"])
@@ -197,6 +203,9 @@ class SiteTests(TestCase):
         groups = {"all": ["worker"], "default": ["worker"]}
         self.assertEqual(select("worker", {"worker": host}, groups, ((self.guest, panel),))["components"],
                          ["foundation", "restored-agent"])
+        with self.assertRaisesRegex(ValueError, "GameAP installation"):
+            select("worker", {"worker": dict(host, services_gameap_daemon_install_only=True)},
+                   groups, ((self.guest, panel),))
         with self.assertRaises(ValueError):
             replace(panel, lifecycle=Lifecycle(apply=("foundation", "services", "restored-agent", "monitoring")))
 
@@ -210,17 +219,17 @@ class SiteTests(TestCase):
 
     def test_mysql_requires_separate_vms_with_the_database_cpu_model(self):
         vm = replace(self.guest, template=replace(self.image, release=45), cpu_model="x86-64-v3")
-        database = Recipe(machine=self.profile, operations=(services.MYSQL_SHARED,), lifecycle=STANDARD)
+        database = Recipe(machine=self.profile, services=(services.MYSQL_SHARED,), lifecycle=STANDARD)
         with self.assertRaises(ValueError):
             database.check_placement(replace(vm, cpu_model=None))
         with self.assertRaises(ValueError):
-            replace(database, operations=(services.MYSQL_SHARED, services.MYSQL_ROUTER)).check_placement(vm)
+            replace(database, services=(services.MYSQL_SHARED, services.MYSQL_ROUTER)).check_placement(vm)
         with self.assertRaises(ValueError):
-            replace(database, operations=(Operation(("svc_zabbix_mysql",)),)).check_placement(vm)
+            replace(database, services=(Service(groups=("svc_zabbix_mysql",)),)).check_placement(vm)
 
     def test_incompatible_assignments_are_rejected_before_build(self):
         with self.assertRaises(ValueError):
-            replace(self.daemon, operations=(services.GAMEAP_PANEL,)).check_placement(self.guest)
+            replace(self.daemon, services=(services.GAMEAP_DAEMON, services.GAMEAP_PANEL)).check_placement(self.guest)
         with self.assertRaises(ValueError):
             replace(self.daemon, routes={"game": Route("traffic")})
         with self.assertRaises(ConfigurationError):

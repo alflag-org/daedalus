@@ -2,35 +2,25 @@
 
 import re
 
-from .app import APP
-from .connector import CONNECTOR
-from .control import CONTROL
-from .dns import AUTHORITATIVE, RECURSIVE
-from .game import DAEMON, PANEL
-from .monitor import MONITOR
-from .mysql import SHARED
-from .runner import RUNNER
-from .workbench import WORKBENCH
+from . import (
+    app, connector, control, dns_authoritative, dns_recursive, game_control,
+    game_node, monitor, mysql_shared, runner, workbench,
+)
 
+# This order controls service rollout across families. Only load reviewed recipes.
 RECIPES = {
-    "workbench": WORKBENCH,
-    "connector": CONNECTOR,
-    "runner": RUNNER,
-    "dns-authoritative": AUTHORITATIVE,
-    "dns-recursive": RECURSIVE,
-    "control": CONTROL,
-    "mysql-shared": SHARED,
-    "app": APP,
-    "game-control": PANEL,
-    "game-node": DAEMON,
-    "monitor": MONITOR,
+    module.__name__.rsplit(".", 1)[-1].replace("_", "-"): module.RECIPE
+    for module in (
+        workbench, connector, runner, dns_authoritative, dns_recursive, control,
+        mysql_shared, app, game_control, game_node, monitor,
+    )
 }
 
-# Keep Ansible batch order independent of membership. Unlisted recipes follow in inventory order.
+# Keep Ansible batch order independent of membership. Unlisted families follow in inventory order.
 GROUP_ORDER = {
-    "platform_lxc": (RUNNER, RECURSIVE, AUTHORITATIVE),
-    "cloudflare_ssh_targets": (CONNECTOR, WORKBENCH, RECURSIVE),
-    "svc_zabbix_agent": (CONNECTOR, AUTHORITATIVE, RECURSIVE, RUNNER),
+    "platform_lxc": ("runner", "dns-recursive", "dns-authoritative"),
+    "cloudflare_ssh_targets": ("connector", "workbench", "dns-recursive"),
+    "svc_zabbix_agent": ("connector", "dns-authoritative", "dns-recursive", "runner"),
 }
 
 

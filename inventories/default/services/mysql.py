@@ -1,0 +1,24 @@
+"""Placement rules for shared databases, Router clients and MySQL monitoring."""
+
+from .base import Service
+from .gameap import install_only
+
+
+MYSQL_ROUTER = Service(groups=("mysql_router_clients",))
+MYSQL_SHARED = Service("mysql-shared", groups=("svc_mysql", "svc_zabbix_mysql"))
+
+
+def check_placement(recipe, server):
+    groups = set(recipe.extra_groups)
+    if not groups.intersection(MYSQL_SHARED.groups + MYSQL_ROUTER.groups):
+        return
+    if (server.platform != "vm" or server.zone != "infra" or server.cpu_model != "x86-64-v3"
+            or server.template.release != 45 or recipe.on_create != "standby"
+            or recipe.routes or install_only(recipe)):
+        raise ValueError("MySQL requires Fedora 45 infrastructure VMs with x86-64-v3")
+    if "svc_mysql" in groups:
+        if (set(recipe.components) - {"foundation", "restored-agent"}
+                or groups - {*MYSQL_SHARED.groups, "cloudflare_ssh_targets"}):
+            raise ValueError("MySQL requires dedicated database VMs and separate clients")
+    elif "svc_zabbix_mysql" in groups:
+        raise ValueError("MySQL monitoring requires a database VM")

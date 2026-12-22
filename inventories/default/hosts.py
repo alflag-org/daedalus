@@ -12,16 +12,19 @@ from inventories.default.machines import ATLAS, FedoraLXC, Guest, Ubuntu, addres
 from inventories.default.network import DEVICES, RESOLVERS, ZONES
 from inventories.default.placements import Placement
 from inventories.default.recipes import GROUP_ORDER, family, members
+from inventories.default.services.zabbix import AGENT_CHILDREN
 from scripts.global_registry import read_placements
 
 SNAPSHOT = "DAEDALUS_INVENTORY"
 
-AGENT_CHILDREN = ["svc_zabbix_server", "svc_zabbix_mysql", "svc_zabbix_restored"]
-
 
 def host_entry(server, recipe):
-    attrs = {"ansible_host": server.address, "recipe_family": family(server.name),
-             "recipe_components": list(recipe.components)}
+    attrs = {
+        **dict.fromkeys(recipe.host_flags, True),
+        "ansible_host": server.address,
+        "recipe_family": family(server.name),
+        "recipe_components": list(recipe.components),
+    }
     groups = [server.zone, *recipe.groups(server)]
     if isinstance(server, Ubuntu):
         groups.extend(("os_ubuntu", "provider_proxmox", "platform_lxc" if server.lxc else "platform_vm"))
@@ -36,8 +39,6 @@ def host_entry(server, recipe):
     else:
         groups.append("platform_physical")
         attrs.update(fedora_release=str(server.release), physical_uuid=server.uuid)
-    if recipe.install_only:
-        attrs["services_gameap_daemon_install_only"] = True
     return groups, attrs
 
 
@@ -61,8 +62,8 @@ def inventory(members):
             groups.setdefault(group, []).append(server.name)
 
     for group, order in GROUP_ORDER.items():
-        priority = {server.name: order.index(recipe) for server, recipe in members if recipe in order}
-        groups.get(group, []).sort(key=lambda name: priority.get(name, len(order)))
+        priority = {key: index for index, key in enumerate(order)}
+        groups.get(group, []).sort(key=lambda name: priority.get(family(name), len(order)))
 
     result = {group: {"hosts": members} for group, members in groups.items()}
     result["svc_zabbix_agent"]["children"] = AGENT_CHILDREN

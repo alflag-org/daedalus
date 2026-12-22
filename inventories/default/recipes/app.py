@@ -3,7 +3,7 @@ from inventories.default.lifecycles import STANDARD
 from inventories.default.placements import vm
 from inventories.default.recipe import Recipe
 
-APP = Recipe(
+RECIPE = Recipe(
     machine=vm(cores=2, memory_mib=1024, disk_gib=30),
     lifecycle=STANDARD,
     services=(services.YOMIAGE,),
