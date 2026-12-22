@@ -60,6 +60,16 @@
         group: root
         mode: "0755"
       notify: Restart gameap-daemon
+
+    - name: Verify installed Daemon version
+      ansible.builtin.command:
+        argv: [/usr/bin/gameap-daemon, version]
+      changed_when: false
+      register: services_gameap_daemon_version_result
+      failed_when: >-
+        services_gameap_daemon_version_result.rc != 0 or
+        not (services_gameap_daemon_version_result.stdout is search('(?m)^GameAP Daemon version: v?' ~
+          (services_gameap_daemon_version | regex_escape) ~ '$'))
   always:
     - name: Remove temporary release directory
       ansible.builtin.file:

@@ -60,6 +60,16 @@
         group: root
         mode: "0755"
       notify: Restart gameap
+
+    - name: Verify installed Panel version
+      ansible.builtin.command:
+        argv: [/usr/bin/gameap, version]
+      register: services_gameap_panel_version_result
+      changed_when: false
+      failed_when: >-
+        services_gameap_panel_version_result.rc != 0 or
+        not (services_gameap_panel_version_result.stdout is search('(?m)^GameAP v?' ~
+          (services_gameap_panel_version | regex_escape) ~ '$'))
   always:
     - name: Remove temporary release directory
       ansible.builtin.file:

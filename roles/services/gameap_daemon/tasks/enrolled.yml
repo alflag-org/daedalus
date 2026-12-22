@@ -78,15 +78,3 @@
     state: started
     daemon_reload: true
   when: not ansible_check_mode
-
-- name: Verify Daemon version
-  ansible.builtin.command:
-    argv: [/usr/bin/gameap-daemon, version]
-  changed_when: false
-  check_mode: false
-  register: services_gameap_daemon_version_result
-  failed_when: >-
-    services_gameap_daemon_version_result.rc != 0 or
-    not (services_gameap_daemon_version_result.stdout is search('(?m)^GameAP Daemon version: v?' ~
-      (services_gameap_daemon_version | regex_escape) ~ '$'))
-  when: not ansible_check_mode or not services_gameap_daemon_install_required
