@@ -144,14 +144,16 @@ convergence never changes service membership.
 ## Reapply configuration
 
 ```sh
-provision worker01 --dry-run
-provision worker01
+provision --service app --dry-run
+provision app01 --dry-run
 ```
 
-The host command and manual convergence share one lock and the same
-configuration function. For a VM, manual convergence uses the provider token
-to verify a running guest and read its SMBIOS UUID. Physical machines use
-the reserved UUID. Each component checks the UUID on the SSH target.
+Omit `--dry-run` to apply the recipe. Service runs complete one member at
+a time. Use individual host runs for staged rollouts with manual verification
+between members. A Talos `create` configures only the selected machine.
+All three paths use the same lock and configuration function. For a VM,
+manual convergence uses the provider token to verify a running guest and
+read its SMBIOS UUID. Physical machines use the reserved UUID. Each component checks the UUID on the SSH target.
 
 Manual convergence leaves power, allocation, enrollment and traffic unchanged.
 It can restart managed services. Withdraw traffic with `host-ctl out` first

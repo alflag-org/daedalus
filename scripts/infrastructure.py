@@ -94,10 +94,9 @@ def infrastructure(providers, services, key, *, staging=()):
 
 
 if __name__ == "__main__":
-    from commands.provision import read_target
+    from commands.provision import read_targets
     from inventories.default.hosts import inventory
 
     inventory(SERVICES)
     build()
-    for server, _ in allocations(SERVICES):
-        read_target(server.name)
+    read_targets([server.name for server, _ in allocations(SERVICES)])

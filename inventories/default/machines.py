@@ -148,6 +148,8 @@ class Service:
 
 
 def allocations(services):
+    if len({service.name for service in services}) != len(services):
+        raise ValueError("duplicate service name")
     return [(server, service) for service in services for server in service.members]
 
 

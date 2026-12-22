@@ -1,4 +1,4 @@
-"""Resolve effective Ansible settings for a single verified inventory target."""
+"""Resolve effective Ansible settings for the selected inventory members."""
 
 import json
 import sys
@@ -51,14 +51,15 @@ def select(name, hostvars, groups, services):
     return result
 
 
-def target(name):
+def targets(names):
     init_plugin_loader()
     loader = DataLoader()
     inventory = InventoryManager(loader=loader, sources=["inventories/default/hosts.py"])
     variables = VariableManager(loader=loader, inventory=inventory)
     hostvars = HostVars(inventory, variables, loader)
-    return select(name, hostvars, inventory.get_groups_dict(), SERVICES)
+    groups = inventory.get_groups_dict()
+    return {name: select(name, hostvars, groups, SERVICES) for name in names}
 
 
 if __name__ == "__main__":
-    print(json.dumps(target(sys.argv[1])))
+    print(json.dumps(targets(sys.argv[1:])))

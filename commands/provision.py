@@ -1,4 +1,4 @@
-"""Configure one inventory host without changing its lifecycle or service membership."""
+"""Apply a service recipe to its members or one host without changing traffic or VM lifecycle."""
 
 import argparse
 import getpass
@@ -30,6 +30,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from inventories.default.components import COMPONENTS
+from inventories.default.machines import Guest
+from inventories.default.recipes import SERVICES
 from scripts.infrastructure import LOCK, build
 
 REQUIREMENTS = ROOT / "inventories/default/secret-requirements"
@@ -252,10 +254,10 @@ def run(playbook, required, arguments, *, resolved=None, transient=None):
             signal.signal(number, handler)
 
 
-def read_target(host):
+def read_targets(hosts):
     # Isolate Ansible initialization and its diagnostics from the secret consumer.
     result = subprocess.run(
-        [bin_dir() / "python", "-m", "scripts.target", host], cwd=ROOT, env=environment(),
+        [bin_dir() / "python", "-m", "scripts.target", *hosts], cwd=ROOT, env=environment(),
         check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
     )
     return json.loads(result.stdout)
@@ -265,10 +267,7 @@ def guest_uuid(host):
     return running_uuid(build(), host)
 
 
-def converge(host, *, dry_run=False, verified=None):
-    """Run all declared components under the lifecycle or manual convergence lock."""
-    check_host(host)
-    target = read_target(host)
+def host_steps(host, target, verified):
     ubuntu = target["platform"] == "ubuntu"
     components = target["components"]
     address = target["address"]
@@ -281,13 +280,22 @@ def converge(host, *, dry_run=False, verified=None):
     elif target["platform"] == "vm":
         identity = guest_uuid(host)
 
-    steps = [component_inputs(component, host, address, identity, ubuntu=ubuntu, mac=target.get("mac"))
-             for component in components]
-    # A missing late credential must not leave foundation partially applied.
+    return [component_inputs(component, host, address, identity, ubuntu=ubuntu, mac=target.get("mac"))
+            for component in components]
+
+
+def converge(*hosts, dry_run=False, verified=None):
+    """Prepare every member under one lock, then finish one member at a time."""
+    for host in hosts:
+        check_host(host)
+    targets = read_targets(hosts)
+    steps = [step for host in hosts for step in host_steps(host, targets[host], verified)]
+    # Resolve the entire selection before changing the first member.
     resolved = resolve(name for _, required, _ in steps for name in required.values())
     mode = "dry-run" if dry_run else "apply"
-    arguments = ["--limit", host] + (["--check"] if dry_run else [])
     for playbook, required, values in steps:
+        host = values["recipe_host"]
+        arguments = ["--limit", host] + (["--check"] if dry_run else [])
         print(f"provision: {mode} {host} {values['recipe_component']}", flush=True)
         status = run(playbook, required, arguments, transient=values, resolved=resolved)
         if status:
@@ -296,12 +304,20 @@ def converge(host, *, dry_run=False, verified=None):
 
 
 def main(argv=None):
+    services = {
+        service.name: tuple(member.name for member in service.members)
+        for service in SERVICES
+        if not any(isinstance(member, Guest) and member.controller for member in service.members)
+    }
     parser = argparse.ArgumentParser(
         prog="provision", description=__doc__, allow_abbrev=False,
-        usage=("%(prog)s HOST [--dry-run]\n"
+        usage=("%(prog)s --service NAME [--dry-run]\n"
+               "       %(prog)s HOST [--dry-run]\n"
                "       %(prog)s PLAYBOOK --limit TARGET --required-secrets FILE [--prompt-secret VARIABLE] [--dry-run]"),
     )
-    parser.add_argument("target", metavar="HOST|PLAYBOOK")
+    selection = parser.add_mutually_exclusive_group(required=True)
+    selection.add_argument("--service", choices=services, help="apply the routine recipe to each member in order")
+    selection.add_argument("target", nargs="?", metavar="HOST|PLAYBOOK")
     parser.add_argument("--required-secrets", type=Path)
     parser.add_argument("--limit")
     parser.add_argument("--dry-run", action="store_true", help="run the selected tasks in Ansible check mode")
@@ -310,9 +326,11 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.limit is None and args.required_secrets is None and not args.prompt_secret:
+            hosts = services[args.service] if args.service is not None else (args.target,)
             with exclusive(LOCK):
-                return converge(args.target, dry_run=args.dry_run)
-        if not args.limit or not args.required_secrets or Path(args.target).suffix not in {".yml", ".yaml"}:
+                return converge(*hosts, dry_run=args.dry_run)
+        if (args.service is not None or not args.limit or not args.required_secrets
+                or Path(args.target).suffix not in {".yml", ".yaml"}):
             parser.error("operations require a YAML playbook, --limit and --required-secrets")
         arguments = ["--limit", args.limit] + (["--check"] if args.dry_run else [])
         transient = {}

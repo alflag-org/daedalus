@@ -1,7 +1,7 @@
 # Daedalus
 
-Daedalus provides three Atlas commands. `provision` configures an existing
-host. `host-ctl` and `image-ctl` use the [Talos library](https://github.com/alflag-org/talos)
+Daedalus provides three Atlas commands. `provision` applies a service recipe
+to existing hosts. `host-ctl` and `image-ctl` use the [Talos library](https://github.com/alflag-org/talos)
 to manage hosts and images. All three use the same [Python inventory](inventories/default/).
 
 ## Set up
@@ -25,7 +25,7 @@ and containers retain their inventory assignments. Only explicit allocations
 can be created by Talos. Prepare [Global Registry](docs/fedora.md#global-registry)
 before using `host-ctl create` or `host-ctl delete` on a managed VM.
 
-## Configure one host
+## Configure a service or one member
 
 Use the [controller deployment](playbooks/operations/deploy-controller.yml)
 to install the release and its dependencies in one Atlas Python environment. Put the Atlas shims on `PATH`, configure the Atlas secret provider
@@ -33,8 +33,8 @@ and verify the SSH host key for each inventory address before recording it
 in the operator's `known_hosts`. Ubuntu hosts also require verified keys.
 
 ```sh
-provision app01 --dry-run
-provision app01
+provision --service dns-recursive --dry-run
+provision --service dns-recursive
 ```
 
 Each [service](inventories/default/recipes/) declares its members and their
@@ -44,18 +44,27 @@ runs its recipe's components in order. The inventory derives Ansible groups
 from the components. Additional `operation_groups` select targets for explicit
 playbooks and never schedule work during routine convergence.
 
-Supply an exact managed hostname. A host run resolves all declared secrets
-before starting the first component and passes each component only its own
-inputs. The first failed component stops the run. A dry run uses Ansible
-check mode with the same selection and identity checks. The command reports
-the selected components and exit status. Raw output, diffs and task results
-stay private. A successful dry run can include skipped tasks or pending changes.
+Use `provision --help` to list available services. To configure just one
+member, supply its exact hostname as in `provision dns-recursive01 --dry-run`.
+A service run holds one lock, checks the selected inventory and resolves all
+declared secrets before starting the first component. Each component receives
+only its own inputs. Members run one at a time in declaration order. The first
+failure stops the run and leaves completed changes in place. Use individual
+host runs when changes require traffic withdrawal or a health check between
+members.
+
+A dry run uses Ansible check mode with the same selection and identity checks.
+The command reports the selected components and exit status. Raw output,
+diffs and task results stay private. A successful dry run can include skipped tasks or pending changes.
 Verify service behavior after applying.
 
 [Fedora recipes](docs/fedora.md) use the deployed Talos allocation. Existing
 Ubuntu hosts use their inventory assignments, including the enrolled agent.
-Host runs leave controller releases, Atlas Cluster, shared MySQL and Router
-operations, enrollment and resource retirement to their explicit playbooks.
+Routine runs leave controller releases, Atlas Cluster, shared MySQL and Router
+operations, GameAP Panel, enrollment and resource retirement to their explicit
+playbooks. For example, `--service mysql-shared` prepares the hosts and
+restores their existing agents. Use the [database workflow](docs/mysql-platform.md)
+to configure the ReplicaSet.
 
 ## Run an explicit operation
 
@@ -68,7 +77,7 @@ provision playbooks/components/services/dns.yml --limit svc_dns_recursive --requ
 provision playbooks/components/services/dns.yml --limit svc_dns_recursive --required-secrets inventories/default/secret-requirements/none.yml
 ```
 
-An explicit playbook controls its own targets and effects. Use the host form
+An explicit playbook controls its own targets and effects. Use a service or host
 for routine configuration. One-shot prompts are disabled during dry runs.
 
 The [GameAP guide](docs/gameap.md) explains enrollment and recovery decisions.
