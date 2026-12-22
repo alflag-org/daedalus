@@ -157,7 +157,7 @@
             argv: ["{{ atlas_home }}/environments/python/daedalus/bin/python", -m, pip, check]
           changed_when: false
 
-        - name: Validate the candidate inventory and Python allocations without provider access
+        - name: Validate the candidate inventory against Global Registry
           ansible.builtin.command:
             argv: ["{{ atlas_home }}/environments/python/daedalus/bin/python", -m, scripts.infrastructure]
             chdir: "{{ atlas.programs.daedalus.root }}"

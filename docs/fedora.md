@@ -1,7 +1,8 @@
 # Preparing Fedora hosts
 
-[Inventory](../inventories/default/) owns addresses, placement and service
-assignments. [Talos](https://github.com/alflag-org/talos) creates individual
+Global Registry supplies registered machines, interfaces and addresses. The
+[recipe for each family](../inventories/default/recipes/) supplies construction
+settings, services and the ordered host lifecycle. [Talos](https://github.com/alflag-org/talos) creates individual
 QEMU guests and stages unprivileged LXC replacements through the Proxmox API.
 Daedalus configures the guest over SSH. Keep Proxmox nodes out of the managed guest group.
 
@@ -29,14 +30,14 @@ A host build prepares its own placement automatically.
 
 For an upgrade, add a new generation and allocate new hosts against it. Keep
 existing hosts on their original pins. After retiring the old hosts, remove
-their allocations and refresh the controller. Keep the old image placements
+their plans, confirm Registry membership and refresh the controller. Keep the old image placements
 until `image-ctl delete fedora-45-1-4` succeeds. Then remove the unused pins.
 See the [image contract](https://github.com/alflag-org/talos/blob/master/docs/recipes.md#image-recipes)
 for access requirements and recovery.
 
 ## Stage an LXC replacement
 
-Add one `LXCReplacement` to `STAGING` in the [inventory](../inventories/default/recipes/__init__.py).
+Add one `LXCReplacement` to `STAGING` in [placements](../inventories/default/placements.py).
 Use the current container name as the source and reserve a distinct CTID and
 temporary IP. Verify the signed SHA256SUMS for the [Linux Containers image](https://images.linuxcontainers.org/).
 Use `python -m scripts.fedora_lxc rootfs.tar.xz fedora-ssh.tar.gz` to prepare the
@@ -54,68 +55,68 @@ If creation is interrupted, inspect the task, archive and guest before retrying.
 Handle service state, identity transfer and cutover separately.
 
 After verifying the new service and withdrawing its predecessor, remove the
-staging entry and replace the `Ubuntu` declaration in its recipe file with
-`FedoraLXC`. Keep the address and service assignments. Record the Proxmox CTID,
-release and MAC from the verified container. Use `restored-agent` for a previously
-enrolled container. Manual convergence checks its interface, hostname
-and unprivileged UID mapping. A monitored container requires its original
-agent PSK before convergence.
+staging entry. Update the registered container's CTID, assigned address and MAC,
+and select the Fedora container profile for its family. Keep the original
+agent PSK for a previously enrolled container.
 
 ## VM allocation
 
-Add each `Guest` once to the appropriate [recipe](../inventories/default/recipes/).
-Register new recipes in the [inventory](../inventories/default/recipes/__init__.py).
-The [GameAP allocation](../inventories/default/recipes/game.py) shows the inputs.
-Set `tagged=True` on a VLAN-aware bridge to use the zone's VLAN ID.
-Leave it unset for an untagged interface or a VNet.
-Select an available IPv4 address from one [network zone](../inventories/default/network.py).
-The controller derives its prefix, gateway, production resolvers and the
-operator's Cloud-Init key from `~/.ssh/infra.pub`. Keep this key stable.
-Review DNS publication and cluster membership before applying shared roles.
-Only explicit server allocations grant lifecycle authority.
+Set the VM profile once in the [family recipe](../inventories/default/recipes/).
+Select a pending VM's name, address and VMID in
+[`PLANNED`](../inventories/default/placements.py). For example,
+`Placement("app02", "10.10.21.22", 150)` would select the `app` recipe.
+Check availability first. Only `host-ctl create app02` can use this pending
+placement. Remove it after successful registration. A registered machine can
+be reconfigured without a plan.
+
+The controller derives the prefix, gateway and production resolver addresses
+from the [site network](../inventories/default/network.py) and Registry. Keep
+the operator's Cloud-Init key at `~/.ssh/infra.pub` stable. Review DNS
+publication and cluster membership before applying shared roles.
 
 ## Global Registry
 
-For managed VMs, `host-ctl` uses [Global Registry](https://github.com/alflag-org/global-registry)
-under the controller lock. Keep the desired addresses in inventory. Register each
-exact network prefix in the correct Registry location before creating VMs.
-A linked VLAN must match the inventory zone. The adapter uses the prefix's
-location for a new hypervisor record. It retains the hypervisor on VM removal.
+Configure a [Cloudflare Access service token](https://github.com/alflag-org/global-registry/blob/master/docs/deployment.md#machine-access)
+in Atlas with `global_registry.access_client_id` and
+`global_registry.access_client_secret`. Both the operator reading inventory and
+the controller validating a release need access. Check membership with
+`ansible-inventory --graph` before deploying the controller. Confirm that
+production resolvers and the controller itself are present.
 
-Allow a [Cloudflare Access service token](https://github.com/alflag-org/global-registry/blob/master/docs/deployment.md#machine-access)
-and store its ID and secret as `global_registry.access_client_id` and
-`global_registry.access_client_secret` in Atlas. Controller deployment and
-`provision` do not contact Registry. Physical hosts, the controller and LXC
-staging have no VM allocation hook.
+Use the existing device, VM, interface and IP address records. In the configured
+cluster scope, Proxmox guests use source `proxmox` and source ID `qemu:VMID`
+or `lxc:CTID`. Attach one assigned IPv4 address to the managed interface.
+For a Fedora container, record its MAC on that interface. Only names with a numeric suffix and a matching family are selected. Incomplete or ambiguous addresses on managed machines stop
+inventory resolution. A service run uses one set of resolved placements
+across its preflight and all Ansible components.
 
-`create` reserves the address before cloning and binds the verified VM UUID
-and its interface before configuration. For an existing running VM, rerun
-`create` to register it and reapply its recipe. Reconcile pre-existing manual
-or imported records first. A matching name alone never grants ownership.
+Register the exact network prefix in the correct location before creating a VM.
+The [allocation adapter](../scripts/global_registry.py) reserves its IP before
+cloning and binds the verified UUID before configuration. Reconcile imported
+assets before enabling VM lifecycle operations. A recipe match alone cannot
+authorize removal.
 
-The [adapter](../scripts/global_registry.py) uses the descriptions of its IP,
-VM and interface records to track ownership and pending deletion. Leave
-those fields intact. Coordinate edits and run one controller at a time.
-After an interrupted write, inspect the Registry audit log and the live guest
-before repeating the same operation. A VM missing without a recorded deletion
-requires investigation. Avoid deleting records manually to unblock a retry.
+The adapter uses descriptions on its IP, VM and interface records to track
+ownership and deletion. Leave them intact. After an interrupted write, inspect
+the audit log and the live guest before retrying. A pending deletion can resume
+from the detached IP when the VM record has already been removed. A missing
+guest without recorded deletion intent requires investigation.
 
 ## Define a service recipe
 
-Define each [service](../inventories/default/services.py) once with its
-ordered [components](../inventories/default/components.py). Assign services to
-machines in the recipe. Members with the same configuration can share a recipe.
-When one member needs another service, move that member into a separate recipe
-and reuse the service definitions.
+Register the part of the host name before the trailing sequence number in the
+[family map](../inventories/default/recipes/__init__.py). Each recipe lists
+[services](../inventories/default/services.py) in apply order. For example,
+`services=(services.DNS_RECURSIVE, services.CONNECTOR)` selects both on the
+same container. Keep dedicated CI, database and monitoring hosts separate.
 
-List services in `apply` in execution order. For example,
-`apply=(services.DNS_RECURSIVE, services.CONNECTOR)` runs both on the same
-container. Keep dedicated CI, database and monitoring hosts separate.
-Keep shared components in `before` and `after` so they run once per
-host, including during a single-service run. Keep separate playbook targets in
-`operations`. A named preparation such as `mysql-shared` runs just the shared
-steps. The `services` field on the underlying Talos recipe supplies traffic
-bindings. Leave it empty for machines without managed traffic.
+Choose a [lifecycle](../inventories/default/lifecycles.py) for the family.
+The `services` step expands to the selected components once per host. Other
+steps keep their positions even during a single-service run. A named
+preparation such as `mysql-shared` runs only the shared steps. Assign explicit
+playbook targets in `operations` and traffic bindings in `routes`. The
+[Talos host operations](https://github.com/alflag-org/talos/blob/master/docs/recipes.md#ordered-host-operations)
+govern creation, admission, withdrawal and deletion.
 
 For a DNS member the selected component determines the SOA probe mode.
 Set `probe_zone` when the default zone does not apply. New Zabbix enrollment
@@ -185,13 +186,12 @@ The command does not create or check backups. It verifies the Registry allocatio
 against the live VM before draining services, stops the VM and records deletion
 intent. It removes the guest, confirms absence, unregisters monitoring and
 releases the Registry records, with the IP address last.
-The recipe stays in Git. A later `create` needs the reservation to be available
-and creates a fresh VM. Restore application data separately.
+A later `create` requires a new planned placement and creates a fresh VM. Restore application data separately.
 
 ## Preinstalled physical machines
 
-Declare a `Physical` server with one network zone, the verified SMBIOS UUID
-and installed Fedora release. Omit the VM lifecycle command. Require the
+Register a device in the cluster scope with source `smbios` and the verified
+SMBIOS UUID as source ID. Select the physical machine profile in its recipe. Require the
 same operator and verified SSH key. Only `create`, `in` and `out` are available.
 Automatic admission requires a routing adapter that can distinguish a new
 member from one taken out for maintenance.

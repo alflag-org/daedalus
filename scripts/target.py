@@ -10,14 +10,12 @@ from ansible.plugins.loader import init_plugin_loader
 from ansible.vars.hostvars import HostVars
 from ansible.vars.manager import VariableManager
 
-from inventories.default.hosts import AGENT_CHILDREN, host_entry
+from inventories.default.hosts import AGENT_CHILDREN, current_members, host_entry
 from inventories.default.machines import FedoraLXC, Physical, Ubuntu
-from inventories.default.recipe import allocations
-from inventories.default.recipes import RECIPES
 
 
-def select(name, hostvars, groups, recipes, service=None):
-    matches = [(server, recipe) for server, recipe in allocations(recipes) if server.name == name]
+def select(name, hostvars, groups, members, service=None):
+    matches = [(server, recipe) for server, recipe in members if server.name == name]
     if len(matches) != 1 or name in groups or name not in groups["default"]:
         raise ValueError("expected a managed host")
     server, recipe = matches[0]
@@ -58,7 +56,8 @@ def targets(names, service=None):
     variables = VariableManager(loader=loader, inventory=inventory)
     hostvars = HostVars(inventory, variables, loader)
     groups = inventory.get_groups_dict()
-    return {name: select(name, hostvars, groups, RECIPES, service) for name in names}
+    members = current_members()
+    return {name: select(name, hostvars, groups, members, service) for name in names}
 
 
 if __name__ == "__main__":

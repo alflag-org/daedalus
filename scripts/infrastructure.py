@@ -12,22 +12,29 @@ from talos import (
 
 from inventories.default.machines import ATLAS, FedoraLXC, Guest, Physical, PROVIDERS, Ubuntu, addresses
 from inventories.default.network import RESOLVERS, ZONES, network
-from inventories.default.recipe import allocations
-from inventories.default.recipes import RECIPES, STAGING
-from scripts.global_registry import lifecycle
+from inventories.default.placements import STAGING
+from inventories.default.recipes import members
+from scripts.global_registry import allocation_policy, read_placements
 
 LOCK = get_paths().var / "daedalus.lock"
+OPERATOR_KEY = Path.home() / ".ssh/infra.pub"
 
 
-def build():
-    key = Path.home() / ".ssh/infra.pub"
-    return infrastructure(PROVIDERS, RECIPES, key, staging=STAGING)
+def build(placements=None):
+    selected = members(read_placements() if placements is None else placements)
+    return infrastructure(PROVIDERS, selected, OPERATOR_KEY, staging=STAGING)
 
 
-def build_host_operations():
+def build_host_operations(action, host):
     # Validate all reservations before excluding the controller from power operations.
-    site = build()
-    controllers = {server.name for server, _ in allocations(RECIPES) if isinstance(server, Guest) and server.controller}
+    placements = read_placements(action=action, target=host)
+    selected = members(placements)
+    site = infrastructure(PROVIDERS, selected, OPERATOR_KEY, staging=STAGING)
+    return host_operations(site, selected)
+
+
+def host_operations(site, selected):
+    controllers = {server.name for server, _ in selected if isinstance(server, Guest) and server.controller}
     providers = [
         replace(provider, hosts=tuple(host for host in provider.hosts if host.machine.name not in controllers))
         for provider in site.providers.values()
@@ -35,11 +42,10 @@ def build_host_operations():
     return Infrastructure(providers, atlas=site.atlas, secrets=site.secrets)
 
 
-def infrastructure(providers, recipes, key, *, staging=()):
+def infrastructure(providers, members, key, *, staging=()):
     try:
         if any(provider.hosts or provider.containers for provider in providers):
             raise ConfigurationError("assign hosts through the shared inventory")
-        members = allocations(recipes)
         servers = [server for server, _ in members]
         ips = addresses(servers)
         occupied = {ct.vmid for ct in servers if isinstance(ct, FedoraLXC)}
@@ -71,9 +77,9 @@ def infrastructure(providers, recipes, key, *, staging=()):
                 external_scsi1=server.external_scsi1, cpu_model=server.cpu_model,
             )
             if not server.controller:
-                if recipe.lifecycle is not None:
+                if recipe.allocation is not None:
                     raise ConfigurationError("VM allocation is managed by Global Registry")
-                recipe = replace(recipe, lifecycle=partial(lifecycle, server))
+                recipe = replace(recipe, allocation=partial(allocation_policy, server))
             vms[server.provider.alias].append(Host(vm, recipe))
         containers = {provider.alias: [] for provider in providers}
         for replacement in staging:
@@ -97,6 +103,8 @@ if __name__ == "__main__":
     from commands.provision import read_targets
     from inventories.default.hosts import inventory
 
-    inventory(RECIPES)
-    build()
-    read_targets([server.name for server, _ in allocations(RECIPES)])
+    placements = read_placements()
+    selected = members(placements)
+    inventory(selected)
+    build(placements)
+    read_targets([server.name for server, _ in selected], placements=placements)

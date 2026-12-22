@@ -7,7 +7,7 @@ definitions and history. Retire resources explicitly after reviewing retention.
 
 ## Prepare the VM and access
 
-The [Fedora allocation](../inventories/default/recipes/monitor.py) runs native PostgreSQL
+The [Fedora recipe](../inventories/default/recipes/monitor.py) runs native PostgreSQL
 and Agent 2. Separate systemd services run the server, nginx and PHP-FPM from
 pinned Podman images. The server uses its own configuration and executable
 directly to avoid the image's database initialization path.
@@ -298,7 +298,7 @@ implicitly, and existing StatusFrame configuration is untouched.
 ## Stage a Fedora replacement
 
 Reserve the candidate address and VMID before deploying the reviewed
-[allocation](../inventories/default/recipes/monitor.py). Follow the [Fedora host
+[family recipe](../inventories/default/recipes/monitor.py). Follow the [Fedora host
 workflow](fedora.md) for the recovery guest. Its recipe stages PostgreSQL tools
 and the [pinned server and web images](../inventories/default/group_vars/default/zabbix-images.yml)
 in root's Podman store. The [official containers](https://www.zabbix.com/documentation/8.0/en/manual/installation/install/containers)

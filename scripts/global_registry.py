@@ -1,13 +1,17 @@
-"""Reserve and release the exact inventory allocation under the Talos host lock."""
+"""Read site membership and independently verify VM allocation evidence."""
 
+from ipaddress import ip_address
+import re
 from uuid import UUID
 
 import httpx
 from atlas_core.secrets import load_provider
 from talos import AuthenticationError, OperationError
 
-from inventories.default.machines import REGISTRY_URL
+from inventories.default.machines import PROXMOX, REGISTRY_URL
 from inventories.default.network import ZONES, network
+from inventories.default.placements import PLANNED, Placement
+from inventories.default.recipes import RECIPES, family
 
 
 def require(condition, message):
@@ -88,6 +92,83 @@ def one(items):
     matches = list(items)
     require(len(matches) <= 1, "ambiguous allocation")
     return matches[0] if matches else None
+
+
+def registered(api, *, action=None, target=None):
+    """Read only scoped assets. A reservation or a deletion is never an apply target."""
+    cluster = PROXMOX.cluster
+    interfaces = {row["id"]: row for row in api.rows("interfaces")}
+    addresses = {}
+    pending = {}
+    for row in api.rows("ip-addresses"):
+        marker = (row["description"] or "").split()
+        if (len(marker) == 3 and marker[0] == "daedalus"
+                and marker[1] in ("reserved", "deleting") and marker[2].startswith(cluster + "/")):
+            name = row["dns_name"]
+            require(name not in pending, "conflicting pending allocations")
+            _, node, vmid, *uid = marker[2].split("/")
+            require(node and vmid.isdecimal() and len(uid) == (1 if marker[1] == "deleting" else 0),
+                    "invalid pending allocation")
+            if uid:
+                identifier(uid[0])
+            pending[name] = (marker[1], Placement(name, row["address"], int(vmid)))
+            continue
+        if row["status"] != "assigned" or not row["interface_id"] or ip_address(row["address"]).version != 4:
+            continue
+        nic = interfaces.get(row["interface_id"])
+        require(nic, "interface changed during inventory read")
+        owner = nic["virtual_machine_id"] or nic["device_id"]
+        addresses.setdefault(owner, []).append((row["address"], nic["mac_address"]))
+
+    placements = []
+    for resource, source in (("virtual-machines", "proxmox"), ("devices", "smbios")):
+        for row in api.rows(resource, source=source, source_scope=cluster):
+            require(row["source"] == source and row["source_scope"] == cluster, "asset outside requested scope")
+            name = row["name"]
+            if family(name) not in RECIPES:
+                continue
+            if name in pending:
+                _, placement = pending[name]
+                require(source == "proxmox" and row["source_id"] == f"qemu:{placement.vmid}"
+                        and not addresses.get(row["id"]), "pending allocation conflicts with a registered host")
+                continue
+            binding = one(addresses.get(row["id"], ()))
+            require(binding, "expected an assigned IPv4 address for a managed host")
+            address, mac = binding
+            if source == "smbios":
+                placements.append(Placement(name, address, kind="physical", uuid=identifier(row["source_id"])))
+                continue
+            match = re.fullmatch(r"(qemu|lxc):([1-9][0-9]*)", row["source_id"])
+            require(match, "invalid Proxmox source ID")
+            kind, vmid = match.groups()
+            placements.append(Placement(name, address, int(vmid), kind, mac if kind == "lxc" else None))
+
+    if action == "create":
+        if target in pending:
+            require(pending[target][0] == "reserved", "finish pending deletion before creation")
+        planned = one(item for item in PLANNED if item.name == target)
+        existing = one(item for item in placements if item.name == target)
+        if planned:
+            if target in pending:
+                require(planned == pending[target][1], "planned VM differs from reservation")
+            require(planned.kind == "qemu" and (not existing or existing == planned),
+                    "planned VM differs from Registry")
+            if not existing:
+                placements.append(planned)
+    elif action == "delete" and target in pending:
+        # A lost response to VM deletion can leave only the detached IP as evidence.
+        state, placement = pending[target]
+        require(state == "deleting", "no deletion in progress")
+        placements.append(placement)
+    return placements
+
+
+def read_placements(*, action=None, target=None):
+    try:
+        with client() as session:
+            return registered(Registry(session), action=action, target=target)
+    except (httpx.HTTPError, httpx.InvalidURL, KeyError, ValueError, TypeError, AttributeError):
+        raise OperationError("Global Registry inventory unavailable or invalid") from None
 
 
 def asset(api, resource, name, source, *, conflict=None):
@@ -259,7 +340,7 @@ class Allocation:
         return dict(target=self.target, address=self.guest.address, state=self.state)
 
 
-def lifecycle(guest, action, target, host, address):
+def allocation_policy(guest, action, target, host, address):
     """Talos calls this hook only for a selected VM, after taking the site lock."""
     try:
         require((host, address) == (guest.name, guest.address), "host differs from inventory")

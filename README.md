@@ -2,7 +2,8 @@
 
 Daedalus provides three Atlas commands. `provision` applies a service recipe
 to existing hosts. `host-ctl` and `image-ctl` use the [Talos library](https://github.com/alflag-org/talos)
-to manage hosts and images. All three use the same [Python inventory](inventories/default/).
+to manage hosts and images. All three use [Global Registry](docs/fedora.md#global-registry) for host
+membership and the [Python inventory](inventories/default/) for recipes.
 
 ## Set up
 
@@ -16,14 +17,15 @@ CI uses the same setup and validation tasks. Unit tests cover custom program log
 with synthetic data. Verify Ansible changes and deployed behavior separately.
 Activate `.venv` before invoking Ansible tools directly so the
 [dynamic inventory](inventories/default/hosts.py) uses the project interpreter.
-Run `ansible-inventory --graph` to review membership without contacting hosts.
+Configure Registry access before running `ansible-inventory --graph`. It reads
+Registry without contacting managed hosts. Local validation and command help
+work offline.
 
 ## New guests
 
-Use [Fedora service recipes](docs/fedora.md) for new VMs and explicitly allocated preinstalled machines. Existing Ubuntu VMs
-and containers retain their inventory assignments. Only explicit allocations
-can be created by Talos. Prepare [Global Registry](docs/fedora.md#global-registry)
-before using `host-ctl create` or `host-ctl delete` on a managed VM.
+Choose a [host family](inventories/default/recipes/) and declare the new
+[VM placement](docs/fedora.md#vm-allocation) for creation. Registry supplies
+existing hosts. A planned VM joins routine configuration after registration.
 
 ## Configure a service or one member
 
@@ -37,22 +39,22 @@ provision --service dns-recursive --dry-run
 provision --service dns-recursive
 ```
 
-Find a host in [recipes/](inventories/default/recipes/) by hostname prefix.
-The `members` in a recipe share the same ordered list of
-[services](inventories/default/services.py). For example,
-[app.py](inventories/default/recipes/app.py) assigns Yomiage to `app01`.
-To inspect all resolved steps without contacting a host, read
-`recipe_components` in the output of `inventories/default/hosts.py --host app01`.
+Remove the trailing digits from a registered host name to find its
+[recipe](inventories/default/recipes/__init__.py). For example, `app01` and
+`app02` both use [app.py](inventories/default/recipes/app.py). The recipe
+selects the machine settings, [services](inventories/default/services.py) and
+[host lifecycle](inventories/default/lifecycles.py). Inspect `recipe_family`
+and `recipe_components` with `inventories/default/hosts.py --host app01`.
 
-- `provision app01 --dry-run` selects the complete recipe on that host.
-- `provision --service app --dry-run` selects just that service across all
-  matching recipes. Each host also runs its shared `before` and `after` steps.
+- `provision app01 --dry-run` selects the complete recipe on one registered host.
+- `provision --service app --dry-run` selects just that service on each matching
+  host. Shared steps in the host's apply sequence still run once.
 - `operations` only assigns targets for explicit playbooks.
 
 Use `provision --help` to list available service names.
 A service run holds one lock, checks the selected inventory and resolves all
 declared secrets before starting the first component. Each component receives
-only its own inputs. Members run one at a time in declaration order. The first
+only its own inputs. Members run one at a time in recipe order, then by host name. The first
 failure stops the run and leaves completed changes in place. Use individual
 host runs when changes require traffic withdrawal or a health check between
 members.
