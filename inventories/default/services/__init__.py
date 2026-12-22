@@ -23,9 +23,9 @@ EXTRA_GROUPS = {
 
 def check_assignment(recipe):
     dns.check_assignment(recipe)
-    gameap.check_assignment(recipe)
     runner.check_assignment(recipe)
     zabbix.check_assignment(recipe)
+    gameap.check_assignment(recipe)
 
 
 def check_placement(recipe, server):
