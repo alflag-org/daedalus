@@ -6,5 +6,5 @@ from inventories.default.recipe import Recipe
 RECIPE = Recipe(
     machine=ubuntu,
     lifecycle=ENROLLED,
-    operations=(services.MYSQL_ROUTER, services.WORKBENCH, services.CLOUDFLARE_SSH),
+    services=(services.MYSQL_ROUTER, services.WORKBENCH, services.CLOUDFLARE_SSH),
 )

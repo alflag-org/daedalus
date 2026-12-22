@@ -5,16 +5,11 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Service:
-    name: str
-    components: tuple[str, ...]
+    """A CLI name selects the service. Only components participate in apply."""
 
-
-@dataclass(frozen=True)
-class Operation:
-    """Target groups for explicit playbooks. A named preparation runs only the shared steps."""
-
-    groups: tuple[str, ...]
-    prepare_as: str | None = None
+    name: str | None = None
+    components: tuple[str, ...] = ()
+    groups: tuple[str, ...] = ()
 
 
 YOMIAGE = Service("app", ("yomiage", "applications"))
@@ -26,8 +21,8 @@ GITHUB_RUNNER = Service("github-runner", ("github-runner",))
 ZABBIX_SERVER = Service("zabbix-server", ("zabbix-server",))
 ZABBIX_RECOVERY = Service("zabbix-recovery", ("zabbix-recovery",))
 
-CLOUDFLARE_SSH = Operation(("cloudflare_ssh_targets",))
-GAMEAP_PANEL = Operation(("svc_gameap_panel",), prepare_as="gameap-panel")
-MYSQL_ROUTER = Operation(("mysql_router_clients",))
-MYSQL_SHARED = Operation(("svc_mysql", "svc_zabbix_mysql"), prepare_as="mysql-shared")
-WORKBENCH = Operation(("svc_workbench",), prepare_as="workbench")
+CLOUDFLARE_SSH = Service(groups=("cloudflare_ssh_targets",))
+GAMEAP_PANEL = Service("gameap-panel", groups=("svc_gameap_panel",))
+MYSQL_ROUTER = Service(groups=("mysql_router_clients",))
+MYSQL_SHARED = Service("mysql-shared", groups=("svc_mysql", "svc_zabbix_mysql"))
+WORKBENCH = Service("workbench", groups=("svc_workbench",))

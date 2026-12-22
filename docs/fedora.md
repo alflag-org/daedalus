@@ -108,15 +108,17 @@ Define one `RECIPE` per [family module](../inventories/default/recipes/).
 Drop the trailing digits from the host name and replace hyphens with underscores.
 For example, `game-node01` uses [game_node.py](../inventories/default/recipes/game_node.py).
 Include the module in the [rollout order](../inventories/default/recipes/__init__.py).
-Each recipe lists [services](../inventories/default/services.py) in apply order. For example,
-`services=(services.DNS_RECURSIVE, services.CONNECTOR)` selects both on the
-same container. Keep dedicated CI, database and monitoring hosts separate.
+List [services](../inventories/default/services.py) in apply order.
+For example, `services=(services.DNS_RECURSIVE, services.CONNECTOR)` selects
+both on the same container. Keep dedicated CI, database and monitoring hosts separate.
 
 Choose a [lifecycle](../inventories/default/lifecycles.py) for the family.
 The `services` step expands to the selected components once per host. Other
-steps keep their positions even during a single-service run. A named
-preparation such as `mysql-shared` runs only the shared steps. Assign explicit
-playbook targets in `operations` and traffic bindings in `routes`. The
+steps keep their positions even during a single-service run. A service can
+also assign inventory groups for explicit playbooks. Selecting a service
+without components, such as `mysql-shared`, runs only the shared steps.
+Omit the service name to leave it out of `--service`.
+Assign traffic bindings in `routes`. The
 [Talos host operations](https://github.com/alflag-org/talos/blob/master/docs/recipes.md#ordered-host-operations)
 govern creation, admission, withdrawal and deletion.
 

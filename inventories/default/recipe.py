@@ -7,9 +7,9 @@ from talos import HAProxyBinding, OperationError, Recipe as TalosRecipe, Route, 
 
 from inventories.default.components import COMPONENTS
 from inventories.default.lifecycles import BASE, Lifecycle
-from inventories.default.machines import FedoraLXC, Guest, OPERATION_GROUPS, Server, Ubuntu
+from inventories.default.machines import FedoraLXC, Guest, EXTRA_GROUPS, Server, Ubuntu
 from inventories.default.placements import Placement
-from inventories.default.services import Operation, Service
+from inventories.default.services import Service
 from scripts.dns_probe import probe_dns, validate_zone
 
 
@@ -18,15 +18,13 @@ class Recipe(TalosRecipe):
     machine: Callable[[Placement], Server]
     lifecycle: Lifecycle = BASE
     services: tuple[Service, ...] = ()
-    operations: tuple[Operation, ...] = ()
     routes: dict[str, Route | HAProxyBinding] = field(default_factory=dict)
     install_only: bool = False
     probe_zone: str = "srv.alflag.internal."
 
     @property
     def selectors(self):
-        names = [service.name for service in self.services]
-        return names + [op.prepare_as for op in self.operations if op.prepare_as]
+        return [service.name for service in self.services if service.name is not None]
 
     def components_for(self, name=None):
         if name is not None and name not in self.selectors:
@@ -39,13 +37,13 @@ class Recipe(TalosRecipe):
         return self.components_for()
 
     @property
-    def operation_groups(self):
-        return tuple(dict.fromkeys(group for op in self.operations for group in op.groups))
+    def extra_groups(self):
+        return tuple(dict.fromkeys(group for service in self.services for group in service.groups))
 
     def __post_init__(self):
         if len(set(self.selectors)) != len(self.selectors):
             raise ValueError("duplicate service assignment")
-        if not set(self.operation_groups) <= OPERATION_GROUPS:
+        if not set(self.extra_groups) <= EXTRA_GROUPS:
             raise ValueError("assign routine services through the recipe")
         steps = self.components
         if not steps or steps[0] != "foundation" or len(steps) != len(set(steps)):
@@ -58,7 +56,7 @@ class Recipe(TalosRecipe):
         # A run for a co-located service would skip the Runner role's isolation checks.
         if "github-runner" in steps and (
             set(steps) - {"foundation", "github-runner", "restored-agent", "monitoring"}
-            or set(self.operation_groups) - {"cloudflare_ssh_targets"}
+            or set(self.extra_groups) - {"cloudflare_ssh_targets"}
         ):
             raise ValueError("GitHub Runner requires a dedicated CI host")
         if self.dns:
@@ -95,11 +93,11 @@ class Recipe(TalosRecipe):
         if "monitoring" in steps and not self.monitoring:
             raise ValueError("agent enrollment requires a monitoring adapter")
         if "zabbix-server" in steps or "zabbix-recovery" in steps:
-            if server.zone != "infra" or len(steps) != 2 or self.operations:
+            if server.zone != "infra" or len(steps) != 2 or self.extra_groups:
                 raise ValueError("Zabbix requires a dedicated infrastructure VM")
             if self.routes or self.monitoring or self.on_create != "standby":
                 raise ValueError("restore Zabbix in standby without traffic or enrollment")
-        if set(self.operation_groups) & {"svc_mysql", "mysql_router_clients", "svc_zabbix_mysql"}:
+        if set(self.extra_groups) & {"svc_mysql", "mysql_router_clients", "svc_zabbix_mysql"}:
             self.check_database_placement(server)
 
     def check_database_placement(self, server):
@@ -107,7 +105,7 @@ class Recipe(TalosRecipe):
                 or server.template.release != 45 or self.on_create != "standby"
                 or self.routes or self.install_only):
             raise ValueError("MySQL requires Fedora 45 infrastructure VMs with x86-64-v3")
-        groups = set(self.operation_groups)
+        groups = set(self.extra_groups)
         if "svc_mysql" in groups:
             if (set(self.components) - {"foundation", "restored-agent"}
                     or groups - {"svc_mysql", "svc_zabbix_mysql", "cloudflare_ssh_targets"}):
@@ -116,13 +114,13 @@ class Recipe(TalosRecipe):
             raise ValueError("MySQL monitoring requires a database VM")
 
     def groups(self, server):
-        groups = list(self.operation_groups)
+        groups = list(self.extra_groups)
         for step in self.components:
             group = COMPONENTS[step].group
             if step == "restored-agent" and isinstance(server, FedoraLXC):
                 # The replacement operation only targets VMs in svc_zabbix_restored.
                 group = "svc_zabbix_agent"
-            if group:
+            if group and group not in groups:
                 groups.append(group)
         return groups
 

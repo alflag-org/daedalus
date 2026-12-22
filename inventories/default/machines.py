@@ -28,11 +28,11 @@ PROXMOX = ProxmoxProvider(
     tls_server_name="proxmox.alflag.org", templates=(FEDORA,),
 )
 PROVIDERS = (PROXMOX,)
-OPERATION_GROUPS = {
+EXTRA_GROUPS = {
     "cloudflare_ssh_targets", "mysql_router_clients", "svc_mysql", "svc_zabbix_mysql",
     "svc_gameap_panel", "svc_workbench",
 }
-GROUP_NAMES = OPERATION_GROUPS | {item.group for item in COMPONENTS.values() if item.group} | {
+GROUP_NAMES = EXTRA_GROUPS | {item.group for item in COMPONENTS.values() if item.group} | {
     "all", "default", "ungrouped", "localhost", "os_ubuntu", "control_plane_nodes",
     "platform_lxc", "platform_vm", "platform_physical", "provider_proxmox",
     "zabbix_remote_targets", "zabbix_network_devices", *ZONES,

@@ -6,6 +6,5 @@ from inventories.default.recipe import Recipe
 RECIPE = Recipe(
     machine=container,
     lifecycle=STANDARD,
-    services=(services.CONNECTOR,),
-    operations=(services.CLOUDFLARE_SSH,),
+    services=(services.CONNECTOR, services.CLOUDFLARE_SSH),
 )
