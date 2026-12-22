@@ -7,7 +7,7 @@ data volume through the [service roles](../roles/services/).
 
 ## Prepare a new Fedora VM
 
-The [game-node recipe](../inventories/default/recipes/game.py) installs
+The [game-node recipe](../inventories/default/recipes/game_node.py) installs
 the Daemon in standby without creating game
 directories, starting the service or contacting the Panel.
 

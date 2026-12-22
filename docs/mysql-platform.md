@@ -21,7 +21,7 @@ responsibilities.
 
 Use dedicated Fedora VMs with enforcing SELinux. The database server comes
 from Fedora. Shell, Router and XtraBackup use pinned EL10 binaries and require
-the CPU model in the [family recipe](../inventories/default/recipes/mysql.py).
+the CPU model in the [family recipe](../inventories/default/recipes/mysql_shared.py).
 XtraBackup loads its matching procps library from its own private directory.
 Revalidate native dependencies, replication, routing and an isolated restore
 when updating the binary pins.

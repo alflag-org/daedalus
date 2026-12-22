@@ -104,9 +104,11 @@ guest without recorded deletion intent requires investigation.
 
 ## Define a service recipe
 
-Register the part of the host name before the trailing sequence number in the
-[family map](../inventories/default/recipes/__init__.py). Each recipe lists
-[services](../inventories/default/services.py) in apply order. For example,
+Define one `RECIPE` per [family module](../inventories/default/recipes/).
+Drop the trailing digits from the host name and replace hyphens with underscores.
+For example, `game-node01` uses [game_node.py](../inventories/default/recipes/game_node.py).
+Include the module in the [rollout order](../inventories/default/recipes/__init__.py).
+Each recipe lists [services](../inventories/default/services.py) in apply order. For example,
 `services=(services.DNS_RECURSIVE, services.CONNECTOR)` selects both on the
 same container. Keep dedicated CI, database and monitoring hosts separate.
 

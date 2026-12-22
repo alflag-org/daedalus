@@ -61,8 +61,8 @@ def inventory(members):
             groups.setdefault(group, []).append(server.name)
 
     for group, order in GROUP_ORDER.items():
-        priority = {server.name: order.index(recipe) for server, recipe in members if recipe in order}
-        groups.get(group, []).sort(key=lambda name: priority.get(name, len(order)))
+        priority = {key: index for index, key in enumerate(order)}
+        groups.get(group, []).sort(key=lambda name: priority.get(family(name), len(order)))
 
     result = {group: {"hosts": members} for group, members in groups.items()}
     result["svc_zabbix_agent"]["children"] = AGENT_CHILDREN
