@@ -4,31 +4,17 @@ from dataclasses import dataclass
 import re
 from typing import ClassVar
 
-from talos import Container, ProxmoxProvider, Template
+from talos import Container, Template
 
+from inventories.default.assignments import EXTRA_GROUPS
 from inventories.default.components import COMPONENTS
 from inventories.default.network import DEVICES, RESOLVERS, ZONES, network
-from inventories.default.services import EXTRA_GROUPS
+from inventories.default.providers import Cluster, Hardware
 
 ATLAS = "/home/ops/.local/bin/atlas"
 REGISTRY_URL = "https://registry.alflag.org"
 
 
-# SHA-256 from the signed Fedora Cloud x86_64 CHECKSUM.
-def fedora45(*, node, storage, import_storage, vmid):
-    return Template(
-        name="fedora-45-1-4", release=45, build="1.4",
-        sha256="50bdc5e70f6a24f540932d15411c1c6ae9fcfa40fb990d876d83c5cc823b2ad0",
-        node=node, storage=storage, import_storage=import_storage, vmid=vmid,
-    )
-
-
-FEDORA = fedora45(node="kng01-pve01", storage="local-lvm", import_storage="local", vmid=9002)
-PROXMOX = ProxmoxProvider(
-    alias="proxmox", cluster="kng01-pve", url="https://proxmox.access.internal:8006",
-    tls_server_name="proxmox.alflag.org", templates=(FEDORA,),
-)
-PROVIDERS = (PROXMOX,)
 GROUP_NAMES = EXTRA_GROUPS | {item.group for item in COMPONENTS.values() if item.group} | {
     "all", "default", "ungrouped", "localhost", "os_ubuntu", "control_plane_nodes",
     "platform_lxc", "platform_vm", "platform_physical", "provider_proxmox",
@@ -42,6 +28,7 @@ class Server:
     name: str
     address: str
     zone: str
+    provider: Cluster | Hardware
 
     def __post_init__(self):
         if self.name in GROUP_NAMES or not re.fullmatch(r"[a-z][a-z0-9-]{0,62}", self.name):
@@ -51,6 +38,7 @@ class Server:
 @dataclass(frozen=True, kw_only=True)
 class FedoraLXC(Server):
     platform = "lxc"
+    provider: Cluster
     vmid: int
     mac: str
     release: int
@@ -59,20 +47,20 @@ class FedoraLXC(Server):
 @dataclass(frozen=True, kw_only=True)
 class Ubuntu(Server):
     platform = "ubuntu"
+    provider: Cluster
+    vmid: int
     lxc: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)
 class Guest(Server):
     platform = "vm"
-    provider: ProxmoxProvider
+    provider: Cluster
     template: Template
     vmid: int
     cores: int
     memory_mib: int
     disk_gib: int
-    bridge: str
-    tagged: bool = False
     external_scsi1: str | None = None
     cpu_model: str | None = None
     controller: bool = False
@@ -81,6 +69,7 @@ class Guest(Server):
 @dataclass(frozen=True, kw_only=True)
 class Physical(Server):
     platform = "physical"
+    provider: Hardware
     uuid: str
     release: int
 
@@ -90,9 +79,8 @@ class LXCReplacement:
     source: str
     address: str
     vmid: int
-    provider: ProxmoxProvider
+    provider: Cluster
     node: str
-    bridge: str
     storage: str
     template_storage: str
     cores: int
@@ -108,16 +96,20 @@ class LXCReplacement:
         source = next((s for s in servers if s.name == self.source), None)
         if not isinstance(source, Ubuntu) or not source.lxc:
             raise ValueError("expected an existing Ubuntu container")
+        if not self.provider.tagged:
+            raise ValueError("staging requires a VLAN-aware bridge")
         zone = source.zone
-        subnet = network(zone, self.address)
+        subnet = network(self.provider.zones, zone, self.address)
+        settings = self.provider.zones[zone]
         if self.address in ips.values() or self.name in ips or self.name in GROUP_NAMES:
             raise ValueError("staging address or name already reserved")
         return Container(
             name=self.name, vmid=self.vmid, node=self.node, storage=self.storage,
             template_storage=self.template_storage, cores=self.cores, memory_mib=self.memory_mib,
-            disk_gib=self.disk_gib, bridge=self.bridge, vlan_id=ZONES[zone]["vlan_id"],
-            address=f"{self.address}/{subnet.prefixlen}", gateway=ZONES[zone]["gateway"],
-            dns=tuple(ips[name] for name in RESOLVERS if name != self.source), ssh_key=key,
+            disk_gib=self.disk_gib, bridge=self.provider.bridge,
+            vlan_id=settings["vlan_id"],
+            address=f"{self.address}/{subnet.prefixlen}", gateway=settings["gateway"],
+            dns=tuple(ips[name] for name in self.provider.resolvers if name != self.source), ssh_key=key,
             archive=f"/var/tmp/daedalus-fedora45-{self.archive_sha256[:12]}.tar.gz", sha256=self.archive_sha256,
         )
 
@@ -126,17 +118,20 @@ def addresses(servers):
     """Reserve addresses across the whole inventory, including unmanaged devices."""
     result = {name: values["ansible_host"] for name, values in DEVICES.items()}
     vmids = set()
+    resolvers = set(RESOLVERS)
     for server in servers:
         if server.name in result:
             raise ValueError(f"duplicate inventory name: {server.name}")
-        network(server.zone, server.address)
-        if isinstance(server, (Guest, FedoraLXC)):
-            if server.vmid in vmids:
-                raise ValueError(f"duplicate Proxmox ID: {server.vmid}")
-            vmids.add(server.vmid)
+        network(server.provider.zones, server.zone, server.address)
+        resolvers.update(server.provider.resolvers)
+        if isinstance(server.provider, Cluster):
+            slot = server.provider.cluster, server.vmid
+            if slot in vmids:
+                raise ValueError(f"duplicate Proxmox ID: {server.provider.cluster}/{server.vmid}")
+            vmids.add(slot)
         if isinstance(server, FedoraLXC) and not re.fullmatch(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}", server.mac):
             raise ValueError(f"{server.name}: invalid container MAC address")
         result[server.name] = server.address
-    if len(set(result.values())) != len(result) or not set(RESOLVERS) <= result.keys():
+    if len(set(result.values())) != len(result) or not resolvers <= result.keys():
         raise ValueError("duplicate address or missing production resolver")
     return result

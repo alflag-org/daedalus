@@ -1,10 +1,8 @@
-from inventories.default import services
-from inventories.default.lifecycles import ENROLLED
+from inventories.default.assignments import CLOUDFLARE_SSH, MYSQL_ROUTER, WORKBENCH, ZABBIX_AGENT_MANAGED_PSK
 from inventories.default.placements import ubuntu
 from inventories.default.recipe import Recipe
 
 RECIPE = Recipe(
     machine=ubuntu,
-    lifecycle=ENROLLED,
-    services=(services.MYSQL_ROUTER, services.WORKBENCH, services.CLOUDFLARE_SSH),
+    assignments=(MYSQL_ROUTER, WORKBENCH, CLOUDFLARE_SSH, ZABBIX_AGENT_MANAGED_PSK),
 )

@@ -7,13 +7,21 @@
 - name: Deploy the verified controller release and Atlas commands
   hosts: control01
   gather_facts: false
+  vars:
+    atlas:
+      programs:
+        daedalus:
+          root: "/opt/daedalus-{{ atlas_provisioning_archive_sha256 }}"
+          runtime: "{{ atlas_daedalus_runtime }}"
+    atlas_candidate_config: "{{ atlas_tmp_dir }}/config-{{ atlas_cli_revision }}-{{ atlas_provisioning_archive_sha256 }}.yml"
   tasks:
     - name: Require a verified controller source archive
       ansible.builtin.assert:
         that:
           - atlas_provisioning_archive is defined
-          - atlas_provisioning_archive_sha256 is match('^[0-9a-f]{64}$')
-          - atlas.programs.daedalus.root is match('^/opt/daedalus-[a-z0-9][a-z0-9.-]+$')
+          - atlas_provisioning_archive_sha256 is string
+          - atlas_provisioning_archive_sha256 is regex('[0-9a-f]{64}', match_type='fullmatch')
+          - atlas.programs.daedalus.root == '/opt/daedalus-' ~ atlas_provisioning_archive_sha256
           - atlas.programs.daedalus.runtime.environment == 'daedalus'
         fail_msg: Supply the reviewed source archive and SHA-256 for the separate controller deployment.
 
@@ -105,7 +113,7 @@
     - name: Render the candidate configuration
       ansible.builtin.template:
         src: "{{ playbook_dir }}/../../roles/atlas_host/templates/config.yml.j2"
-        dest: "{{ atlas_tmp_dir }}/config-{{ atlas_cli_revision }}.yml"
+        dest: "{{ atlas_candidate_config }}"
         owner: "{{ atlas_operator_user }}"
         group: "{{ atlas_operator_group }}"
         mode: "0644"
@@ -117,7 +125,7 @@
       environment:
         PATH: "{{ atlas_pyenv_root }}/bin:{{ atlas_cli_bin_dir }}:/usr/local/bin:/usr/bin:/bin"
         PYENV_ROOT: "{{ atlas_pyenv_root }}"
-        ATLAS_CONFIG_FILE: "{{ atlas_tmp_dir }}/config-{{ atlas_cli_revision }}.yml"
+        ATLAS_CONFIG_FILE: "{{ atlas_candidate_config }}"
         TMPDIR: "{{ atlas_tmp_dir }}"
       block:
         - name: Create the Daedalus dependency environment through Atlas
@@ -176,7 +184,7 @@
 
     - name: Activate the verified registration configuration
       ansible.builtin.copy:
-        src: "{{ atlas_tmp_dir }}/config-{{ atlas_cli_revision }}.yml"
+        src: "{{ atlas_candidate_config }}"
         dest: "{{ atlas_etc_dir }}/config.yml"
         remote_src: true
         owner: "{{ atlas_operator_user }}"

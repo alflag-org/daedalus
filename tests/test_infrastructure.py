@@ -5,16 +5,16 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
-from talos import ConfigurationError, OperationError, ProxmoxProvider, Route, Template
+from talos import ConfigurationError, OperationError, Route, Template
 
-from inventories.default import machines, network, services
+from inventories.default import assignments, machines, network
+from inventories.default.assignments import Assignment
 from inventories.default.hosts import inventory
-from inventories.default.lifecycles import STANDARD, Lifecycle
 from inventories.default.machines import FedoraLXC, Guest, LXCReplacement, Physical, Ubuntu
 from inventories.default.placements import Placement, container, physical, ubuntu, vm
+from inventories.default.providers import PROVIDERS, Cluster, Hardware, provider_index
+from inventories.default.recipe import Recipe, assignment_targets
 from inventories.default.recipes import RECIPES, members
-from inventories.default.recipe import Recipe, service_targets
-from inventories.default.services import Service
 from scripts.infrastructure import host_operations, infrastructure
 from scripts.target import select
 
@@ -23,36 +23,75 @@ class SiteTests(TestCase):
     def setUp(self):
         self.key = Path(self.enterContext(TemporaryDirectory())) / "operator.pub"
         self.image = Template("image", 9000, "node1", "fast", "staging", 99, "1.1", "c" * 64)
-        self.provider = ProxmoxProvider(alias="lab", cluster="east", url="https://east.example", templates=(self.image,))
+        self.provider = Cluster(alias="lab", cluster="east", url="https://east.example",
+                                templates=(self.image,), bridge="lab")
+        self.enterContext(patch.dict(PROVIDERS, provider_index(self.provider), clear=True))
         self.guest = Guest(
             name="worker", address="192.0.2.10", zone="infra",
-            provider=self.provider, template=self.image, vmid=111, bridge="lab", cores=2, memory_mib=2048, disk_gib=10,
+            provider=self.provider, template=self.image, vmid=111, cores=2, memory_mib=2048, disk_gib=10,
         )
-        self.profile = vm(provider=self.provider, template=self.image, bridge="lab", tagged=False,
-                          cores=2, memory_mib=2048, disk_gib=10)
-        self.daemon = Recipe(machine=self.profile, services=(services.GAMEAP_DAEMON,))
-        self.enterContext(patch.dict(network.ZONES, {"infra": {"cidr": "192.0.2.0/24", "gateway": "192.0.2.1"}}))
+        self.profile = vm(image=self.image.name, cores=2, memory_mib=2048, disk_gib=10)
+        self.daemon = Recipe(machine=self.profile, assignments=(assignments.GAMEAP_DAEMON,))
+        self.enterContext(patch.dict(network.ZONES, {"infra": {"cidr": "192.0.2.0/24", "gateway": "192.0.2.1", "vlan_id": 123}}))
         self.resolvers = tuple(
-            (Ubuntu(name=name, address=f"192.0.2.{i}", zone="infra", lxc=True), Recipe(machine=ubuntu))
+            (Ubuntu(name=name, address=f"192.0.2.{i}", zone="infra", provider=self.provider,
+                    vmid=200 + i, lxc=True), Recipe(machine=ubuntu))
             for i, name in enumerate(network.RESOLVERS, 2)
         )
         self.selected = (*self.resolvers, (self.guest, self.daemon))
 
+    def write_key(self):
+        key = "ssh-ed25519 " + b64encode(b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + b"x" * 32).decode()
+        self.key.write_text(key + " ops@example\n")
+        return key
+
     def test_numeric_suffix_selects_shared_profile_and_preserves_distinct_placements(self):
         with patch.dict(RECIPES, {"app-v2-worker": self.daemon}, clear=True):
             hosts = members([
-                Placement("app-v2-worker02", "192.0.2.5", 122),
-                Placement("app-v2-worker01", "192.0.2.4", 121),
+                Placement("app-v2-worker02", "192.0.2.5", 122, scope="east"),
+                Placement("app-v2-worker01", "192.0.2.4", 121, scope="east"),
             ])
         self.assertEqual([server for server, _ in hosts], [
             replace(self.guest, name="app-v2-worker01", address="192.0.2.4", vmid=121),
             replace(self.guest, name="app-v2-worker02", address="192.0.2.5", vmid=122),
         ])
-        self.assertEqual(service_targets(hosts), {"gameap-daemon": ["app-v2-worker01", "app-v2-worker02"]})
+        self.assertEqual(assignment_targets(hosts), {"gameap-daemon": ["app-v2-worker01", "app-v2-worker02"]})
+
+    def test_same_family_uses_local_cluster_placements_and_scopes_guest_ids(self):
+        self.write_key()
+        image = replace(self.image, node="node2", storage="west-store")
+        west = Cluster(alias="second", cluster="west", url="https://west.example",
+                       templates=(image,), bridge="vnet2", tagged=False,
+                       zones={"infra": {"cidr": "198.51.100.0/25", "gateway": "198.51.100.1", "vlan_id": 321}},
+                       resolvers=network.RESOLVERS[::-1])
+        east_host = Placement("worker01", "192.0.2.7", 111, scope="east")
+        west_host = Placement("worker02", "198.51.100.8", 111, scope="west")
+        with patch.dict(PROVIDERS, provider_index(west)), patch.dict(RECIPES, {"worker": self.daemon}):
+            selected = (*self.resolvers, *members([west_host, east_host]))
+            site = infrastructure(PROVIDERS.values(), selected, self.key)
+            east_vm = site.host(east_host.name)[1]
+            west_vm = site.host(west_host.name)[1]
+            self.assertEqual((east_vm.external_id, west_vm.external_id), ("east/node1/111", "west/node2/111"))
+            self.assertEqual((east_vm.vm.bridge, east_vm.vm.vlan_id), ("lab", 123))
+            self.assertEqual((west_vm.vm.bridge, west_vm.vm.vlan_id, west_vm.vm.template.storage),
+                             ("vnet2", None, "west-store"))
+            self.assertEqual((west_vm.vm.address, west_vm.vm.gateway), ("198.51.100.8/25", "198.51.100.1"))
+            self.assertEqual(west_vm.vm.dns, east_vm.vm.dns[::-1])
+            attrs = inventory(selected)["_meta"]["hostvars"][west_host.name]
+            self.assertEqual((attrs["provider_alias"], attrs["network_zones"]), (west.alias, west.zones))
+            self.assertEqual(attrs["network_dns_resolver_hosts"], list(west.resolvers))
+            with self.assertRaisesRegex(OperationError, "slot differs"):
+                west_vm.recipe.allocation("authorize", east_vm.external_id, west_host.name, west_host.address)
+            with self.assertRaisesRegex(ValueError, "duplicate Proxmox ID"):
+                inventory((*selected, (replace(self.guest, name="duplicate"), self.daemon)))
+            with self.assertRaisesRegex(ValueError, "duplicate Proxmox ID"):
+                inventory((*selected, (replace(self.resolvers[0][0], name="ct", address="192.0.2.11", vmid=111),
+                                       Recipe(machine=ubuntu))))
+            with self.assertRaisesRegex(ValueError, "unknown provider"):
+                members([replace(east_host, scope="unknown")])
 
     def test_guest_projection_matches_inventory_and_excludes_key_material(self):
-        key = "ssh-ed25519 " + b64encode(b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + b"x" * 32).decode()
-        self.key.write_text(key + " ops@example\n")
+        key = self.write_key()
         site = infrastructure((self.provider,), self.selected, self.key)
         data = inventory(self.selected)
         attrs = data["_meta"]["hostvars"]["worker"]
@@ -67,8 +106,7 @@ class SiteTests(TestCase):
         self.assertNotIn("worker", data["os_ubuntu"]["hosts"])
 
     def test_shared_recipe_binds_registry_ownership_to_each_vm(self):
-        self.key.write_text("ssh-ed25519 " + b64encode(
-            b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + b"x" * 32).decode())
+        self.write_key()
         peer = replace(self.guest, name="peer", address="192.0.2.11", vmid=112)
         selected = (*self.selected, (peer, self.daemon))
         site = infrastructure((self.provider,), selected, self.key)
@@ -79,15 +117,15 @@ class SiteTests(TestCase):
                 target.recipe.allocation("authorize", target.external_id, other.name, other.address)
 
     def test_colocated_services_share_one_allocation_and_limit_the_selected_steps(self):
-        first = replace(services.DNS_RECURSIVE, name="resolver")
-        second = Service("tunnel", ("connector",), groups=("cloudflare_ssh_targets",))
-        one = FedoraLXC(name="one", address="192.0.2.5", zone="infra", vmid=111,
+        first = replace(assignments.DNS_RECURSIVE, name="resolver")
+        second = Assignment("tunnel", ("connector",), groups=("cloudflare_ssh_targets",))
+        one = FedoraLXC(name="one", address="192.0.2.5", zone="infra", provider=self.provider, vmid=111,
                         mac="02:03:04:05:06:07", release=99)
         two = replace(one, name="two", address="192.0.2.6", vmid=112, mac="02:03:04:05:06:08")
-        both = Recipe(machine=container, services=(first, second), lifecycle=STANDARD)
-        recipes = (*self.resolvers, (one, both), (two, Recipe(machine=container, services=(second,))))
+        both = Recipe(machine=container, assignments=(first, second, assignments.ZABBIX_AGENT_EXISTING_PSK))
+        recipes = (*self.resolvers, (one, both), (two, Recipe(machine=container, assignments=(second,))))
         data = inventory(recipes)
-        self.assertEqual(service_targets(recipes), {"resolver": ["one"], "tunnel": ["one", "two"]})
+        self.assertEqual(assignment_targets(recipes), {"resolver": ["one"], "tunnel": ["one", "two"]})
         self.assertEqual(data["svc_dns_recursive"]["hosts"], ["one"])
         self.assertEqual(data["svc_connector"]["hosts"], ["one", "two"])
         self.assertEqual(data["cloudflare_ssh_targets"]["hosts"], ["one", "two"])
@@ -103,18 +141,17 @@ class SiteTests(TestCase):
         with self.assertRaises(ValueError):
             select("one", {"one": host}, groups, recipes, "unknown")
         with self.assertRaises(ValueError):
-            replace(both, services=(first, services.DNS_AUTHORITATIVE))
+            replace(both, assignments=(first, assignments.DNS_AUTHORITATIVE))
         with self.assertRaises(ValueError):
-            replace(both, services=(first, first))
+            replace(both, assignments=(first, first))
         with self.assertRaisesRegex(ValueError, "dedicated CI host"):
-            replace(both, services=(services.GITHUB_RUNNER, second))
+            replace(both, assignments=(assignments.GITHUB_RUNNER, second))
 
     def test_controller_reservation_is_not_a_power_target(self):
-        self.key.write_text("ssh-ed25519 " + b64encode(
-            b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + b"x" * 32).decode())
+        self.write_key()
         controller = replace(self.guest, name="control", vmid=112, address="192.0.2.11", controller=True)
         recipes = (*self.selected, (controller, self.daemon))
-        self.assertEqual(service_targets(recipes), {"gameap-daemon": ["worker"]})
+        self.assertEqual(assignment_targets(recipes), {"gameap-daemon": ["worker"]})
         site = infrastructure((self.provider,), recipes, self.key)
         self.assertEqual(site.host("control")[1].vm.vmid, controller.vmid)
         self.assertIsNone(site.host("control")[1].recipe.allocation)
@@ -126,11 +163,9 @@ class SiteTests(TestCase):
 
     def test_replacement_reserves_a_separate_address_and_uses_the_other_resolver(self):
         source, peer = (server for server, _ in self.resolvers)
-        self.enterContext(patch.dict(network.ZONES["infra"], {"vlan_id": 123}))
-        self.key.write_text("ssh-ed25519 " + b64encode(
-            b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + b"x" * 32).decode())
+        self.write_key()
         item = LXCReplacement(source=source.name, provider=self.provider, address="192.0.2.20",
-                              node="node1", bridge="lab", storage="fast", template_storage="local",
+                              node="node1", storage="fast", template_storage="local",
                               vmid=112, cores=2, memory_mib=512, disk_gib=10)
         site = infrastructure((self.provider,), self.resolvers, self.key, staging=(item,))
         ct = site.containers[item.name][1]
@@ -138,14 +173,14 @@ class SiteTests(TestCase):
         self.assertNotIn(item.name, inventory(self.resolvers)["_meta"]["hostvars"])
         for changed in (replace(item, address=source.address),
                         replace(item, address=self.guest.address), replace(item, vmid=self.guest.vmid),
-                        replace(item, source="unmanaged")):
+                        replace(item, vmid=source.vmid), replace(item, source="unmanaged")):
             with self.assertRaises(ConfigurationError):
                 infrastructure((self.provider,), self.selected, self.key, staging=(changed,))
 
     def test_migrated_container_requires_the_registered_interface_and_keeps_agent_identity(self):
-        ct = FedoraLXC(name="resolver", address="192.0.2.7", zone="infra", vmid=114,
+        ct = FedoraLXC(name="resolver", address="192.0.2.7", zone="infra", provider=self.provider, vmid=114,
                        mac="02:03:04:05:06:07", release=99)
-        dns = Recipe(machine=container, services=(services.DNS_RECURSIVE,), lifecycle=STANDARD)
+        dns = Recipe(machine=container, assignments=(assignments.DNS_RECURSIVE, assignments.ZABBIX_AGENT_EXISTING_PSK))
         data = inventory((*self.resolvers, (ct, dns)))
         host = data["_meta"]["hostvars"]["resolver"]
         host.update(os_distribution="Fedora", ansible_host_key_checking=True,
@@ -162,17 +197,20 @@ class SiteTests(TestCase):
 
     def test_image_only_and_physical_inventory_need_no_operator_key(self):
         uid = "92bd45a2-b69d-4a1f-8fc9-09eeafdd14f6"
-        server = Physical(name="metal", address="192.0.2.15", zone="infra", uuid=uid, release=99)
-        dns = Recipe(machine=physical, services=(services.DNS_RECURSIVE,))
-        site = infrastructure((self.provider,), (*self.resolvers, (server, dns)), self.key)
-        self.assertEqual(site.host("metal")[1].external_id, f"physical/{uid}")
+        rack = Hardware(alias="rack", source_scope="east", hosts=())
+        server = Physical(name="metal", address="192.0.2.15", zone="infra", provider=rack, uuid=uid, release=99)
+        dns = Recipe(machine=physical, assignments=(assignments.DNS_RECURSIVE,))
+        site = infrastructure((self.provider, rack), (*self.resolvers, (server, dns)), self.key)
+        self.assertEqual(site.host("metal")[1].external_id, f"rack/{uid}")
         self.assertIsNone(site.host("metal")[1].recipe.allocation)
         self.assertEqual(site.providers["lab"].hosts, ())
         attrs = inventory((*self.resolvers, (server, dns)))["_meta"]["hostvars"]["metal"]
         attrs.update(group_names=["default", "infra", "platform_physical", "svc_dns_recursive"],
                      ansible_host_key_checking=True, os_distribution="Fedora")
         groups = {"all": ["metal"], "default": ["metal"]}
-        self.assertEqual(select("metal", {"metal": attrs}, groups, ((server, dns),))["components"], ["foundation", "dns-recursive"])
+        target = select("metal", {"metal": attrs}, groups, ((server, dns),))
+        self.assertEqual(target["components"], ["foundation", "dns-recursive"])
+        self.assertEqual(target["external_id"], site.host("metal")[1].external_id)
         for key, value in [("physical_uuid", "369bd7e1-ac09-49d0-b27b-cb3241ea36aa"),
                            ("fedora_release", "98"), ("ansible_host", "192.0.2.16"), ("ansible_host_key_checking", False)]:
             with self.subTest(key=key), self.assertRaises(ValueError):
@@ -186,10 +224,10 @@ class SiteTests(TestCase):
                     inventory((*self.resolvers, (guest, self.daemon)))
 
     def test_group_only_service_does_not_schedule_panel_or_enrollment(self):
-        panel = Recipe(machine=self.profile, services=(services.GAMEAP_PANEL,), lifecycle=STANDARD)
+        panel = Recipe(machine=self.profile, assignments=(assignments.GAMEAP_PANEL, assignments.ZABBIX_AGENT_EXISTING_PSK))
         self.assertEqual(panel.components_for("gameap-panel"), ("foundation", "restored-agent"))
-        mixed = replace(panel, services=(
-            Service("worker", ("applications",)), *panel.services, services.CLOUDFLARE_SSH,
+        mixed = replace(panel, assignments=(
+            Assignment("worker", ("applications",)), *panel.assignments, assignments.CLOUDFLARE_SSH,
         ))
         self.assertEqual(mixed.selectors, ["worker", "gameap-panel"])
         self.assertEqual(mixed.components_for("gameap-panel"), panel.components)
@@ -207,29 +245,29 @@ class SiteTests(TestCase):
             select("worker", {"worker": dict(host, services_gameap_daemon_install_only=True)},
                    groups, ((self.guest, panel),))
         with self.assertRaises(ValueError):
-            replace(panel, lifecycle=Lifecycle(apply=("foundation", "services", "restored-agent", "monitoring")))
+            replace(panel, assignments=(*panel.assignments, assignments.ZABBIX_AGENT_MANAGED_PSK))
 
     def test_monitoring_and_recovery_stay_isolated(self):
-        for service in (services.ZABBIX_SERVER, services.ZABBIX_RECOVERY):
-            recipe = Recipe(machine=self.profile, services=(service,))
+        for service in (assignments.ZABBIX_SERVER, assignments.ZABBIX_RECOVERY):
+            recipe = Recipe(machine=self.profile, assignments=(service,))
             with self.subTest(service=service), self.assertRaises(ValueError):
                 replace(recipe, routes={"web": Route("traffic")}).check_placement(self.guest)
             with self.subTest(service=service), self.assertRaises(ValueError):
-                replace(recipe, lifecycle=STANDARD).check_placement(self.guest)
+                replace(recipe, assignments=(service, assignments.ZABBIX_AGENT_EXISTING_PSK)).check_placement(self.guest)
 
     def test_mysql_requires_separate_vms_with_the_database_cpu_model(self):
         vm = replace(self.guest, template=replace(self.image, release=45), cpu_model="x86-64-v3")
-        database = Recipe(machine=self.profile, services=(services.MYSQL_SHARED,), lifecycle=STANDARD)
+        database = Recipe(machine=self.profile, assignments=(assignments.MYSQL_SHARED, assignments.ZABBIX_AGENT_EXISTING_PSK))
         with self.assertRaises(ValueError):
             database.check_placement(replace(vm, cpu_model=None))
         with self.assertRaises(ValueError):
-            replace(database, services=(services.MYSQL_SHARED, services.MYSQL_ROUTER)).check_placement(vm)
+            replace(database, assignments=(assignments.MYSQL_SHARED, assignments.MYSQL_ROUTER)).check_placement(vm)
         with self.assertRaises(ValueError):
-            replace(database, services=(Service(groups=("svc_zabbix_mysql",)),)).check_placement(vm)
+            replace(database, assignments=(Assignment(groups=("svc_zabbix_mysql",)),)).check_placement(vm)
 
     def test_incompatible_assignments_are_rejected_before_build(self):
         with self.assertRaises(ValueError):
-            replace(self.daemon, services=(services.GAMEAP_DAEMON, services.GAMEAP_PANEL)).check_placement(self.guest)
+            replace(self.daemon, assignments=(assignments.GAMEAP_DAEMON, assignments.GAMEAP_PANEL)).check_placement(self.guest)
         with self.assertRaises(ValueError):
             replace(self.daemon, routes={"game": Route("traffic")})
         with self.assertRaises(ConfigurationError):

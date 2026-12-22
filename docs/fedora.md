@@ -2,24 +2,30 @@
 
 Global Registry supplies registered machines, interfaces and addresses. The
 [recipe for each family](../inventories/default/recipes/) supplies construction
-settings, services and the ordered host lifecycle. [Talos](https://github.com/alflag-org/talos) creates individual
+settings and ordered assignments. [Talos](https://github.com/alflag-org/talos) creates individual
 QEMU guests and stages unprivileged LXC replacements through the Proxmox API.
 Daedalus configures the guest over SSH. Keep Proxmox nodes out of the managed guest group.
 
 ## Allocate capacity
 
-For Proxmox, select an unused VMID and address. Account for devices that configure their own IP.
+Declare each [provider](../inventories/default/providers.py) once. A Registry
+source and scope select its connection and network settings. Each Proxmox
+cluster owns its VMIDs, including container and template IDs. Names and IP
+addresses must be unique across the site. Account for devices that configure
+their own IP.
 Choose a node, import storage, image storage and a bridge or VNet for the zone.
 Register one [Proxmox API token](https://github.com/alflag-org/talos#provider-credentials)
 per provider in Atlas. Scope permissions to the managed resources and operations.
-Pin the release, build and checksum in the [Python inventory](../inventories/default/machines.py).
+Pin the release, build and checksum in the provider definition.
 Verify the [Fedora signature](https://fedoraproject.org/security/) and signed
 Cloud checksum before adding a generation. Keep its name and placement stable.
 
 ## Image lifecycle
 
 Create a placement using the reviewed image factory and add it to the
-provider's `templates` tuple. A new build needs a fresh name and VMID.
+provider's `templates` tuple. A family can use the same image name on several
+clusters. Give that generation a local node, storage and VMID on each cluster.
+A new build needs a fresh name and VMID.
 Keep older pins while guests reference them.
 
 After deploying the controller, run `image-ctl status` to inspect the declared
@@ -38,8 +44,8 @@ for access requirements and recovery.
 ## Stage an LXC replacement
 
 Add one `LXCReplacement` to `STAGING` in [placements](../inventories/default/placements.py).
-Use the current container name as the source and reserve a distinct CTID and
-temporary IP. Verify the signed SHA256SUMS for the [Linux Containers image](https://images.linuxcontainers.org/).
+Use the current container name as the source. Select a target cluster with
+a VLAN-aware bridge and reserve a distinct CTID and temporary IP. Verify the signed SHA256SUMS for the [Linux Containers image](https://images.linuxcontainers.org/).
 Use `python -m scripts.fedora_lxc rootfs.tar.xz fedora-ssh.tar.gz` to prepare the
 archive with a first-boot SSH service. Pin its SHA-256 in the allocation and
 verify the copy at the corresponding controller path. Keep the original pin
@@ -62,15 +68,16 @@ agent PSK for a previously enrolled container.
 ## VM allocation
 
 Set the VM profile once in the [family recipe](../inventories/default/recipes/).
-Select a pending VM's name, address and VMID in
+Select a pending VM's name, address, VMID and cluster scope in
 [`PLANNED`](../inventories/default/placements.py). For example,
-`Placement("app02", "10.10.21.22", 150)` would select the `app` recipe.
+`Placement("app02", "10.10.21.22", 150, scope="kng01-pve")` would select the `app` recipe.
 Check availability first. Only `host-ctl create app02` can use this pending
 placement. Remove it after successful registration. A registered machine can
 be reconfigured without a plan.
 
 The controller derives the prefix, gateway and production resolver addresses
-from the [site network](../inventories/default/network.py) and Registry. Keep
+from the provider's zones and resolver names and the addresses in Registry.
+Providers inherit the [site network](../inventories/default/network.py) by default. Keep
 the operator's Cloud-Init key at `~/.ssh/infra.pub` stable. Review DNS
 publication and cluster membership before applying shared roles.
 
@@ -83,9 +90,11 @@ the controller validating a release need access. Check membership with
 `ansible-inventory --graph` before deploying the controller. Confirm that
 production resolvers and the controller itself are present.
 
-Use the existing device, VM, interface and IP address records. In the configured
-cluster scope, Proxmox guests use source `proxmox` and source ID `qemu:VMID`
-or `lxc:CTID`. Attach one assigned IPv4 address to the managed interface.
+Use the existing device, VM, interface and IP address records. Set
+`source_scope` to the configured cluster for `proxmox` records and use
+`qemu:VMID` or `lxc:CTID` as the source ID. Physical machines use `smbios`,
+their configured hardware scope and their UUID. Attach one assigned IPv4
+address to the managed interface.
 For a Fedora container, record its MAC on that interface. Only names with a numeric suffix and a matching family are selected. Incomplete or ambiguous addresses on managed machines stop
 inventory resolution. A service run uses one set of resolved placements
 across its preflight and all Ansible components.
@@ -102,30 +111,32 @@ the audit log and the live guest before retrying. A pending deletion can resume
 from the detached IP when the VM record has already been removed. A missing
 guest without recorded deletion intent requires investigation.
 
-## Define a service recipe
+## Define a family recipe
 
 Define one `RECIPE` per [family module](../inventories/default/recipes/).
 Drop the trailing digits from the host name and replace hyphens with underscores.
 For example, `game-node01` uses [game_node.py](../inventories/default/recipes/game_node.py).
 Include the module in the [rollout order](../inventories/default/recipes/__init__.py).
-List [services](../inventories/default/services/) in apply order.
-For example, `services=(services.DNS_RECURSIVE, services.CONNECTOR)` selects
-both on the same container. Keep dedicated CI, database and monitoring hosts separate.
+List [assignments](../inventories/default/assignments/) in apply order.
+For example, `assignments=(DNS_RECURSIVE, CONNECTOR, ZABBIX_AGENT_EXISTING_PSK)`
+puts both services and the existing agent on one container. Keep dedicated CI,
+database and monitoring hosts separate.
 
-Choose a [lifecycle](../inventories/default/lifecycles.py) for the family.
-The `services` step expands to the selected components once per host. Other
-steps keep their positions even during a single-service run. A service can
-also assign inventory groups for explicit playbooks. Selecting a service
-without components, such as `mysql-shared`, runs only the shared steps.
-Omit the service name to leave it out of `--service`.
-Assign traffic bindings in `routes`. The
-[Talos host operations](https://github.com/alflag-org/talos/blob/master/docs/recipes.md#ordered-host-operations)
-govern creation, admission, withdrawal and deletion.
+Foundation runs once before the assignments. `--service` selects one named
+assignment and keeps all unnamed assignments in order. A group-only assignment
+such as `mysql-shared` selects hosts for an explicit playbook. A routine run for
+that name applies only foundation and the shared components.
 
-The [DNS service](../inventories/default/services/dns.py) selects the SOA check
-and its zone. Pass `probe_zone` to `dns_service` for a different zone.
+[The Talos lifecycle](https://github.com/alflag-org/talos/blob/master/docs/recipes.md#host-lifecycle)
+is common to all families. Assign traffic bindings in `routes`. The `create`
+operation calls the same configuration path as a full host run, then verifies
+the assignments before monitoring and any initial admission. Running `provision`
+alone leaves traffic membership and power state unchanged.
+
+The [DNS service](../inventories/default/assignments/dns.py) selects the SOA check
+and its zone. Pass `probe_zone` to `dns_assignment` for a different zone.
 New Zabbix enrollment requires a monitoring adapter. For a replacement VM
-with an existing agent identity, restore the original PSK before convergence and use `restored-agent`
+with an existing agent identity, restore the original PSK before convergence and use `ZABBIX_AGENT_EXISTING_PSK`
 on a standby guest. See the
 [Talos adapter contract](https://github.com/alflag-org/talos/blob/master/docs/recipes.md)
 for ownership and recovery rules. Daedalus supplies the VM allocation hook.

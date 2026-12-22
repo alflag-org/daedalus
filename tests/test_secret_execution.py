@@ -15,9 +15,10 @@ import yaml
 from atlas_core.secrets import SecretConfigurationError, SecretResolutionError
 from commands import provision
 from talos import VerifiedHost, exclusive, OperationError
+from inventories.default.assignments import Assignment
 from inventories.default.placements import Placement, physical, ubuntu
+from inventories.default.providers import PROVIDERS, Cluster, provider_index
 from inventories.default.recipe import Recipe
-from inventories.default.services import Service
 
 
 class SecretExecutionTests(unittest.TestCase):
@@ -150,7 +151,7 @@ class RecipeTargetTests(unittest.TestCase):
         self.enterContext(patch.object(provision, "LOCK", Path(directory) / "operation.lock"))
 
     def test_empty_service_cannot_fall_back_to_an_inherited_inventory(self):
-        recipe = Recipe(machine=ubuntu, services=(Service("workers", ("applications",)),))
+        recipe = Recipe(machine=ubuntu, assignments=(Assignment("workers", ("applications",)),))
         with patch.dict(provision.RECIPES, {"worker": recipe}), patch.dict(
             os.environ, {provision.SNAPSHOT: "untrusted"}
         ), patch.object(provision, "read_targets") as read, redirect_stderr(io.StringIO()):
@@ -207,8 +208,11 @@ class RecipeTargetTests(unittest.TestCase):
             self.assertEqual(invocation.args[2], ["--limit", "worker", "--check"])
 
     def test_service_prepares_all_members_then_stops_before_the_next_member_on_failure(self):
-        recipe = Recipe(machine=ubuntu, services=(Service("workers", ("applications",)),))
-        self.read.return_value = [Placement("worker01", "192.0.2.1"), Placement("worker02", "192.0.2.2")]
+        recipe = Recipe(machine=ubuntu, assignments=(Assignment("workers", ("applications",)),))
+        provider = Cluster(alias="lab", cluster="demo", url="https://lab.example", bridge="vmbr0")
+        self.enterContext(patch.dict(PROVIDERS, provider_index(provider)))
+        self.read.return_value = [Placement("worker01", "192.0.2.1", 110, scope="demo"),
+                                  Placement("worker02", "192.0.2.2", 111, scope="demo")]
         targets = {
             host.name: dict(platform="ubuntu", address=host.address, components=recipe.components)
             for host in self.read.return_value
@@ -234,16 +238,18 @@ class RecipeTargetTests(unittest.TestCase):
     def test_site_hook_rejects_drift_and_stops_on_component_failure_under_existing_lock(self):
         uid = "92bd45a2-b69d-4a1f-8fc9-09eeafdd14f6"
         target = {"platform": "physical", "address": "192.0.2.1", "components": ["foundation", "applications"],
-                  "machine_id": uid}
-        recipe = Recipe(machine=physical, services=(Service("workers", ("applications",)),))
+                  "machine_id": uid, "external_id": f"physical/{uid}"}
+        recipe = Recipe(machine=physical, assignments=(Assignment("workers", ("applications",)),))
         with exclusive(provision.LOCK), patch.object(provision, "read_targets", return_value={"worker": target}), patch.object(
             provision, "run", side_effect=[0, 4]
         ) as run, redirect_stdout(io.StringIO()):
             for address, identity in [("192.0.2.2", uid), ("192.0.2.1", "369bd7e1-ac09-49d0-b27b-cb3241ea36aa")]:
                 with self.assertRaises(ValueError):
-                    recipe.configure(VerifiedHost("worker", address, identity))
+                    recipe.configure(VerifiedHost("worker", address, identity, f"physical/{uid}"))
+            with self.assertRaises(ValueError):
+                recipe.configure(VerifiedHost("worker", "192.0.2.1", uid, f"other/{uid}"))
             run.assert_not_called()
             with self.assertRaises(OperationError):
-                recipe.configure(VerifiedHost("worker", "192.0.2.1", uid))
+                recipe.configure(VerifiedHost("worker", "192.0.2.1", uid, f"physical/{uid}"))
         self.assertEqual([call.kwargs["transient"]["recipe_component"] for call in run.call_args_list],
                          ["foundation", "applications"])

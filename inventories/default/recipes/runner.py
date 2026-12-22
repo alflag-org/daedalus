@@ -1,10 +1,8 @@
-from inventories.default import services
-from inventories.default.lifecycles import STANDARD
+from inventories.default.assignments import GITHUB_RUNNER, ZABBIX_AGENT_EXISTING_PSK
 from inventories.default.placements import container
 from inventories.default.recipe import Recipe
 
 RECIPE = Recipe(
     machine=container,
-    lifecycle=STANDARD,
-    services=(services.GITHUB_RUNNER,),
+    assignments=(GITHUB_RUNNER, ZABBIX_AGENT_EXISTING_PSK),
 )

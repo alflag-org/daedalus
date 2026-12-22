@@ -8,11 +8,11 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from inventories.default.assignments.zabbix import AGENT_CHILDREN
 from inventories.default.machines import ATLAS, FedoraLXC, Guest, Ubuntu, addresses
 from inventories.default.network import DEVICES, RESOLVERS, ZONES
 from inventories.default.placements import Placement
 from inventories.default.recipes import GROUP_ORDER, family, members
-from inventories.default.services.zabbix import AGENT_CHILDREN
 from scripts.global_registry import read_placements
 
 SNAPSHOT = "DAEDALUS_INVENTORY"
@@ -22,9 +22,14 @@ def host_entry(server, recipe):
     attrs = {
         **dict.fromkeys(recipe.host_flags, True),
         "ansible_host": server.address,
+        "provider_alias": server.provider.alias,
         "recipe_family": family(server.name),
         "recipe_components": list(recipe.components),
     }
+    if server.provider.zones != ZONES:
+        attrs["network_zones"] = server.provider.zones
+    if server.provider.resolvers != RESOLVERS:
+        attrs["network_dns_resolver_hosts"] = list(server.provider.resolvers)
     groups = [server.zone, *recipe.groups(server)]
     if isinstance(server, Ubuntu):
         groups.extend(("os_ubuntu", "provider_proxmox", "platform_lxc" if server.lxc else "platform_vm"))

@@ -3,6 +3,8 @@
   ansible.builtin.template:
     src: config.yml.j2
     dest: "{{ atlas_etc_dir }}/config.yml"
+    # Only deploy-controller can replace the verified controller registration.
+    force: "{{ 'control_plane_nodes' not in group_names }}"
     owner: "{{ atlas_operator_user }}"
     group: "{{ atlas_operator_group }}"
     mode: "0644"

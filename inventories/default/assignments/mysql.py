@@ -1,11 +1,11 @@
 """Placement rules for shared databases, Router clients and MySQL monitoring."""
 
-from .base import Service
+from .base import Assignment
 from .gameap import install_only
 
 
-MYSQL_ROUTER = Service(groups=("mysql_router_clients",))
-MYSQL_SHARED = Service("mysql-shared", groups=("svc_mysql", "svc_zabbix_mysql"))
+MYSQL_ROUTER = Assignment(groups=("mysql_router_clients",))
+MYSQL_SHARED = Assignment("mysql-shared", groups=("svc_mysql", "svc_zabbix_mysql"))
 
 
 def check_placement(recipe, server):

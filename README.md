@@ -42,13 +42,13 @@ provision --service dns-recursive
 To find a [family recipe](inventories/default/recipes/), remove the trailing
 digits from the registered host name and replace hyphens with underscores.
 For example, `app01` and `app02` both use [app.py](inventories/default/recipes/app.py).
-The recipe selects the machine settings, [services](inventories/default/services/) and
-[host lifecycle](inventories/default/lifecycles.py). Inspect `recipe_family`
+The recipe lists machine settings and ordered [assignments](inventories/default/assignments/).
+Talos runs the same [host lifecycle](https://github.com/alflag-org/talos/blob/master/docs/recipes.md#host-lifecycle) for every family. Inspect `recipe_family`
 and `recipe_components` with `inventories/default/hosts.py --host app01`.
 
 - `provision app01 --dry-run` selects the complete recipe on one registered host.
 - `provision --service app --dry-run` selects just that service on each matching
-  host. Shared steps in the host's apply sequence still run once.
+  host. Foundation and unnamed assignments still run once.
 - A service with only inventory groups selects targets for explicit playbooks.
   Selecting it by name runs only the shared host steps.
 
@@ -111,7 +111,8 @@ needs Git and read access to both repositories. Review [network assignments](inv
 alongside the [service recipes](inventories/default/recipes/). Keep application settings in Ansible group and host variables.
 
 Use `host-ctl ACTION HOST` for a declared [Fedora host](docs/fedora.md).
-The recipe supplies the provider, services and initial membership.
+The Registry source and scope select the [provider](inventories/default/providers.py).
+The family recipe supplies assignments and initial membership.
 Use `image-ctl status` to inspect image placements and consumers. Mutating
 commands take effect immediately. Controller deployment tests startup with
 `--help` and leaves hosts and images unchanged.
@@ -122,17 +123,19 @@ for unmanaged devices and services, optional reverse records, and DNS convergenc
 The [monitoring guide](docs/zabbix.md) covers the dedicated private Zabbix VM,
 explicit agent enrollment, API configuration, and rebuilding after data loss.
 
-For a new controller release, select an unused `/opt/daedalus-<release>` root
-in controller inventory. Run [controller deployment](playbooks/operations/deploy-controller.yml)
-from that reviewed checkout with the source archive and SHA-256. It installs
-the matching dependencies and verifies command startup before activating the
-new registration. An existing release with a different digest is rejected.
+Run [controller deployment](playbooks/operations/deploy-controller.yml) from
+the reviewed checkout with the source archive and its SHA-256. The digest
+selects the release directory. Reusing the same archive selects the same
+directory. Deployment rejects an existing directory with a missing or mismatched
+digest. It installs the dependencies and verifies command startup before activating
+the registration. Bootstrap preserves an existing controller registration.
 The controller uses the runtime in [manifest.yml](manifest.yml) for its single
 inline registration. Do not also install it under `$ATLAS_HOME/packages` or
 retain a second program exporting any of its commands. Deploy this release before
 running broader controller convergence. During cutover, finish active operations
 and stop using earlier releases before switching registrations. Keep the
-previous installation intact for rollback. The lifecycle lock is shared by
+previous archive for rollback. Redeploy it with its pinned dependencies to
+roll back the shared Python environment and registration together. The lifecycle lock is shared by
 the three commands in this release under `$ATLAS_VAR_DIR/daedalus.lock`.
 
 The [Atlas Cluster playbook](playbooks/components/atlas-cluster.yml) prepares the
