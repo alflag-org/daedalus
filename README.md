@@ -7,7 +7,11 @@ membership and the [Python inventory](inventories/default/) for recipes.
 
 ## Set up
 
+Start in the Daedalus repository. Setup imports Talos directly from the
+sibling `../talos` checkout. Skip the clone if it already exists.
+
 ```bash
+git clone https://github.com/alflag-org/talos.git ../talos
 mise install
 mise run setup
 mise run check
@@ -21,6 +25,43 @@ Configure Registry access before running `ansible-inventory --graph`. It reads
 Registry without contacting managed hosts. Local validation and command help
 work offline.
 
+## Set up and update the controller
+
+Run [controller setup](playbooks/operations/deploy-controller.yml) from a
+separate operator host for the initial install or to migrate an archive-based
+controller. The operator needs Git read access to Daedalus, Talos and Atlas.
+Finish active operations first.
+
+```sh
+ansible-playbook playbooks/operations/deploy-controller.yml --limit control01
+```
+
+Setup clones missing repositories, installs dependencies and checks the
+inventory and commands before activating the Atlas registration. It leaves
+existing checkouts at their current revisions and requires clean `master`
+branches tracking `origin/master`. Atlas runs Daedalus directly from its
+checkout and imports Talos through the editable installation.
+
+For routine changes, log in as the operator on `control01` and update each
+affected repository between operations. Pull compatible changes together
+before starting another command.
+
+```sh
+cd /opt/talos && git pull &&
+cd /opt/daedalus && git pull
+```
+
+The next command reads the updated sources. Each checkout allows only
+fast-forward pulls. If either pull fails, resolve the checkout state before
+resuming operations. Use `git rev-parse HEAD` in each directory to identify
+the running revisions.
+
+After changes to Python dependencies, package layout, Ansible collections,
+command names or [runtime settings](manifest.yml), rerun controller setup
+from the updated operator checkout. It resolves Atlas master once per run.
+Keep a single Daedalus registration in Atlas. Do not also register a copy
+under `$ATLAS_HOME/packages`.
+
 ## New guests
 
 Choose a [host family](inventories/default/recipes/) and declare the new
@@ -29,8 +70,7 @@ existing hosts. A planned VM joins routine configuration after registration.
 
 ## Configure a service or one member
 
-Use the [controller deployment](playbooks/operations/deploy-controller.yml)
-to install the release and its dependencies in one Atlas Python environment. Put the Atlas shims on `PATH`, configure the Atlas secret provider
+Put the Atlas shims on `PATH`, configure the Atlas secret provider
 and verify the SSH host key for each inventory address before recording it
 in the operator's `known_hosts`. Ubuntu hosts also require verified keys.
 
@@ -67,7 +107,7 @@ Verify service behavior after applying.
 
 [Fedora recipes](docs/fedora.md) use the deployed Talos allocation. Existing
 Ubuntu hosts use their inventory assignments, including the enrolled agent.
-Routine runs leave controller releases, Atlas Cluster, shared MySQL and Router
+Routine runs leave controller setup, Atlas Cluster, shared MySQL and Router
 operations, GameAP Panel, enrollment and resource retirement to their explicit
 playbooks. For example, `--service mysql-shared` prepares the hosts and
 restores their existing agents. Use the [database workflow](docs/mysql-platform.md)
@@ -105,38 +145,21 @@ considerations. The [cleanup playbook](playbooks/operations/resource-cleanup.yml
 applies declared retired-resource removals; inspect the inventory declarations
 before running it. Removing a host from inventory does not destroy the machine.
 
-The controller resolves Atlas master once per run and installs the
-[Talos revision pinned by the release](requirements-ansible.txt). The controller
-needs Git and read access to both repositories. Review [network assignments](inventories/default/network.py)
+Review [network assignments](inventories/default/network.py)
 alongside the [service recipes](inventories/default/recipes/). Keep application settings in Ansible group and host variables.
 
 Use `host-ctl ACTION HOST` for a declared [Fedora host](docs/fedora.md).
 The Registry source and scope select the [provider](inventories/default/providers.py).
 The family recipe supplies assignments and initial membership.
 Use `image-ctl status` to inspect image placements and consumers. Mutating
-commands take effect immediately. Controller deployment tests startup with
-`--help` and leaves hosts and images unchanged.
+commands take effect immediately. Controller setup tests startup with
+`--help` and leaves guests and images unchanged.
 
 The [DNS guide](docs/dns.md) covers inventory-generated records, static records
 for unmanaged devices and services, optional reverse records, and DNS convergence.
 
 The [monitoring guide](docs/zabbix.md) covers the dedicated private Zabbix VM,
 explicit agent enrollment, API configuration, and rebuilding after data loss.
-
-Run [controller deployment](playbooks/operations/deploy-controller.yml) from
-the reviewed checkout with the source archive and its SHA-256. The digest
-selects the release directory. Reusing the same archive selects the same
-directory. Deployment rejects an existing directory with a missing or mismatched
-digest. It installs the dependencies and verifies command startup before activating
-the registration. Bootstrap preserves an existing controller registration.
-The controller uses the runtime in [manifest.yml](manifest.yml) for its single
-inline registration. Do not also install it under `$ATLAS_HOME/packages` or
-retain a second program exporting any of its commands. Deploy this release before
-running broader controller convergence. During cutover, finish active operations
-and stop using earlier releases before switching registrations. Keep the
-previous archive for rollback. Redeploy it with its pinned dependencies to
-roll back the shared Python environment and registration together. The lifecycle lock is shared by
-the three commands in this release under `$ATLAS_VAR_DIR/daedalus.lock`.
 
 The [Atlas Cluster playbook](playbooks/components/atlas-cluster.yml) prepares the
 inventory-managed Linux peers without enrolling them. The separate

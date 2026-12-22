@@ -28,7 +28,7 @@ clusters. Give that generation a local node, storage and VMID on each cluster.
 A new build needs a fresh name and VMID.
 Keep older pins while guests reference them.
 
-After deploying the controller, run `image-ctl status` to inspect the declared
+After controller setup, run `image-ctl status` to inspect the declared
 placements and consumers. Talos verifies the target cluster, quorum and node
 availability during host and image operations.
 `image-ctl create fedora-45-1-4` prepares every placement of that generation.
@@ -36,7 +36,7 @@ A host build prepares its own placement automatically.
 
 For an upgrade, add a new generation and allocate new hosts against it. Keep
 existing hosts on their original pins. After retiring the old hosts, remove
-their plans, confirm Registry membership and refresh the controller. Keep the old image placements
+their plans, confirm Registry membership and update the controller checkout. Keep the old image placements
 until `image-ctl delete fedora-45-1-4` succeeds. Then remove the unused pins.
 See the [image contract](https://github.com/alflag-org/talos/blob/master/docs/recipes.md#image-recipes)
 for access requirements and recovery.
@@ -50,7 +50,7 @@ Use `python -m scripts.fedora_lxc rootfs.tar.xz fedora-ssh.tar.gz` to prepare th
 archive with a first-boot SSH service. Pin its SHA-256 in the allocation and
 verify the copy at the corresponding controller path. Keep the original pin
 for an existing staging container. Run `host-ctl stage <source>-next` after
-deploying the controller.
+updating the Daedalus checkout on the controller.
 
 The replacement installs OpenSSH and authorizes the operator key for `ops`.
 Root login and password authentication are disabled.
@@ -86,7 +86,7 @@ publication and cluster membership before applying shared roles.
 Configure a [Cloudflare Access service token](https://github.com/alflag-org/global-registry/blob/master/docs/deployment.md#machine-access)
 in Atlas with `global_registry.access_client_id` and
 `global_registry.access_client_secret`. Both the operator reading inventory and
-the controller validating a release need access. Check membership with
+the controller validating its inventory need access. Check membership with
 `ansible-inventory --graph` before deploying the controller. Confirm that
 production resolvers and the controller itself are present.
 
@@ -143,12 +143,13 @@ for ownership and recovery rules. Daedalus supplies the VM allocation hook.
 
 ## Build and verify a host
 
-Deploy the [controller release](../playbooks/operations/deploy-controller.yml)
-from the reviewed checkout after inventory or recipe changes. The controller
-validates the allocations and command registrations without changing guests.
+[Update the controller checkouts](../README.md#set-up-and-update-the-controller)
+after changing recipes or inventory definitions. Inspect a registered host with
+`inventories/default/hosts.py --host app01`. For a new guest, review its
+[planned placement](#vm-allocation) before starting the build.
 
 ```sh
-host-ctl create worker01
+host-ctl create app02
 ```
 
 Actions take effect immediately. Talos prepares a missing template, creates
@@ -162,7 +163,7 @@ leaves the published client list unchanged.
 
 Check a second convergence, enforcing SELinux, updates, service behavior and
 recovery before transferring production traffic. Use a standby recipe for
-manual acceptance. Use `host-ctl in worker01` when ready. Ordinary Ansible
+manual acceptance. For a host with traffic bindings, use `host-ctl in HOST` when ready. Ordinary Ansible
 convergence never changes service membership.
 
 ## Reapply configuration
@@ -218,7 +219,7 @@ at a time. If acceptance fails, route traffic back to the previous guest and
 inspect any writes before resuming. Retire resources only after accepting the
 new service and its backups. Removing an allocation never destroys a VM.
 
-Deploy the controller from a separate operator host with the
+Set up the controller from a separate operator host with the
 [controller playbook](../playbooks/operations/deploy-controller.yml). Its VM
 allocation reserves the address, VMID and image in the inventory. The controller
 is excluded from `host-ctl` to prevent it from powering itself off. The Fedora

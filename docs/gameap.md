@@ -16,12 +16,13 @@ any existing guest with the same name before creation. For an enrolled replaceme
 follow the [agent replacement procedure](zabbix.md#replace-an-enrolled-fedora-vm)
 before convergence.
 
-Deploy the matching controller release and use `host-ctl create game-node01`.
+[Update the controller checkouts](../README.md#set-up-and-update-the-controller)
+and use `host-ctl create game-node01`.
 Attach the data disk separately and record its exact Proxmox volume ID in
 `Guest.external_scsi1`. Mount the verified volume at `/srv/gameap`
 outside the role. Remove the installation-only flag from the
-[Daemon assignment](../inventories/default/assignments/gameap.py), refresh the
-controller and run `provision` for this host before enrollment. Talos refuses
+[Daemon assignment](../inventories/default/assignments/gameap.py), pull the updated
+recipe on the controller and run `provision` for this host before enrollment. Talos refuses
 deletion while the external volume is declared.
 
 ## Enrollment
