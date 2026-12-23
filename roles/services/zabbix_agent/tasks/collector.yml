@@ -1,0 +1,74 @@
+---
+- name: Inspect the existing collector PSK
+  ansible.builtin.stat:
+    path: /etc/zabbix/agent2.psk
+    get_checksum: false
+  register: zabbix_collector_key
+
+- name: Initialize only a new collector identity
+  when: not zabbix_collector_key.stat.exists
+  block:
+    - name: Refuse regeneration for an existing name, address or PSK identity
+      ansible.builtin.command:
+        argv:
+          - runuser
+          - -u
+          - postgres
+          - --
+          - psql
+          - -XqAtw
+          - -d
+          - zabbix
+          - -c
+          - >-
+            SELECT count(*) FROM hosts h LEFT JOIN interface i USING (hostid)
+            WHERE h.host = '{{ inventory_hostname }}' OR i.ip = '{{ hostvars[inventory_hostname].ansible_host }}'
+            OR h.tls_psk_identity = 'provisioning/{{ inventory_hostname }}'
+      delegate_to: "{{ groups['svc_zabbix_server'] | first }}"
+      check_mode: false
+      changed_when: false
+      register: zabbix_reserved
+      failed_when: zabbix_reserved.rc != 0 or zabbix_reserved.stdout != '0'
+
+    - name: Prepare the agent group
+      ansible.builtin.group:
+        name: zabbix
+        system: true
+
+    - name: Protect the new credential directory
+      ansible.builtin.file:
+        path: /etc/zabbix
+        state: directory
+        owner: root
+        group: zabbix
+        mode: "0750"
+      when: not ansible_check_mode
+
+    - name: Create a unique local PSK for initial enrollment
+      ansible.builtin.shell: |
+        umask 077
+        set -C
+        openssl rand -hex 32 > /etc/zabbix/agent2.psk
+      args:
+        creates: /etc/zabbix/agent2.psk
+      no_log: true
+
+    - name: Allow the active agent to read its credential
+      ansible.builtin.file:
+        path: /etc/zabbix/agent2.psk
+        owner: root
+        group: zabbix
+        mode: "0640"
+      when: not ansible_check_mode
+
+- name: Maintain the pinned active agent using its local key
+  ansible.builtin.include_tasks: fedora-server.yml
+  when: not ansible_check_mode or zabbix_collector_key.stat.exists
+
+- name: Enable the encrypted collector agent
+  ansible.builtin.systemd_service:
+    name: zabbix-agent2
+    state: started
+    enabled: true
+    daemon_reload: true
+  when: not ansible_check_mode

@@ -1,0 +1,17 @@
+---
+- name: Prepare the local agent for verified collector enrollment
+  hosts: svc_vector_aggregator
+  gather_facts: false
+  tasks:
+    - name: Require the single verified collector
+      ansible.builtin.assert:
+        that:
+          - recipe_component == 'collector-monitoring'
+          - recipe_host == inventory_hostname
+          - ansible_facts.product_uuid | lower == recipe_machine_id
+          - groups['svc_zabbix_server'] | length == 1
+
+    - name: Prepare the collector credential without replacing an enrollment
+      ansible.builtin.include_role:
+        name: services/zabbix_agent  # noqa role-name[path]
+        tasks_from: collector

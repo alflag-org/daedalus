@@ -1,0 +1,21 @@
+---
+- name: Set up Vector checks only for the selected enrolled machines
+  hosts: svc_vector_agent:svc_vector_aggregator
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Require one monitoring server
+      ansible.builtin.assert:
+        that:
+          - groups['svc_zabbix_server'] | length == 1
+          - inventory_hostname in groups['svc_zabbix_agent']
+
+    - name: Update checks using the monitoring server's local API
+      ansible.builtin.include_role:
+        name: services/zabbix_api  # noqa role-name[path]
+        tasks_from: vector
+        apply:
+          delegate_to: "{{ groups['svc_zabbix_server'] | first }}"
+      vars:
+        zabbix_vector_hosts: "{{ ansible_play_hosts_all }}"
+      when: inventory_hostname == ansible_play_hosts_all | first

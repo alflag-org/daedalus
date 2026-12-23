@@ -1,0 +1,27 @@
+---
+# Run on the monitoring server over inventory SSH. The frontend serves plain
+# HTTP, so neither the administrator password nor a PSK crosses the LAN in HTTP.
+- name: Apply only the selected Vector checks and authorized enrollment
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/python3
+      - -c
+      - "{{ lookup('ansible.builtin.file', role_path ~ '/files/vector.py') }}"
+    stdin: "{{ zabbix_vector_input | to_json }}"
+  vars:
+    zabbix_vector_input:
+      address: "{{ hostvars[groups['svc_zabbix_server'] | first].ansible_host }}"
+      password: "{{ zabbix_admin_password }}"
+      check: "{{ ansible_check_mode }}"
+      hosts: "{{ dict(zabbix_vector_hosts | zip(zabbix_vector_hosts | map('extract', hostvars, 'ansible_host'))) }}"
+      collectors: "{{ groups['svc_vector_aggregator'] }}"
+      senders: "{{ groups['svc_vector_agent'] | intersect(zabbix_vector_hosts) | sort }}"
+      archive: "{{ groups['svc_vector_aggregator'] | map('extract', hostvars) | selectattr('log_archive_enabled', 'defined')
+                   | selectattr('log_archive_enabled') | map(attribute='inventory_hostname') | list }}"
+      templates: "{{ hostvars[recipe_host].zabbix_monitor_templates if zabbix_vector_enroll | default(false) else [] }}"
+      psk: "{{ (hostvars[recipe_host].vector_enrollment.content | b64decode | trim) if zabbix_vector_enroll | default(false) else '' }}"
+      metrics: "{{ lookup('ansible.builtin.file', role_path ~ '/files/vector-metrics.js') }}"
+  register: zabbix_vector_result
+  changed_when: zabbix_vector_result.stdout == 'changed'
+  check_mode: false
+  no_log: true

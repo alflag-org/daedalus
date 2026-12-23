@@ -1,0 +1,65 @@
+---
+- name: Verify local collection before enrolling the new agent
+  hosts: svc_vector_aggregator
+  gather_facts: true
+  any_errors_fatal: true
+  tasks:
+    - name: Require the collector selected by host creation
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all == [recipe_host]
+          - ansible_host == recipe_address
+          - ansible_facts.product_uuid | lower == recipe_machine_id
+          - groups['svc_zabbix_server'] | length == 1
+          - groups['svc_zabbix_server'][0] in ansible_limit.split(',')
+
+    - name: Confirm the collector has written its own heartbeat to disk
+      ansible.builtin.shell: |
+        set -eo pipefail
+        mountpoint -q /var/log/central
+        grep -q '"source":"heartbeat"' "/var/log/central/$(date -u +%Y/%m/%d)/{{ inventory_hostname }}/$(date -u +%H).jsonl"
+      args:
+        executable: /usr/bin/bash
+      changed_when: false
+      retries: 25
+      delay: 4
+      register: vector_heartbeat
+      until: vector_heartbeat.rc == 0
+      when: not ansible_check_mode
+
+    - name: Read only the new agent credential into memory
+      ansible.builtin.slurp:
+        src: /etc/zabbix/agent2.psk
+      register: vector_enrollment
+      no_log: true
+
+- name: Enroll the agent without synchronizing other credentials
+  hosts: svc_zabbix_server
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Confirm the sole monitoring server and verified collector
+      ansible.builtin.assert:
+        that:
+          - groups['svc_zabbix_server'] == [inventory_hostname]
+          - recipe_host in groups['svc_vector_aggregator']
+          - hostvars[recipe_host].vector_enrollment is defined
+
+    - name: Admit the registered source to the active agent listener
+      ansible.builtin.include_role:
+        name: services/zabbix_server  # noqa role-name[path]
+        tasks_from: ingress
+
+    - name: Register the encrypted agent at the local monitoring endpoint
+      ansible.builtin.include_role:
+        name: services/zabbix_api  # noqa role-name[path]
+        tasks_from: vector
+      vars:
+        zabbix_vector_hosts: ["{{ recipe_host }}"]
+        zabbix_vector_enroll: true
+
+    - name: Check the assigned identity and fresh active and ICMP checks
+      ansible.builtin.include_role:
+        name: services/zabbix_server  # noqa role-name[path]
+        tasks_from: verify-collector
+      when: not ansible_check_mode

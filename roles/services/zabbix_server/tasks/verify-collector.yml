@@ -1,0 +1,30 @@
+---
+- name: Match the encrypted registration to the local identity
+  ansible.builtin.command:
+    argv:
+      - runuser
+      - -u
+      - postgres
+      - --
+      - psql
+      - -XqAtw
+      - -d
+      - "{{ zabbix_database }}"
+      - -c
+      - >-
+        SELECT h.hostid, i.interfaceid, i.ip, encode(sha256(convert_to(h.tls_psk, 'UTF8')), 'hex')
+        FROM hosts h JOIN interface i USING (hostid)
+        WHERE h.host = '{{ recipe_host }}' AND h.status = 0
+        AND h.tls_accept = 2 AND h.tls_connect = 2 AND h.tls_psk_identity = 'provisioning/' || h.host
+        AND i.type = 1 AND i.main = 1 AND i.useip = 1 AND i.ip = '{{ hostvars[recipe_host].ansible_host }}'
+  register: zabbix_enrollment
+  changed_when: false
+  no_log: true
+  failed_when: >-
+    zabbix_enrollment.rc != 0 or zabbix_enrollment.stdout_lines | length != 1 or
+    zabbix_enrollment.stdout.split('|')[3] != (hostvars[recipe_host].vector_enrollment.content | b64decode | trim | hash('sha256'))
+
+- name: Verify new checks from the encrypted agent
+  ansible.builtin.include_tasks: verify-replacement.yml
+  vars:
+    zabbix_replacement: "{{ recipe_host }}"
