@@ -5,6 +5,7 @@ from inventories.default.assignments import (
     OPERATOR,
     OS_BASE,
     SSH_SERVER,
+    VECTOR_AGENT,
     ZABBIX_RESTORED_AGENT,
 )
 from inventories.default.placements import container
@@ -18,6 +19,7 @@ RECIPE = Recipe(
         OPERATOR,
         ATLAS_HOST,
         SSH_SERVER,
+        VECTOR_AGENT,
 
         GITHUB_RUNNER,
         ZABBIX_RESTORED_AGENT,

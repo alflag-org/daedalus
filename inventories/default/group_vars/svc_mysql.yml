@@ -1,4 +1,7 @@
 ---
+vector_file_logs:
+  - /var/log/mysql/error.log
+
 mysql_server_bind_address: "{{ network_ipv4_address | default(ansible_host) }}"
 mysql_server_report_host: "{{ network_primary_fqdn }}"
 mysql_server_binlog_expire_logs_seconds: 604800

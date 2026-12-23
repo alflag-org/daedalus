@@ -190,3 +190,16 @@
         name: atlas_host
         tasks_from: shims.yml
       when: not ansible_check_mode
+
+    - name: Configure local logging once a collector has been allocated
+      when:
+        - inventory_hostname in groups.get('svc_vector_agent', [])
+        - groups.get('svc_vector_aggregator', []) | length > 0
+      block:
+        - name: Verify the SSH target before enrolling the controller
+          ansible.builtin.include_role:
+            name: foundation/host_identity  # noqa role-name[path]
+
+        - name: Configure the controller as a Vector agent
+          ansible.builtin.include_role:
+            name: vector
