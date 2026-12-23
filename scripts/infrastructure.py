@@ -13,6 +13,7 @@ from inventories.default.network import network
 from inventories.default.placements import STAGING
 from inventories.default.providers import Cluster
 from scripts.global_registry import allocation_policy, read_inventory
+from scripts.operation_log import record
 
 LOCK = get_paths().var / "daedalus.lock"
 OPERATOR_KEY = Path.home() / ".ssh/infra.pub"
@@ -29,7 +30,10 @@ def build(snapshot=None):
 def build_host_operations(action, host):
     # Validate all reservations before excluding the controller from power operations.
     snapshot = read_inventory(action=action, target=host)
-    return host_operations(build(snapshot), snapshot.members)
+    site = host_operations(build(snapshot), snapshot.members)
+    if any(server.name == host for server, _ in snapshot.members):
+        record("host-ctl", action, host)
+    return site
 
 
 def host_operations(site, selected):
