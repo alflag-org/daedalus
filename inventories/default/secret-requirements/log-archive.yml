@@ -1,0 +1,3 @@
+---
+required_secrets:
+  log_archive_private_key: vector.archive.ssh_key

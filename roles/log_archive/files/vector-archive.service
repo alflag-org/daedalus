@@ -1,0 +1,22 @@
+[Unit]
+Description=Archive completed Vector log hours
+After=network-online.target
+RequiresMountsFor=/var/log/central
+AssertPathIsMountPoint=/var/log/central
+
+[Service]
+Type=oneshot
+User=vector
+Group=vector
+UMask=0077
+LoadCredential=archive.key:/etc/vector/archive.key
+EnvironmentFile=/etc/vector/archive.env
+ExecStart=/usr/local/libexec/vector-archive
+TimeoutStartSec=55min
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/log/central
+StateDirectory=vector-archive

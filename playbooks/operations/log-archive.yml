@@ -1,0 +1,19 @@
+---
+- name: Enroll a verified collector for NAS transfer
+  hosts: svc_vector_aggregator
+  gather_facts: false
+  pre_tasks:
+    - name: Require one selected collector and its explicit destination
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all == [inventory_hostname]
+          - log_archive_enabled | default(false)
+          - log_archive_private_key is defined
+          - ansible_host_key_checking | bool
+          - ansible_connection | default('ssh') == 'ssh'
+    - name: Check the existing log filesystem
+      ansible.builtin.include_role:
+        name: vector
+        tasks_from: storage
+  roles:
+    - log_archive

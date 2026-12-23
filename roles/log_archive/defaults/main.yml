@@ -1,0 +1,3 @@
+---
+log_archive_enabled: false
+log_archive_retention_days: 7
