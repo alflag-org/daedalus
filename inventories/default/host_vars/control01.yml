@@ -11,5 +11,3 @@ atlas_role: control
 atlas_operator_profile: "{{ atlas_operator_home }}/.bash_profile"
 atlas_daedalus_runtime: "{{ (lookup('ansible.builtin.file', inventory_dir ~ '/../../manifest.yml') | from_yaml).commands.runtime }}"
 atlas_runtime_python_version: "{{ atlas_daedalus_runtime.version }}"
-
-ssh_server_enabled: true

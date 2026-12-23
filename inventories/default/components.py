@@ -1,6 +1,7 @@
-"""Playbook, Ansible group and secret inputs for each configuration step."""
+"""Ansible roles, playbooks and secret inputs for recipe steps."""
 
 from dataclasses import dataclass
+from itertools import groupby
 
 
 @dataclass(frozen=True)
@@ -10,6 +11,7 @@ class Component:
     secrets: str = "none"
     platforms: tuple[str, ...] = ("vm", "lxc", "physical", "ubuntu")
     lxc_group: str | None = None
+    role: str | None = None
 
     def group_for(self, platform):
         return self.lxc_group if platform == "lxc" and self.lxc_group else self.group
@@ -20,7 +22,14 @@ class Component:
 
 
 COMPONENTS = {
-    "foundation": Component("foundation"),
+    "os-base": Component("host", role="foundation/os_base"),
+    "automatic-updates": Component("host", role="foundation/automatic_updates"),
+    "vm-swap": Component("host", role="foundation/vm_swap", platforms=("ubuntu",)),
+    "qemu-guest-agent": Component("host", role="foundation/qemu_guest_agent", platforms=("vm", "ubuntu")),
+    "operator": Component("host", role="foundation/operator"),
+    "atlas-host": Component("host", role="atlas_host"),
+    "ssh-server": Component("host", role="ssh_server"),
+    "systemd-resolved": Component("host", role="systemd_resolved"),
     "applications": Component("services/applications", "app_hosts"),
     "yomiage": Component("services/yomiage", "svc_yomiage", "yomiage", platforms=("vm", "ubuntu")),
     "dns-recursive": Component("services/dns", "svc_dns_recursive"),
@@ -37,3 +46,17 @@ COMPONENTS = {
     "nginx": Component("nginx", "web_hosts", platforms=("ubuntu",)),
     "gameap-panel": Component("services/gameap", "svc_gameap_panel", "gameap-panel", platforms=("ubuntu",)),
 }
+
+
+def batches(steps):
+    """Only consecutive host roles without secret inputs share an Ansible process."""
+    def shared(name):
+        step = COMPONENTS[name]
+        return step.role is not None and step.secrets == "none"
+
+    for combine, names in groupby(steps, key=shared):
+        if combine:
+            yield tuple(names)
+        else:
+            for name in names:
+                yield (name,)

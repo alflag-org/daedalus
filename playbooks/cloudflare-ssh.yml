@@ -5,4 +5,7 @@
   serial: 1
 
   roles:
-    - role: cloudflare_ssh_target
+    - role: ssh_server
+      # This operation owns CA trust. The host recipe owns SSH policy.
+      ssh_server_manage_policy: false
+    - role: foundation/cloudflare_ssh  # noqa role-name[path]

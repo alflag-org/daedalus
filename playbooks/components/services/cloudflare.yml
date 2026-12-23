@@ -1,6 +1,6 @@
 ---
-- name: Converge Cloudflare host-side components
-  hosts: default
+- name: Configure Cloudflare Tunnel connectors
+  hosts: svc_connector
   serial: 1
   gather_facts: true
 

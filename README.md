@@ -86,23 +86,24 @@ For example, `app01` and `app02` both use [app.py](inventories/default/recipes/a
 The recipe lists machine settings and ordered [assignments](inventories/default/assignments/).
 Talos runs the same [host lifecycle](https://github.com/alflag-org/talos/blob/master/docs/recipes.md#host-lifecycle) for every family. Inspect `recipe_family`
 and `recipe_components` with `inventories/default/hosts.py --host app01`.
-Read `recipe.apply` for the ordered playbooks and their target groups. A
-`null` service means a shared step. The same output shows VM settings,
+Read `recipe.apply` for each step's Ansible role or playbook in execution
+order. A `null` service means a shared step. The same output shows VM settings,
 host flags, the assigned network and memberships for separate operations
 in `recipe.groups_only`. The controller has inventory assignments but an
 empty apply list. Use `recipe.controller_setup` for its setup playbook.
 This lookup only reads Registry.
 
 - `provision app01 --dry-run` selects the complete recipe on one registered host.
-- `provision --service app --dry-run` selects just that service on each matching
-  host. Foundation and unnamed assignments still run once.
+- `provision --service app --dry-run` selects that service and the unnamed
+  assignments on each matching host, in recipe order.
 - A service with only inventory groups selects targets for explicit playbooks.
   Selecting it by name runs only the shared host steps.
 
 Use `provision --help` to list available service names.
 A service run holds one lock, checks the selected inventory and resolves all
-declared secrets before starting the first component. Each component receives
-only its own inputs. Members run one at a time in recipe order, then by host name. The first
+declared secrets before starting the first component. Adjacent host roles
+without secrets run together. Each service playbook receives only its own
+inputs. Members run one at a time in recipe order, then by host name. The first
 failure stops the run and leaves completed changes in place. Use individual
 host runs when changes require traffic withdrawal or a health check between
 members.

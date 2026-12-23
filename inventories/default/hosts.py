@@ -28,6 +28,7 @@ def describe(server, recipe):
             {
                 "component": step,
                 "playbook": f"playbooks/{COMPONENTS[step].path}",
+                "role": COMPONENTS[step].role,
                 "group": COMPONENTS[step].group_for(server.platform),
                 "service": item.name,
             }
@@ -58,6 +59,7 @@ def host_entry(server, recipe):
         "network_zones": server.provider.zones,
         "recipe_family": family(server.name),
         "recipe_components": list(recipe.components),
+        "recipe_host_roles": recipe.host_roles,
     }
     if server.provider.resolvers != RESOLVERS:
         attrs["network_dns_resolver_hosts"] = list(server.provider.resolvers)
@@ -96,6 +98,10 @@ def inventory(members, devices, aliases):
         membership, variables[server.name] = host_entry(server, recipe)
         for group in membership:
             groups.setdefault(group, []).append(server.name)
+
+    # Ansible checks both DNS plays' group names even for a single-host limit.
+    for group in ("svc_dns_recursive", "svc_dns_authoritative"):
+        groups.setdefault(group, [])
 
     for group, order in GROUP_ORDER.items():
         priority = {key: index for index, key in enumerate(order)}

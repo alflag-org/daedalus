@@ -2,7 +2,7 @@
 - name: Require explicitly enabled loopback connector monitoring
   ansible.builtin.assert:
     that:
-      - cloudflared_enabled | bool
+      - "'svc_connector' in group_names"
       - cloudflared_metrics_enabled | bool
       - cloudflared_metrics_address == '127.0.0.1'
       - 1024 <= cloudflared_metrics_port | int <= 65535

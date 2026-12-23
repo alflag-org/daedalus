@@ -126,16 +126,22 @@ Define one `RECIPE` per [family module](../inventories/default/recipes/).
 Drop the trailing digits from the host name and replace hyphens with underscores.
 For example, `game-node01` uses [game_node.py](../inventories/default/recipes/game_node.py).
 Include the module in the [rollout order](../inventories/default/recipes/__init__.py).
-List [assignments](../inventories/default/assignments/) in apply order, starting
-with `FOUNDATION`. For example,
-`assignments=(FOUNDATION, DNS_RECURSIVE, CONNECTOR, ZABBIX_RESTORED_AGENT)`
-puts both services and the existing agent on one container. Keep dedicated CI,
-database and monitoring hosts separate.
+List [assignments](../inventories/default/assignments/) in apply order.
+Declare the host roles each family needs, including any prerequisites for
+later steps. For example, put the operator account before Atlas and select
+the QEMU agent only on VMs. Select SSH and resolver policy in the recipe.
+Set policy details in inventory variables. Keep dedicated CI, database and
+monitoring hosts separate.
 
-`--service` selects one named
-assignment and keeps all unnamed assignments in order. A group-only assignment
-such as `mysql-shared` selects hosts for an explicit playbook. A routine run for
-that name applies only foundation and the shared components.
+`--service` selects one named assignment and keeps all unnamed assignments
+in order. A group-only assignment such as `mysql-shared` selects hosts for
+an explicit playbook. A routine run for that name applies only shared steps.
+The [host playbook](../playbooks/components/host.yml) runs consecutive roles
+without secrets together. Each service playbook starts a separate invocation.
+The [bootstrap playbook](../playbooks/bootstrap.yml) limits host roles to
+initial setup. [Site-wide convergence](../playbooks/site.yml) also runs
+the [cleanup operation](../playbooks/operations/resource-cleanup.yml).
+Routine recipe runs skip that operation.
 
 [The Talos lifecycle](https://github.com/alflag-org/talos/blob/master/docs/recipes.md#host-lifecycle)
 is common to all families. Assign traffic bindings in `routes`. The `create`
@@ -188,7 +194,8 @@ a time. Use individual host runs for staged rollouts with manual verification
 between members. A Talos `create` configures only the selected machine.
 All three paths use the same lock and configuration function. For a VM,
 manual convergence uses the provider token to verify a running guest and
-read its SMBIOS UUID. Physical machines use the reserved UUID. Each component checks the UUID on the SSH target.
+read its SMBIOS UUID. Physical machines use the reserved UUID. Each Ansible
+invocation checks the target identity before applying the selected steps.
 
 Manual convergence leaves power, allocation, enrollment and traffic unchanged.
 It can restart managed services. Withdraw traffic with `host-ctl out` first

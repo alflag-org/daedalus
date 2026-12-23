@@ -4,6 +4,4 @@
     name: systemd-resolved
     state: restarted
     enabled: true
-  when:
-    - systemd_resolved_enabled | bool
-    - not ansible_check_mode
+  when: not ansible_check_mode

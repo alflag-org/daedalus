@@ -1,0 +1,39 @@
+---
+- name: Install Fedora host packages
+  ansible.builtin.dnf5:
+    # Fedora keeps the resolver package even on hosts that manage their own DNS policy.
+    name: [git, glibc-langpack-ja, python3-libselinux, systemd-resolved, sudo]
+    state: present
+  when: os_distribution == 'Fedora'
+
+- name: Configure Ubuntu packages and locale
+  when: os_distribution == 'Ubuntu'
+  block:
+    - name: Install Ubuntu guest packages
+      ansible.builtin.apt:
+        name: [git, python3]
+        state: present
+        update_cache: true
+        cache_valid_time: "{{ apt_cache_valid_time }}"
+
+    - name: Enable Japanese locale
+      ansible.builtin.lineinfile:
+        path: /etc/locale.gen
+        regexp: '^#?\s*ja_JP.UTF-8\s+UTF-8$'
+        line: ja_JP.UTF-8 UTF-8
+        create: false
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Generate Ubuntu ja_JP.UTF-8 locale
+
+- name: Set the machine hostname and timezone
+  when: "'platform_lxc' not in group_names"
+  block:
+    - name: Set hostname
+      ansible.builtin.hostname:
+        name: "{{ hostname | default(inventory_hostname) }}"
+
+    - name: Configure machine timezone
+      community.general.timezone:
+        name: Asia/Tokyo

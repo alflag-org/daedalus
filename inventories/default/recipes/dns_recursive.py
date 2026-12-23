@@ -1,7 +1,11 @@
 from inventories.default.assignments import (
+    ATLAS_HOST,
+    AUTOMATIC_UPDATES,
     CLOUDFLARE_SSH_GROUP,
     DNS_RECURSIVE,
-    FOUNDATION,
+    OPERATOR,
+    OS_BASE,
+    SSH_SERVER,
     ZABBIX_RESTORED_AGENT,
 )
 from inventories.default.placements import container
@@ -10,7 +14,12 @@ from inventories.default.recipe import Recipe
 RECIPE = Recipe(
     machine=container,
     assignments=(
-        FOUNDATION,
+        OS_BASE,
+        AUTOMATIC_UPDATES,
+        OPERATOR,
+        ATLAS_HOST,
+        SSH_SERVER,
+
         DNS_RECURSIVE,
         CLOUDFLARE_SSH_GROUP,
         ZABBIX_RESTORED_AGENT,

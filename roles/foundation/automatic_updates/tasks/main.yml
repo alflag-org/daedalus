@@ -1,0 +1,3 @@
+---
+- name: Configure automatic updates for the distribution
+  ansible.builtin.include_tasks: "{{ os_distribution | lower }}.yml"

@@ -1,103 +1,100 @@
 ---
-- name: Converge recursive DNS
-  when: dns_recursor_enabled | bool
+- name: Install recursive DNS packages
+  ansible.builtin.package:
+    name: "{{ [dns_recursor_package] + (['dns-root-data'] if ansible_facts.distribution == 'Fedora' else []) }}"
+    state: present
+    update_cache: true
+    cache_valid_time: "{{ apt_cache_valid_time | default(omit) }}"
+  become: true
+
+- name: Seed the Fedora DNSSEC trust anchor without replacing rollover state
+  when:
+    - ansible_facts.distribution == 'Fedora'
+    - not ansible_check_mode
   block:
-    - name: Install recursive DNS packages
-      ansible.builtin.package:
-        name: "{{ [dns_recursor_package] + (['dns-root-data'] if ansible_facts.distribution == 'Fedora' else []) }}"
-        state: present
-        update_cache: true
-        cache_valid_time: "{{ apt_cache_valid_time | default(omit) }}"
-      become: true
-
-    - name: Seed the Fedora DNSSEC trust anchor without replacing rollover state
-      when:
-        - ansible_facts.distribution == 'Fedora'
-        - not ansible_check_mode
-      block:
-        - name: Prepare the Unbound trust directory
-          ansible.builtin.file:
-            path: "{{ dns_recursor_trust_anchor_file | dirname }}"
-            state: directory
-            owner: unbound
-            group: unbound
-            mode: "0755"
-
-        - name: Copy the packaged root keys only when absent
-          ansible.builtin.copy:
-            src: /usr/share/dns-root-data/root.key
-            remote_src: true
-            dest: "{{ dns_recursor_trust_anchor_file }}"
-            owner: unbound
-            group: unbound
-            mode: "0644"
-            force: false
-
-    # Fedora uses Type=notify. Expose only its readiness socket inside the chroot.
-    - name: Prepare Fedora Unbound readiness notification
-      when: ansible_facts.distribution == 'Fedora'
-      block:
-        - name: Prepare the systemd override and socket mount directories
-          ansible.builtin.file:
-            path: "{{ item }}"
-            state: directory
-            owner: root
-            group: root
-            mode: "0755"
-          loop:
-            - "/etc/systemd/system/{{ dns_recursor_service_name }}.service.d"
-            - "{{ dns_recursor_config_dir }}/run/systemd"
-
-        - name: Bind the systemd notification socket inside Unbound
-          ansible.builtin.copy:
-            dest: "/etc/systemd/system/{{ dns_recursor_service_name }}.service.d/notify.conf"
-            content: |
-              [Service]
-              BindReadOnlyPaths=/run/systemd/notify:{{ dns_recursor_config_dir }}/run/systemd/notify
-            owner: root
-            group: root
-            mode: "0644"
-          register: dns_recursor_notify
-          notify: Restart unbound
-
-    - name: Ensure Unbound configuration directory exists
+    - name: Prepare the Unbound trust directory
       ansible.builtin.file:
-        path: "{{ dns_recursor_config_dir }}"
+        path: "{{ dns_recursor_trust_anchor_file | dirname }}"
+        state: directory
+        owner: unbound
+        group: unbound
+        mode: "0755"
+
+    - name: Copy the packaged root keys only when absent
+      ansible.builtin.copy:
+        src: /usr/share/dns-root-data/root.key
+        remote_src: true
+        dest: "{{ dns_recursor_trust_anchor_file }}"
+        owner: unbound
+        group: unbound
+        mode: "0644"
+        force: false
+
+# Fedora uses Type=notify. Expose only its readiness socket inside the chroot.
+- name: Prepare Fedora Unbound readiness notification
+  when: ansible_facts.distribution == 'Fedora'
+  block:
+    - name: Prepare the systemd override and socket mount directories
+      ansible.builtin.file:
+        path: "{{ item }}"
         state: directory
         owner: root
         group: root
         mode: "0755"
+      loop:
+        - "/etc/systemd/system/{{ dns_recursor_service_name }}.service.d"
+        - "{{ dns_recursor_config_dir }}/run/systemd"
 
-    - name: Render recursive DNS configuration
-      ansible.builtin.template:
-        src: alflag-recursive.conf.j2
-        dest: "{{ dns_recursor_config_path }}"
+    - name: Bind the systemd notification socket inside Unbound
+      ansible.builtin.copy:
+        dest: "/etc/systemd/system/{{ dns_recursor_service_name }}.service.d/notify.conf"
+        content: |
+          [Service]
+          BindReadOnlyPaths=/run/systemd/notify:{{ dns_recursor_config_dir }}/run/systemd/notify
         owner: root
         group: root
         mode: "0644"
+      register: dns_recursor_notify
       notify: Restart unbound
 
-    # The root configuration is complete and has no includes of legacy snippets.
-    - name: Remove retired DNS configuration snippets
-      ansible.builtin.include_role:
-        name: resource_cleanup
-        tasks_from: paths.yml
-      vars:
-        resource_cleanup_paths: "{{ dns_recursor_retired_config_paths }}"
+- name: Ensure Unbound configuration directory exists
+  ansible.builtin.file:
+    path: "{{ dns_recursor_config_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
 
-    - name: Validate Unbound configuration
-      ansible.builtin.command:
-        cmd: unbound-checkconf
-      changed_when: false
-      when: not ansible_check_mode
+- name: Render recursive DNS configuration
+  ansible.builtin.template:
+    src: alflag-recursive.conf.j2
+    dest: "{{ dns_recursor_config_path }}"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart unbound
 
-    - name: Enable and start Unbound
-      ansible.builtin.systemd_service:
-        name: "{{ dns_recursor_service_name }}"
-        state: started
-        enabled: true
-        daemon_reload: "{{ dns_recursor_notify is changed }}"
-      when: not ansible_check_mode
+# The root configuration is complete and has no includes of legacy snippets.
+- name: Remove retired DNS configuration snippets
+  ansible.builtin.include_role:
+    name: resource_cleanup
+    tasks_from: paths.yml
+  vars:
+    resource_cleanup_paths: "{{ dns_recursor_retired_config_paths }}"
 
-    - name: Apply pending Unbound handlers
-      ansible.builtin.meta: flush_handlers
+- name: Validate Unbound configuration
+  ansible.builtin.command:
+    cmd: unbound-checkconf
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Enable and start Unbound
+  ansible.builtin.systemd_service:
+    name: "{{ dns_recursor_service_name }}"
+    state: started
+    enabled: true
+    daemon_reload: "{{ dns_recursor_notify is changed }}"
+  when: not ansible_check_mode
+
+- name: Apply pending Unbound handlers
+  ansible.builtin.meta: flush_handlers

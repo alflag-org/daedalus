@@ -9,7 +9,15 @@ from .runner import GITHUB_RUNNER
 from .zabbix import ZABBIX_MANAGED_AGENT, ZABBIX_RESTORED_AGENT, ZABBIX_RECOVERY, ZABBIX_SERVER
 
 
-FOUNDATION = Assignment(components=("foundation",))
+OS_BASE = Assignment(components=("os-base",))
+AUTOMATIC_UPDATES = Assignment(components=("automatic-updates",))
+VM_SWAP = Assignment(components=("vm-swap",))
+QEMU_GUEST_AGENT = Assignment(components=("qemu-guest-agent",))
+OPERATOR = Assignment(components=("operator",))
+ATLAS_HOST = Assignment(components=("atlas-host",))
+SSH_SERVER = Assignment(components=("ssh-server",))
+SYSTEMD_RESOLVED = Assignment(components=("systemd-resolved",))
+
 CONNECTOR = Assignment("connector", ("connector",))
 CLOUDFLARE_SSH_GROUP = Assignment(groups=("cloudflare_ssh_targets",))
 WORKBENCH_GROUP = Assignment("workbench", groups=("svc_workbench",))

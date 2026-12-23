@@ -1,6 +1,9 @@
 ---
-- name: Converge foundation components
-  ansible.builtin.import_playbook: components/foundation.yml
+- name: Apply the host roles declared by each recipe
+  ansible.builtin.import_playbook: components/host.yml
+
+- name: Remove retired resources
+  ansible.builtin.import_playbook: operations/resource-cleanup.yml
 
 - name: Converge Atlas Cluster peers
   ansible.builtin.import_playbook: components/atlas-cluster.yml

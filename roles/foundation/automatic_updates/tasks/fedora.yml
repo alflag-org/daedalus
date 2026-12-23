@@ -1,9 +1,7 @@
 ---
-- name: Install Fedora host packages
+- name: Install the DNF automatic update plugin
   ansible.builtin.dnf5:
-    name: >-
-      {{ ['dnf5-plugin-automatic', 'git', 'glibc-langpack-ja', 'python3-libselinux', 'systemd-resolved', 'sudo']
-         + (['qemu-guest-agent'] if 'platform_vm' in group_names else []) }}
+    name: dnf5-plugin-automatic
     state: present
 
 - name: Configure Fedora security updates without unscheduled reboots

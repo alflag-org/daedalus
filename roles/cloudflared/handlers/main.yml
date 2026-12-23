@@ -5,6 +5,4 @@
     state: restarted
     enabled: true
     daemon_reload: true
-  when:
-    - cloudflared_enabled | bool
-    - not ansible_check_mode
+  when: not ansible_check_mode

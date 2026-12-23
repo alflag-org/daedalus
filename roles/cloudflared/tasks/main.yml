@@ -1,81 +1,74 @@
 ---
-- name: Converge cloudflared
-  when: cloudflared_enabled | bool
+- name: Verify the local tunnel credential before maintaining an existing connector
+  when: cloudflared_use_existing_token | bool
   block:
-    - name: Verify the local tunnel credential before maintaining an existing connector
-      when: cloudflared_use_existing_token | bool
-      block:
-        - name: Inspect the token environment file without reading its contents
-          ansible.builtin.stat:
-            path: "{{ cloudflared_tunnel_token_env_file }}"
-            get_checksum: false
-            get_mime: false
-          register: cloudflared_token_file
+    - name: Inspect the token environment file without reading its contents
+      ansible.builtin.stat:
+        path: "{{ cloudflared_tunnel_token_env_file }}"
+        get_checksum: false
+        get_mime: false
+      register: cloudflared_token_file
 
-        - name: Require a protected nonempty credential file
-          ansible.builtin.assert:
-            that:
-              - cloudflared_token_file.stat.isreg | default(false)
-              - cloudflared_token_file.stat.uid == 0
-              - cloudflared_token_file.stat.mode == cloudflared_env_file_mode
-              - cloudflared_token_file.stat.size > 0
-
-    - name: Require cloudflared tunnel token for apply runs
+    - name: Require a protected nonempty credential file
       ansible.builtin.assert:
         that:
-          - cloudflared_tunnel_token is defined
-          - cloudflared_tunnel_token is not none
-          - cloudflared_tunnel_token | string | length > 0
-        fail_msg: >-
-          cloudflared_enabled=true requires cloudflared_tunnel_token from the
-          operator secret store, a local untracked vars file, or an
-          operator-provided extra var.
-          Cloudflare dashboard resources are not managed by this role.
-      when: not ansible_check_mode and not cloudflared_use_existing_token
+          - cloudflared_token_file.stat.isreg | default(false)
+          - cloudflared_token_file.stat.uid == 0
+          - cloudflared_token_file.stat.mode == cloudflared_env_file_mode
+          - cloudflared_token_file.stat.size > 0
 
-    - name: Install cloudflared binary
-      ansible.builtin.get_url:
-        url: "{{ cloudflared_binary_url }}"
-        checksum: "{{ cloudflared_binary_checksums[cloudflared_binary_asset] }}"
-        dest: "{{ cloudflared_binary_path }}"
-        owner: root
-        group: root
-        mode: "0755"
-      notify: Restart cloudflared
-      tags: [cloudflared_binary]
+- name: Require cloudflared tunnel token for apply runs
+  ansible.builtin.assert:
+    that:
+      - cloudflared_tunnel_token is defined
+      - cloudflared_tunnel_token is not none
+      - cloudflared_tunnel_token | string | length > 0
+  no_log: true
+  when: not ansible_check_mode and not cloudflared_use_existing_token
 
-    - name: Ensure cloudflared config directory exists
-      ansible.builtin.file:
-        path: "{{ cloudflared_config_dir }}"
-        state: directory
-        owner: root
-        group: root
-        mode: "0755"
+- name: Install cloudflared binary
+  ansible.builtin.get_url:
+    url: "{{ cloudflared_binary_url }}"
+    checksum: "{{ cloudflared_binary_checksums[cloudflared_binary_asset] }}"
+    dest: "{{ cloudflared_binary_path }}"
+    owner: root
+    group: root
+    mode: "0755"
+  notify: Restart cloudflared
+  tags: [cloudflared_binary]
 
-    - name: Render cloudflared tunnel token environment
-      ansible.builtin.template:
-        src: token.env.j2
-        dest: "{{ cloudflared_tunnel_token_env_file }}"
-        owner: root
-        group: root
-        mode: "{{ cloudflared_env_file_mode }}"
-      no_log: true
-      notify: Restart cloudflared
-      when: not ansible_check_mode and not cloudflared_use_existing_token
+- name: Ensure cloudflared config directory exists
+  ansible.builtin.file:
+    path: "{{ cloudflared_config_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
 
-    - name: Render cloudflared systemd service
-      ansible.builtin.template:
-        src: cloudflared.service.j2
-        dest: "/etc/systemd/system/{{ cloudflared_service_name }}.service"
-        owner: root
-        group: root
-        mode: "0644"
-      notify: Restart cloudflared
+- name: Render cloudflared tunnel token environment
+  ansible.builtin.template:
+    src: token.env.j2
+    dest: "{{ cloudflared_tunnel_token_env_file }}"
+    owner: root
+    group: root
+    mode: "{{ cloudflared_env_file_mode }}"
+  no_log: true
+  notify: Restart cloudflared
+  when: not ansible_check_mode and not cloudflared_use_existing_token
 
-    - name: Enable and start cloudflared
-      ansible.builtin.systemd_service:
-        name: "{{ cloudflared_service_name }}"
-        state: started
-        enabled: true
-        daemon_reload: true
-      when: not ansible_check_mode
+- name: Render cloudflared systemd service
+  ansible.builtin.template:
+    src: cloudflared.service.j2
+    dest: "/etc/systemd/system/{{ cloudflared_service_name }}.service"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart cloudflared
+
+- name: Enable and start cloudflared
+  ansible.builtin.systemd_service:
+    name: "{{ cloudflared_service_name }}"
+    state: started
+    enabled: true
+    daemon_reload: true
+  when: not ansible_check_mode

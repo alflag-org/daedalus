@@ -1,5 +1,4 @@
 ---
-dns_recursor_enabled: false
 dns_recursor_package: unbound
 dns_recursor_service_name: unbound
 dns_recursor_config_dir: /etc/unbound

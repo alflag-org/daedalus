@@ -1,0 +1,17 @@
+---
+- name: Install unattended upgrades
+  ansible.builtin.apt:
+    name: unattended-upgrades
+    state: present
+    update_cache: true
+    cache_valid_time: "{{ apt_cache_valid_time }}"
+
+- name: Configure Ubuntu automatic updates
+  ansible.builtin.copy:
+    src: "etc/apt/apt.conf.d/{{ item }}"
+    dest: "/etc/apt/apt.conf.d/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [20auto-upgrades, 50unattended-upgrades]
+  notify: Restart Ubuntu unattended-upgrades
