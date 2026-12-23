@@ -8,7 +8,7 @@ from talos import Container, Template
 
 from inventories.default.assignments import EXTRA_GROUPS
 from inventories.default.components import COMPONENTS
-from inventories.default.network import DEVICES, RESOLVERS, ZONES, network
+from inventories.default.network import RESOLVERS, ROUTED_ZONES, network
 from inventories.default.providers import Cluster, Hardware
 
 ATLAS = "/home/ops/.local/bin/atlas"
@@ -18,7 +18,7 @@ REGISTRY_URL = "https://registry.alflag.org"
 GROUP_NAMES = EXTRA_GROUPS | {item.group for item in COMPONENTS.values() if item.group} | {
     "all", "default", "ungrouped", "localhost", "os_ubuntu", "control_plane_nodes",
     "platform_lxc", "platform_vm", "platform_physical", "provider_proxmox",
-    "zabbix_remote_targets", "zabbix_network_devices", *ZONES,
+    "zabbix_remote_targets", "zabbix_network_devices", *ROUTED_ZONES,
 }
 
 
@@ -114,9 +114,9 @@ class LXCReplacement:
         )
 
 
-def addresses(servers):
+def addresses(servers, devices):
     """Reserve addresses across the whole inventory, including unmanaged devices."""
-    result = {name: values["ansible_host"] for name, values in DEVICES.items()}
+    result = dict(devices)
     vmids = set()
     resolvers = set(RESOLVERS)
     for server in servers:

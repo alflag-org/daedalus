@@ -10,11 +10,12 @@ from inventories.default.assignments import Assignment
 from inventories.default.components import COMPONENTS
 from inventories.default.machines import Guest, Server
 from inventories.default.placements import Placement
+from inventories.default.providers import Cluster, Hardware
 
 
 @dataclass(frozen=True, kw_only=True)
 class Recipe(TalosRecipe):
-    machine: Callable[[Placement], Server]
+    machine: Callable[[Placement, Cluster | Hardware], Server]
     assignments: tuple[Assignment, ...]
     routes: dict[str, Route | HAProxyBinding] = field(default_factory=dict)
 

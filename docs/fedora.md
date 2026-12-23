@@ -9,7 +9,7 @@ Daedalus configures the guest over SSH. Keep Proxmox nodes out of the managed gu
 ## Allocate capacity
 
 Declare each [provider](../inventories/default/providers.py) once. A Registry
-source and scope select its connection and network settings. Each Proxmox
+source and scope select its connection, bridge and Registry location. Each Proxmox
 cluster owns its VMIDs, including container and template IDs. Names and IP
 addresses must be unique across the site. Account for devices that configure
 their own IP.
@@ -75,9 +75,10 @@ Check availability first. Only `host-ctl create app02` can use this pending
 placement. Remove it after successful registration. A registered machine can
 be reconfigured without a plan.
 
-The controller derives the prefix, gateway and production resolver addresses
-from the provider's zones and resolver names and the addresses in Registry.
-Providers inherit the [site network](../inventories/default/network.py) by default. Keep
+For a planned VM, select the VLAN by its lower-case name in `Placement.zone`
+(default `infra`). For a registered host, the assigned IP's prefix selects the
+VLAN. The controller resolves the provider's [resolver names](../inventories/default/network.py)
+to registered addresses. Keep
 the operator's Cloud-Init key at `~/.ssh/infra.pub` stable. Review DNS
 publication and cluster membership before applying shared roles.
 
@@ -96,8 +97,16 @@ Use the existing device, VM, interface and IP address records. Set
 their configured hardware scope and their UUID. Attach one assigned IPv4
 address to the managed interface.
 For a Fedora container, record its MAC on that interface. Only names with a numeric suffix and a matching family are selected. Incomplete or ambiguous addresses on managed machines stop
-inventory resolution. A service run uses one set of resolved placements
-across its preflight and all Ansible components.
+inventory resolution. Each `provision` run uses the same resolved hosts and
+networks for preflight and every Ansible component.
+
+Use the location slug configured on the provider. Register a unique VLAN name
+within that location and link its IPv4 prefix to the VLAN. A routed VLAN
+needs one assigned gateway IP on that prefix. Set the IP description to
+`Default gateway for NAME (VLAN VID).` using the exact VLAN name and numeric
+ID. Keep the description in sync when renaming or renumbering a VLAN.
+The controller rejects missing or ambiguous gateways without guessing an
+address. Ansible and Talos use the same prefix, gateway and VLAN ID.
 
 Register the exact network prefix in the correct location before creating a VM.
 The [allocation adapter](../scripts/global_registry.py) reserves its IP before

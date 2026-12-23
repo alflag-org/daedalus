@@ -19,6 +19,7 @@ from inventories.default.assignments import Assignment, FOUNDATION
 from inventories.default.placements import Placement, physical, ubuntu
 from inventories.default.providers import PROVIDERS, Cluster, provider_index
 from inventories.default.recipe import Recipe
+from scripts.global_registry import Snapshot
 
 
 class SecretExecutionTests(unittest.TestCase):
@@ -127,7 +128,7 @@ class SecretExecutionTests(unittest.TestCase):
             call(child.pid, signal.SIGTERM), call(child.pid, signal.SIGKILL),
         ])
 
-    @patch.object(provision, "read_placements", return_value=[])
+    @patch.object(provision, "read_inventory", return_value=Snapshot([], {}, {}, {}))
     def test_dry_run_does_not_prompt_for_one_shot_credentials(self, placements):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'required.yml'
@@ -147,7 +148,8 @@ class SecretExecutionTests(unittest.TestCase):
 class RecipeTargetTests(unittest.TestCase):
     def setUp(self):
         directory = self.enterContext(tempfile.TemporaryDirectory())
-        self.read = self.enterContext(patch.object(provision, "read_placements", return_value=[]))
+        self.enterContext(patch.dict(PROVIDERS, clear=True))
+        self.read = self.enterContext(patch.object(provision, "read_inventory", return_value=Snapshot([], {}, {}, {})))
         self.enterContext(patch.object(provision, "LOCK", Path(directory) / "operation.lock"))
 
     def test_empty_service_cannot_fall_back_to_an_inherited_inventory(self):
@@ -157,7 +159,8 @@ class RecipeTargetTests(unittest.TestCase):
         ), patch.object(provision, "read_targets") as read, redirect_stderr(io.StringIO()):
             self.assertEqual(provision.main(["--service", "workers"]), 2)
             read.assert_not_called()
-            self.assertEqual(provision.environment([])[provision.SNAPSHOT], "[]")
+            exported = provision.environment(self.read.return_value)[provision.SNAPSHOT]
+            self.assertEqual(Snapshot.load(exported), self.read.return_value)
 
     def test_manual_run_refuses_an_active_recipe_before_resolving_anything(self):
         with exclusive(provision.LOCK), patch.object(provision, "read_targets") as read, redirect_stderr(io.StringIO()):
@@ -200,7 +203,7 @@ class RecipeTargetTests(unittest.TestCase):
             provision, "guest_uuid", return_value=identity
         ) as observe, patch.object(provision, "run", side_effect=[0, 4]) as run, redirect_stdout(io.StringIO()):
             self.assertEqual(provision.main(["worker", "--dry-run"]), 4)
-        observe.assert_called_once_with("worker", [])
+        observe.assert_called_once_with("worker", self.read.return_value)
         steps = [step.kwargs["transient"] for step in run.call_args_list]
         self.assertEqual([step["recipe_component"] for step in steps], ["foundation", "dns-recursive"])
         for step, invocation in zip(steps, run.call_args_list):
@@ -209,13 +212,15 @@ class RecipeTargetTests(unittest.TestCase):
 
     def test_service_prepares_all_members_then_stops_before_the_next_member_on_failure(self):
         recipe = Recipe(machine=ubuntu, assignments=(FOUNDATION, Assignment("workers", ("applications",)),))
-        provider = Cluster(alias="lab", cluster="demo", url="https://lab.example", bridge="vmbr0")
+        provider = Cluster(alias="lab", cluster="demo", location="lab", url="https://lab.example", bridge="vmbr0")
         self.enterContext(patch.dict(PROVIDERS, provider_index(provider)))
-        self.read.return_value = [Placement("worker01", "192.0.2.1", 110, scope="demo"),
-                                  Placement("worker02", "192.0.2.2", 111, scope="demo")]
+        self.read.return_value = Snapshot([
+            Placement("worker01", "192.0.2.1", 110, scope="demo"),
+            Placement("worker02", "192.0.2.2", 111, scope="demo"),
+        ], {"lab": {}}, {}, {})
         targets = {
             host.name: dict(platform="ubuntu", address=host.address, components=recipe.components)
-            for host in self.read.return_value
+            for host in self.read.return_value.placements
         }
         with patch.dict(provision.RECIPES, {"worker": recipe}), patch.object(
             provision, "read_targets", return_value=targets

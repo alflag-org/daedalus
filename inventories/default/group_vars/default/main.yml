@@ -11,6 +11,9 @@ network_primary_fqdn: "{{ inventory_hostname }}.srv.alflag.internal"
 os_distribution: Fedora
 
 network_ipv4_address: "{{ ansible_host }}"
+network_vlan_id: "{{ network_zones[network_zone].vlan_id }}"
+network_cidr: "{{ network_zones[network_zone].cidr }}"
+network_gateway: "{{ network_zones[network_zone].gateway }}"
 network_prefix_length: "{{ network_cidr.split('/')[1] | int }}"
 network_address: "{{ network_ipv4_address }}/{{ network_prefix_length }}"
 network_dns_resolvers: "{{ network_dns_resolver_hosts | map('extract', hostvars, 'ansible_host') | list }}"

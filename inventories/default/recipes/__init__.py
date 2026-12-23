@@ -29,7 +29,7 @@ def family(name):
     return match[1] if match else None
 
 
-def members(placements):
+def members(placements, providers):
     by_family = {key: [] for key in RECIPES}
     for host in placements:
         key = family(host.name)
@@ -41,7 +41,7 @@ def members(placements):
     for key, hosts in by_family.items():
         recipe = RECIPES[key]
         for host in sorted(hosts, key=lambda item: item.name):
-            server = recipe.machine(host)
+            server = recipe.machine(host, host.provider(providers))
             recipe.check_placement(server)
             result.append((server, recipe))
     return result

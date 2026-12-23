@@ -4,14 +4,15 @@ from dataclasses import dataclass, field
 
 from talos import ManagedProvider, ProxmoxProvider, Template
 
-from inventories.default.network import RESOLVERS, ZONES
+from inventories.default.network import RESOLVERS
 
 
 @dataclass(frozen=True, kw_only=True)
 class Cluster(ProxmoxProvider):
     bridge: str
+    location: str
     tagged: bool = True
-    zones: dict = field(default_factory=lambda: ZONES)
+    zones: dict = field(default_factory=dict)
     resolvers: tuple[str, ...] = RESOLVERS
 
     def image(self, name):
@@ -24,7 +25,8 @@ class Cluster(ProxmoxProvider):
 @dataclass(frozen=True, kw_only=True)
 class Hardware(ManagedProvider):
     source_scope: str
-    zones: dict = field(default_factory=lambda: ZONES)
+    location: str
+    zones: dict = field(default_factory=dict)
     resolvers: tuple[str, ...] = RESOLVERS
 
 
@@ -52,9 +54,9 @@ def fedora45(*, node, storage, import_storage, vmid):
 
 PROVIDERS = provider_index(
     Cluster(
-        alias="proxmox", cluster="kng01-pve", url="https://proxmox.access.internal:8006",
+        alias="proxmox", cluster="kng01-pve", location="kng01", url="https://proxmox.access.internal:8006",
         tls_server_name="proxmox.alflag.org", bridge="vmbr0",
         templates=(fedora45(node="kng01-pve01", storage="local-lvm", import_storage="local", vmid=9002),),
     ),
-    Hardware(alias="physical", source_scope="kng01-pve", hosts=()),
+    Hardware(alias="physical", source_scope="kng01-pve", location="kng01", hosts=()),
 )

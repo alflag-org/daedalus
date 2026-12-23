@@ -1,4 +1,5 @@
 ---
+ansible_user: manager
 zabbix_snmp_authprotocol: 1
 zabbix_snmp_auth_passphrase: "{{ zabbix_snmp_at_x510_auth_passphrase }}"
 zabbix_snmp_priv_passphrase: "{{ zabbix_snmp_at_x510_priv_passphrase }}"

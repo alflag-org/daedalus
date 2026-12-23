@@ -3,7 +3,7 @@
 zabbix_http_checks:
   - host: game-control01
     name: GameAP API health
-    url: http://10.10.20.63:8025/api/health
+    url: "http://{{ hostvars['game-control01'].ansible_host }}:8025/api/health"
     required: '"status"\s*:\s*"ok"'
 
 # GameAP declares this installed server; uptime intent is separate from observation.

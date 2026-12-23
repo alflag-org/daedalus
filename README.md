@@ -3,7 +3,8 @@
 Daedalus provides three Atlas commands. `provision` applies a service recipe
 to existing hosts. `host-ctl` and `image-ctl` use the [Talos library](https://github.com/alflag-org/talos)
 to manage hosts and images. All three use [Global Registry](docs/fedora.md#global-registry) for host
-membership and the [Python inventory](inventories/default/) for recipes.
+membership and network data. The [Python inventory](inventories/default/)
+selects the recipe for each member.
 
 ## Set up
 
@@ -148,8 +149,8 @@ considerations. The [cleanup playbook](playbooks/operations/resource-cleanup.yml
 applies declared retired-resource removals; inspect the inventory declarations
 before running it. Removing a host from inventory does not destroy the machine.
 
-Review [network assignments](inventories/default/network.py)
-alongside the [service recipes](inventories/default/recipes/). Keep application settings in Ansible group and host variables.
+Review [network assignments in Global Registry](docs/fedora.md#global-registry)
+alongside the [family recipes](inventories/default/recipes/). Keep application settings in Ansible group and host variables.
 
 Use `host-ctl ACTION HOST` for a declared [Fedora host](docs/fedora.md).
 The Registry source and scope select the [provider](inventories/default/providers.py).

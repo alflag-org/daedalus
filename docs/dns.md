@@ -3,7 +3,10 @@
 Use [dns.yml](../inventories/default/group_vars/default/dns.yml) to publish an
 unmanaged device or service without registering it as an Ansible host. Static
 records are applied by the existing authoritative DNS role alongside records
-generated from inventory. Editing the file alone does not update DNS servers.
+generated from inventory. For a device in Global Registry, set the DNS name
+on the assigned IPv4 address attached to its interface. Select which names
+to publish in `access.internal` by referencing `registry_dns['name.access.internal']`
+in the record's value. Editing the file alone does not update DNS servers.
 
 ## Managed zones and record sources
 
@@ -27,8 +30,8 @@ reverse zones. Static records have no effect on host membership or deployment.
 
 Reverse zones are generated from the configured network CIDRs by
 [network_reverse_zones](../filter_plugins/network.py), which expands supported
-IPv4 networks into `/24` reverse zones. Their addresses and scope remain defined
-in inventory rather than in the static record file.
+IPv4 networks into `/24` reverse zones. Global Registry supplies the prefixes.
+The authoritative inventory selects which networks to publish.
 
 `mysql-shared-primary` and `mysql-shared-replica` in the runtime MySQL zone are
 reserved for CNAMEs selected from live ReplicaSet status. The existing runtime
