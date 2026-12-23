@@ -1,0 +1,163 @@
+data_dir: {{ vector_data_dir }}
+timezone: UTC
+sources:
+  journal:
+    type: journald
+    current_boot_only: false
+    since_now: true
+    remap_priority: true
+    exclude_units: [vector.service]
+  files:
+    type: file
+    include:
+      - /var/lib/atlas/logs/runs.jsonl
+      - /var/log/atlas/*.log
+      - /var/log/atlas/*/app.log
+{% for path in vector_file_logs %}
+      - {{ path | to_json }}
+{% endfor %}
+    fingerprint:
+      strategy: device_and_inode
+    rotate_wait_secs: 300
+  heartbeat:
+    type: exec
+    mode: scheduled
+    scheduled:
+      exec_interval_secs: 60
+    command: [/usr/bin/echo, "Vector heartbeat"]
+    include_stderr: false
+    clear_environment: true
+  metrics:
+    type: internal_metrics
+    scrape_interval_secs: 15
+{% if vector_aggregator %}
+{% for peer in vector_agents %}
+  peer_{{ peer | replace('-', '_') }}:
+    type: vector
+    address: "{{ ansible_host }}:{{ hostvars[peer].vector_receiver_port }}"
+    tls:
+      enabled: true
+      verify_certificate: true
+      ca_file: /etc/vector/tls/ca.pem
+      crt_file: /etc/vector/tls/host.pem
+      key_file: /etc/vector/tls/host.key
+{% endfor %}
+{% for protocol in ['tcp', 'udp'] %}
+  syslog_{{ protocol }}:
+    type: syslog
+    mode: {{ protocol }}
+    address: "{{ ansible_host }}:514"
+{% endfor %}
+{% endif %}
+
+transforms:
+  local:
+    type: remap
+    inputs: [journal, files, heartbeat]
+    drop_on_error: true
+    source: |
+      kind = if exists(.file) { "file" } else if .source_type == "exec" { "heartbeat" } else { "journald" }
+      . = {
+        "kind": kind, "message": .message, "timestamp": .timestamp, "file": .file,
+        "service": .SYSLOG_IDENTIFIER || ._SYSTEMD_UNIT, "severity": .PRIORITY,
+        "unit": ._SYSTEMD_UNIT, "pid": ._PID, "transport": ._TRANSPORT
+      }
+{% if vector_aggregator %}
+      .host = "{{ inventory_hostname }}"
+      .zone = "{{ network_zone }}"
+{% for peer in vector_agents %}
+  from_{{ peer | replace('-', '_') }}:
+    type: remap
+    inputs: [peer_{{ peer | replace('-', '_') }}]
+    drop_on_error: true
+    source: |
+      if !is_log() { abort }
+      .host = "{{ peer }}"
+      .zone = "{{ hostvars[peer].network_zone }}"
+{% endfor %}
+  devices:
+    type: remap
+    inputs: [syslog_tcp, syslog_udp]
+    drop_on_error: true
+    source: |
+      devices = {
+{% for device, address in vector_syslog_sources.items() %}
+        "{{ address }}": "{{ device }}",
+{% endfor %}
+      }
+      sender = get!(devices, [string!(.source_ip)])
+      if !is_string(sender) { abort }
+      . = {
+        "kind": "syslog", "host": sender, "timestamp": .timestamp, "message": .message,
+        "service": .appname, "severity": .severity, "facility": .facility, "source_ip": .source_ip,
+        "pid": .procid, "reported_host": .hostname
+      }
+  normalize:
+    type: remap
+    inputs:
+      - local
+      - devices
+{% for peer in vector_agents %}
+      - from_{{ peer | replace('-', '_') }}
+{% endfor %}
+    drop_on_error: true
+    source: |
+      .location = "{{ registry_location }}"
+{{ lookup('ansible.builtin.file', role_path ~ '/files/normalize.vrl') | indent(6, true) }}
+  last_seen:
+    type: log_to_metric
+    inputs: [normalize]
+    metrics:
+      - type: gauge
+        name: last_received_seconds
+        namespace: central
+        field: received_unix
+        tags:
+          sender: "{% raw %}{{ host }}{% endraw %}"
+{% endif %}
+  counters:
+    type: filter
+    inputs: [metrics]
+    condition: >-
+      includes(["buffer_size_bytes", "buffer_max_size_bytes", "component_errors_total",
+                "component_discarded_events_total", "component_received_events_total", "component_sent_events_total"], .name)
+sinks:
+  monitoring:
+    type: prometheus_exporter
+    address: "127.0.0.1:9598"
+    flush_period_secs: 600
+    inputs:
+      - counters
+{% if vector_aggregator %}
+      - last_seen
+  central:
+    type: file
+    inputs: [normalize]
+    base_dir: /var/log/central
+    path: "{% raw %}/var/log/central/{{ received_day }}/{{ host }}/{{ received_hour }}.jsonl{% endraw %}"
+    encoding:
+      codec: json
+      except_fields: [received_day, received_hour, received_unix]
+    framing:
+      method: newline_delimited
+    idle_timeout_secs: 30
+{% else %}
+  forward:
+    type: vector
+    inputs: [local]
+    address: "https://{{ hostvars[vector_collector].ansible_host }}:6000"
+    tls:
+      enabled: true
+      server_name: "{{ vector_collector }}"
+      verify_certificate: true
+      verify_hostname: true
+      ca_file: /etc/vector/tls/ca.pem
+      crt_file: /etc/vector/tls/host.pem
+      key_file: /etc/vector/tls/host.key
+{% endif %}
+    acknowledgements:
+      enabled: true
+    buffer:
+      type: disk
+      max_size: {{ vector_buffer_bytes }}
+      when_full: block

@@ -1,0 +1,12 @@
+---
+- name: Verify the registered listener addresses
+  ansible.builtin.import_tasks: validate.yml
+
+- name: Require the mounted log volume
+  ansible.builtin.command:
+    argv: [findmnt, --mountpoint, /var/log/central, --source, "UUID={{ vector_filesystem_uuid }}"]
+  changed_when: false
+  check_mode: false
+
+- name: Refresh the listener mappings and normalized pipeline
+  ansible.builtin.import_tasks: pipeline.yml

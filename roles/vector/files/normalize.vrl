@@ -1,0 +1,88 @@
+received = now()
+event_time = .timestamp
+msg = to_string(.message) ?? encode_json(.message)
+source = string!(.kind)
+service = .service
+severity = .severity
+attrs = compact({
+  "unit": .unit, "pid": .pid, "transport": .transport, "file": .file,
+  "source_ip": .source_ip, "reported_host": .reported_host, "facility": .facility
+})
+
+if source == "file" {
+  # The file source timestamp is the time of the read, not the event.
+  event_time = null
+  path = string!(.file)
+  if path == "/var/lib/atlas/logs/runs.jsonl" {
+    source = "atlas"
+    run, err = parse_json(msg)
+    if err == null && is_object(run) {
+      event_time = parse_timestamp(run.timestamp, format: "%+") ?? null
+      service = run.program
+      severity = if run.exit_code == 0 { "info" } else { "error" }
+      msg = (to_string(run.command) ?? "command") + " exited with status " + (to_string(run.exit_code) ?? "unknown")
+      attrs = compact({
+        "command": run.command, "exit_code": run.exit_code, "duration_ms": run.duration_ms,
+        "run_id": run.run_id, "operation_id": run.operation_id, "parent_run_id": run.parent_run_id,
+        "user": run.user, "host_id": run.host_id, "timed_out": run.timed_out
+      })
+    } else {
+      msg = "Malformed Atlas run record"
+      attrs.parse_failed = true
+    }
+  } else if starts_with(path, "/var/log/atlas/") {
+    source = "atlas"
+    fields = parse_regex(msg, r'^(?P<time>\S+) (?P<level>[A-Z]+) (?P<logger>\S+) (?P<text>.*)$') ?? {}
+    event_time = parse_timestamp(fields.time, format: "%+") ?? null
+    severity = fields.level
+    service = fields.logger
+    msg = fields.text || msg
+  } else if starts_with(path, "/var/log/mysql/") {
+    service = "mysqld"
+    fields = parse_regex(msg, r'^(?P<time>\S+) \d+ \[(?P<level>[^\]]+)\]') ?? {}
+    event_time = parse_timestamp(fields.time, format: "%+") ?? null
+    severity = fields.level
+  } else if starts_with(path, "/var/log/caddy/") {
+    service = "caddy"
+    access = parse_json(msg) ?? {}
+    epoch, invalid = to_int(access.ts)
+    if access.ts != null && invalid == null {
+      event_time = from_unix_timestamp(epoch) ?? null
+    }
+    severity = access.level
+    attrs.method = access.request.method
+    attrs.status = access.status
+    msg = to_string(access.msg) ?? "Caddy access"
+  }
+} else if source == "heartbeat" {
+  service = "vector"
+  severity = "info"
+} else if source == "journald" && service == "daedalus-operation" {
+  op = parse_json(msg) ?? {}
+  if is_object(op) && is_string(op.target_host) {
+    attrs.target_host = op.target_host
+    attrs.run_id = op.run_id
+    attrs.command = op.command
+    attrs.action = op.action
+    source = "atlas"
+    service = "daedalus"
+    msg = "Daedalus operation"
+  }
+}
+
+if !is_timestamp(event_time) {
+  event_time = received
+  attrs.timestamp_fallback = true
+}
+. = {
+  "schema_version": 1, "timestamp": event_time, "received_at": received,
+  "location": .location, "host": .host, "zone": .zone, "source": source,
+  "service": service, "severity": severity, "message": msg, "attributes": attrs,
+  "received_day": format_timestamp!(received, format: "%Y/%m/%d", timezone: "UTC"),
+  "received_hour": format_timestamp!(received, format: "%H", timezone: "UTC"),
+  "received_unix": to_unix_timestamp(received)
+}
+if is_string(.severity) { .severity = downcase!(.severity) }
+if .zone == null { del(.zone) }
+if .severity == null { del(.severity) }
+if .service == null { del(.service) }

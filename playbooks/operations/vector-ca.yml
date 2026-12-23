@@ -1,0 +1,16 @@
+---
+- name: Initialize the site CA for Vector transport
+  hosts: control_plane_nodes
+  gather_facts: false
+  tasks:
+    - name: Require the configured controller
+      ansible.builtin.assert:
+        that:
+          - groups['control_plane_nodes'] == [inventory_hostname]
+          - ansible_host_key_checking | bool
+          - ansible_connection | default('ssh') == 'ssh'
+
+    - name: Prepare the signer on the controller
+      ansible.builtin.include_role:
+        name: vector
+        tasks_from: authority

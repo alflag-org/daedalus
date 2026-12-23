@@ -1,0 +1,48 @@
+---
+- name: Validate the private receiver mappings before activation
+  ansible.builtin.template:
+    src: ingress.nft.j2
+    dest: /etc/vector/ingress.nft
+    owner: root
+    group: root
+    mode: "0640"
+    validate: /usr/sbin/nft --check --file %s
+  register: vector_ingress
+
+- name: Install the collector ingress service
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/vector-ingress.service
+    content: |
+      [Unit]
+      Description=Vector receiver access by registered source address
+      Before=vector.service
+      After=network.target nftables.service
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/sbin/nft --file /etc/vector/ingress.nft
+      ExecReload=/usr/sbin/nft --file /etc/vector/ingress.nft
+      [Install]
+      WantedBy=multi-user.target
+    owner: root
+    group: root
+    mode: "0644"
+  register: vector_ingress_unit
+
+- name: Check for missing receiver mappings after a firewall reset
+  ansible.builtin.command:
+    argv: [/usr/sbin/nft, list, table, inet, vector_ingress]
+  environment:
+    LC_ALL: C
+  register: vector_table
+  changed_when: vector_table.rc != 0
+  failed_when: vector_table.rc != 0 and 'No such file or directory' not in vector_table.stderr
+  check_mode: false
+
+- name: Ensure only authorized addresses can reach Vector before it starts
+  ansible.builtin.systemd_service:
+    name: vector-ingress
+    enabled: true
+    state: "{{ 'reloaded' if vector_ingress.changed or vector_table.changed or vector_ingress_unit.changed else 'started' }}"
+    daemon_reload: "{{ vector_ingress_unit.changed }}"
+  when: not ansible_check_mode

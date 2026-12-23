@@ -1,0 +1,48 @@
+---
+- name: Check for an existing Vector signing identity
+  ansible.builtin.stat:
+    path: "/etc/vector-ca/{{ item }}"
+    get_checksum: false
+  loop: [ca.key, ca.pem]
+  register: vector_signer
+
+- name: Refuse partial or unprotected CA material
+  ansible.builtin.assert:
+    that:
+      - vector_signer.results[0].stat.exists == vector_signer.results[1].stat.exists
+      - not item.stat.exists or (item.stat.isreg and item.stat.uid == 0 and item.stat.mode == '0600')
+  loop: "{{ vector_signer.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Restrict access to the Vector CA
+  ansible.builtin.file:
+    path: /etc/vector-ca
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Create the site signing identity once
+  ansible.builtin.shell: |
+    umask 077
+    openssl req -x509 -new -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -noenc \
+      -days 3650 -subj '/CN=Daedalus Vector CA' -addext 'basicConstraints=critical,CA:TRUE,pathlen:0' \
+      -addext 'keyUsage=critical,keyCertSign,cRLSign' -keyout /etc/vector-ca/ca.key -out /etc/vector-ca/ca.pem
+  args:
+    creates: /etc/vector-ca/ca.key
+  no_log: true
+
+- name: Verify the issuer before accepting requests
+  ansible.builtin.shell: |
+    set -euo pipefail
+    cd /etc/vector-ca
+    openssl x509 -in ca.pem -checkend 31622400 -noout
+    openssl verify -check_ss_sig -CAfile ca.pem ca.pem
+    cmp <(openssl pkey -in ca.key -pubout) <(openssl x509 -in ca.pem -pubkey -noout)
+  args:
+    executable: /usr/bin/bash
+  changed_when: false
+  check_mode: false
+  no_log: true
+  when: not ansible_check_mode or vector_signer.results[0].stat.exists

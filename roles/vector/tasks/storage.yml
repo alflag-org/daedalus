@@ -1,0 +1,37 @@
+---
+# Initialization is a separate operation on a newly allocated device. Never
+# format a volume or select a replacement disk during convergence.
+- name: Verify disk identity, mount source and any existing contents
+  ansible.builtin.shell: |
+    set -euo pipefail
+    dev="$(readlink -e "/dev/disk/by-uuid/$LOG_UUID")"
+    test -b "$dev"
+    test "$(lsblk -ndro TYPE "$dev")" = disk
+    test "$(lsblk -ndro SERIAL "$dev")" = "$LOG_SERIAL"
+    test "$(blkid -s UUID -o value "$dev")" = "$LOG_UUID"
+    test "$(blkid -s TYPE -o value "$dev")" = ext4
+    path=/var/log/central
+    test ! -L "$path"
+    if mountpoint -q "$path"; then
+        test "$(findmnt -nro MAJ:MIN --mountpoint "$path")" = "$(lsblk -ndro MAJ:MIN "$dev")"
+    else
+        test ! -e "$path" || { test -d "$path" && test -z "$(find "$path" -mindepth 1 -print -quit)"; }
+        test -z "$(lsblk -ndro MOUNTPOINTS "$dev")"
+    fi
+    awk -v source="UUID=$LOG_UUID" '$2=="/var/log/central" && $1!=source {exit 1}' /etc/fstab
+  args:
+    executable: /usr/bin/bash
+  environment:
+    LOG_UUID: "{{ vector_filesystem_uuid }}"
+    LOG_SERIAL: "vector-{{ inventory_hostname }}"
+  changed_when: false
+  check_mode: false
+
+- name: Mount the verified log filesystem independently of the OS
+  ansible.posix.mount:
+    path: /var/log/central
+    src: "UUID={{ vector_filesystem_uuid }}"
+    fstype: ext4
+    opts: nodev,nosuid,noexec,nofail
+    passno: "2"
+    state: mounted

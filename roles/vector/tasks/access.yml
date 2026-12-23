@@ -1,0 +1,71 @@
+---
+- name: Prepare Atlas diagnostics for the operator
+  ansible.builtin.file:
+    path: /var/log/atlas
+    state: directory
+    owner: root
+    group: ops
+    mode: "0770"
+
+- name: Let Vector discover Atlas diagnostics
+  ansible.posix.acl:
+    path: /var/log/atlas
+    etype: user
+    entity: vector
+    permissions: rx
+    state: present
+
+- name: Allow the service to read future Atlas application diagnostics
+  ansible.posix.acl:
+    path: /var/log/atlas
+    etype: user
+    entity: vector
+    permissions: rX
+    default: true
+    state: present
+
+- name: Prepare Atlas run history with the normal operator identity
+  vars:
+    ansible_become: false
+  block:
+    - name: Create the Atlas logs directory when absent
+      ansible.builtin.command:
+        argv: [mkdir, -m, "0755", /var/lib/atlas/logs]
+        creates: /var/lib/atlas/logs
+
+    - name: Initialize the run history without truncating a concurrent append
+      ansible.builtin.shell: |
+        umask 077
+        set -C
+        : > /var/lib/atlas/logs/runs.jsonl
+      args:
+        creates: /var/lib/atlas/logs/runs.jsonl
+
+- name: Find existing Atlas application files
+  ansible.builtin.find:
+    paths: /var/log/atlas
+    patterns: "*.log"
+    file_type: file
+    recurse: true
+    depth: 2
+  register: vector_atlas_logs
+
+- name: Grant traversal only on private service log directories
+  ansible.posix.acl:
+    path: "{{ item }}"
+    etype: user
+    entity: vector
+    permissions: x
+    state: present
+    follow: false
+  loop: "{{ (vector_file_logs + (vector_atlas_logs.files | map(attribute='path') | list)) | map('dirname') | unique | difference(['/var/log/atlas']) }}"
+
+- name: Grant read access only to selected files
+  ansible.posix.acl:
+    path: "{{ item }}"
+    etype: user
+    entity: vector
+    permissions: r
+    state: present
+    follow: false
+  loop: "{{ ['/var/lib/atlas/logs/runs.jsonl'] + (vector_atlas_logs.files | map(attribute='path') | list) + vector_file_logs }}"

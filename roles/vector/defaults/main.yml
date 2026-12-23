@@ -1,0 +1,21 @@
+---
+vector_version: 0.64.0
+vector_sha256: d84f6c3bf3faa3e07ab9af4149ebf68428ec062d197851078070a87d3895615b
+vector_binary_sha256: 43222c89bd6ef8471a57975959d338499cbda386e88ef3b43f1532e201d557f3
+vector_release: "/opt/vector-{{ vector_version }}"
+vector_binary: "{{ vector_release }}/bin/vector"
+vector_aggregator: "{{ 'svc_vector_aggregator' in group_names }}"
+vector_collectors: >-
+  {{ groups.get('svc_vector_aggregator', []) | map('extract', hostvars)
+     | selectattr('registry_location', 'equalto', registry_location)
+     | map(attribute='inventory_hostname') | list }}
+vector_collector: "{{ vector_collectors | first }}"
+vector_agents: >-
+  {{ groups.get('svc_vector_agent', []) | map('extract', hostvars)
+     | selectattr('registry_location', 'equalto', registry_location)
+     | map(attribute='inventory_hostname') | sort }}
+vector_issuer: "{{ groups['control_plane_nodes'] | first }}"
+vector_data_dir: "{{ '/var/log/central/.vector' if vector_aggregator else '/var/lib/vector' }}"
+vector_buffer_bytes: "{{ 4294967296 if vector_aggregator else 536870912 }}"
+vector_syslog_sources: {}
+vector_file_logs: []
