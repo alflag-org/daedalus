@@ -86,9 +86,12 @@ For example, `app01` and `app02` both use [app.py](inventories/default/recipes/a
 The recipe lists machine settings and ordered [assignments](inventories/default/assignments/).
 Talos runs the same [host lifecycle](https://github.com/alflag-org/talos/blob/master/docs/recipes.md#host-lifecycle) for every family. Inspect `recipe_family`
 and `recipe_components` with `inventories/default/hosts.py --host app01`.
-The same output shows ordered component playbooks in `recipe.apply`, with
-`null` for a shared step, and memberships for separate operations in
-`recipe.groups_only`. Controller setup is separate. This lookup only reads Registry.
+Read `recipe.apply` for the ordered playbooks and their target groups. A
+`null` service means a shared step. The same output shows VM settings,
+host flags, the assigned network and memberships for separate operations
+in `recipe.groups_only`. The controller has inventory assignments but an
+empty apply list. Use `recipe.controller_setup` for its setup playbook.
+This lookup only reads Registry.
 
 - `provision app01 --dry-run` selects the complete recipe on one registered host.
 - `provision --service app --dry-run` selects just that service on each matching

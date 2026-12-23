@@ -102,6 +102,10 @@ class SiteTests(TestCase):
         self.assertEqual((target.vm.address, target.vm.gateway), ("192.0.2.10/24", "192.0.2.1"))
         self.assertEqual(target.vm.dns, ("192.0.2.2", "192.0.2.3"))
         self.assertTrue(attrs["services_gameap_daemon_install_only"])
+        plan = describe(self.guest, self.daemon)
+        self.assertEqual(plan["vm"]["cores"], target.vm.cores)
+        self.assertEqual(plan["apply"][1]["group"], "svc_gameap_daemon")
+        self.assertTrue(all(attrs[flag] for flag in plan["host_flags"]))
         self.assertNotIn(key, str(data))
         self.assertNotIn("worker", data["os_ubuntu"]["hosts"])
 

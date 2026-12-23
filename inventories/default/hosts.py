@@ -20,19 +20,32 @@ SNAPSHOT = "DAEDALUS_INVENTORY"
 
 def describe(server, recipe):
     """Expose what provision runs and what only selects explicit playbooks."""
-    controller = isinstance(server, Guest) and server.controller
     plan = {
+        "platform": server.platform,
+        "zone": server.zone,
+        "host_flags": sorted(recipe.host_flags),
         "apply": [
-            {"component": step, "playbook": f"playbooks/{COMPONENTS[step].path}", "service": item.name}
-            for item in recipe.assignments if not controller for step in item.components
+            {
+                "component": step,
+                "playbook": f"playbooks/{COMPONENTS[step].path}",
+                "group": COMPONENTS[step].group_for(server.platform),
+                "service": item.name,
+            }
+            for item in recipe.assignments for step in item.components
         ],
         "groups_only": [
             {"service": item.name, "groups": list(item.groups)}
             for item in recipe.assignments if item.groups
         ],
     }
-    if controller:
-        plan["controller_setup"] = "playbooks/operations/deploy-controller.yml"
+    if isinstance(server, Guest):
+        plan["vm"] = {
+            "image": server.template.name, "cores": server.cores, "cpu_model": server.cpu_model,
+            "memory_mib": server.memory_mib, "disk_gib": server.disk_gib, "external_scsi1": server.external_scsi1,
+        }
+        if server.controller:
+            plan["apply"] = []
+            plan["controller_setup"] = "playbooks/operations/deploy-controller.yml"
     return plan
 
 
@@ -113,7 +126,7 @@ if __name__ == "__main__":
         attrs = data["_meta"]["hostvars"].get(name, {})
         for server, recipe in selected:
             if server.name == name:
-                attrs["recipe"] = describe(server, recipe)
+                attrs = {"recipe": describe(server, recipe), **attrs}
                 break
         print(json.dumps(attrs, indent=2))
     else:

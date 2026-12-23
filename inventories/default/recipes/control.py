@@ -7,6 +7,7 @@ from inventories.default.assignments import (
 from inventories.default.placements import vm
 from inventories.default.recipe import Recipe
 
+# Controller assignments supply inventory groups only. Use deploy-controller.yml for setup.
 RECIPE = Recipe(
     machine=vm(cores=2, memory_mib=2048, disk_gib=50, cpu_model="x86-64-v3", controller=True),
     assignments=(
