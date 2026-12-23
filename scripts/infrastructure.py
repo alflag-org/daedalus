@@ -11,25 +11,25 @@ from talos import VM, ConfigurationError, Host, Infrastructure, Machine, public_
 from inventories.default.machines import ATLAS, FedoraLXC, Guest, Physical, Ubuntu, addresses
 from inventories.default.network import network
 from inventories.default.placements import STAGING
-from inventories.default.providers import PROVIDERS, Cluster
-from inventories.default.recipes import members
-from scripts.global_registry import allocation_policy, read_placements
+from inventories.default.providers import Cluster
+from scripts.global_registry import allocation_policy, read_inventory
 
 LOCK = get_paths().var / "daedalus.lock"
 OPERATOR_KEY = Path.home() / ".ssh/infra.pub"
 
 
-def build(placements=None):
-    selected = members(read_placements() if placements is None else placements)
-    return infrastructure(PROVIDERS.values(), selected, OPERATOR_KEY, staging=STAGING)
+def build(snapshot=None):
+    if snapshot is None:
+        snapshot = read_inventory()
+    staging = [replace(item, provider=snapshot.providers["proxmox", item.provider.cluster]) for item in STAGING]
+    return infrastructure(snapshot.providers.values(), snapshot.members, OPERATOR_KEY,
+                          devices=snapshot.devices, staging=staging)
 
 
 def build_host_operations(action, host):
     # Validate all reservations before excluding the controller from power operations.
-    placements = read_placements(action=action, target=host)
-    selected = members(placements)
-    site = infrastructure(PROVIDERS.values(), selected, OPERATOR_KEY, staging=STAGING)
-    return host_operations(site, selected)
+    snapshot = read_inventory(action=action, target=host)
+    return host_operations(build(snapshot), snapshot.members)
 
 
 def host_operations(site, selected):
@@ -41,7 +41,7 @@ def host_operations(site, selected):
     return Infrastructure(providers, atlas=site.atlas, secrets=site.secrets)
 
 
-def infrastructure(providers, members, key, *, staging=()):
+def infrastructure(providers, members, key, *, devices, staging=()):
     try:
         clusters = [provider for provider in providers if isinstance(provider, Cluster)]
         if any(p.hosts for p in providers) or any(p.containers for p in clusters):
@@ -49,7 +49,7 @@ def infrastructure(providers, members, key, *, staging=()):
         servers = [server for server, _ in members]
         if any(server.provider not in providers for server in servers):
             raise ConfigurationError("machine has no declared provider")
-        ips = addresses(servers)
+        ips = addresses(servers, devices)
         # Existing containers and Ubuntu guests never enter Talos' list of power targets.
         occupied = {(s.provider.cluster, s.vmid) for s in servers if isinstance(s, (FedoraLXC, Ubuntu))}
         if any((item.provider.cluster, item.vmid) in occupied for item in staging) or any(
@@ -102,8 +102,7 @@ if __name__ == "__main__":
     from commands.provision import read_targets
     from inventories.default.hosts import inventory
 
-    placements = read_placements()
-    selected = members(placements)
-    inventory(selected)
-    build(placements)
-    read_targets([server.name for server, _ in selected], placements=placements)
+    snapshot = read_inventory()
+    inventory(snapshot.members, snapshot.devices, snapshot.aliases)
+    build(snapshot)
+    read_targets([server.name for server, _ in snapshot.members], snapshot=snapshot)

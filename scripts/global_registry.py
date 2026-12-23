@@ -1,6 +1,9 @@
-"""Read site membership and independently verify VM allocation evidence."""
+"""Resolve site networks and membership and independently verify VM ownership."""
 
-from ipaddress import ip_address
+from dataclasses import asdict, dataclass, replace
+from functools import cached_property
+from ipaddress import IPv4Address, IPv4Network, ip_address, ip_network
+import json
 import re
 from uuid import UUID
 
@@ -8,11 +11,11 @@ import httpx
 from atlas_core.secrets import load_provider
 from talos import AuthenticationError, OperationError
 
-from inventories.default.machines import REGISTRY_URL
-from inventories.default.network import network
-from inventories.default.placements import PLANNED, Placement
+from inventories.default.machines import GROUP_NAMES, REGISTRY_URL
+from inventories.default.network import ROUTED_ZONES, network
+from inventories.default.placements import PLANNED, STAGING, Placement
 from inventories.default.providers import PROVIDERS
-from inventories.default.recipes import RECIPES, family
+from inventories.default.recipes import RECIPES, family, members
 
 
 def require(condition, message):
@@ -95,12 +98,125 @@ def one(items):
     return matches[0] if matches else None
 
 
+@dataclass(frozen=True)
+class Snapshot:
+    """Normalized Registry inputs shared by Talos and every Ansible subprocess."""
+
+    placements: list[Placement]
+    zones: dict[str, dict]
+    devices: dict[str, str]
+    aliases: dict[str, str]
+
+    @cached_property
+    def providers(self):
+        return {key: replace(provider, zones=self.zones[provider.location]) for key, provider in PROVIDERS.items()}
+
+    @cached_property
+    def members(self):
+        return members(self.placements, self.providers)
+
+    def dump(self):
+        return json.dumps(asdict(self))
+
+    @classmethod
+    def load(cls, text):
+        data = json.loads(text)
+        return cls([Placement(**item) for item in data.pop("placements")], **data)
+
+
+def is_gateway(ip, zone):
+    # The site marks gateway reservations explicitly. A detached IP alone
+    # could also be a VIP or a retained address after interface removal.
+    return ip["description"] == f"Default gateway for {zone['name']} (VLAN {zone['vlan_id']})."
+
+
+def site_networks(api, ips):
+    """Join by Registry IDs. VLAN names are local to one provider location."""
+    wanted = {provider.location for provider in PROVIDERS.values()}
+    locations = {r["id"]: r["slug"] for r in api.rows("locations") if r["slug"] in wanted}
+    require(set(locations.values()) == wanted, "missing provider location")
+    sites = {slug: {} for slug in wanted}
+    vlans = {}
+    for row in api.rows("vlans"):
+        location = locations.get(row["location_id"])
+        if not location:
+            continue
+        name = row["name"].lower()
+        require(name not in sites[location], "ambiguous VLAN name in location")
+        sites[location][name] = dict(name=row["name"], vlan_id=row["vid"])
+        vlans[row["id"]] = (location, name)
+
+    prefixes = {}
+    for row in api.rows("prefixes"):
+        if row["vlan_id"] not in vlans or ip_network(row["cidr"]).version != 4:
+            continue
+        location, name = vlans[row["vlan_id"]]
+        require(locations.get(row["location_id"]) == location, "prefix and VLAN locations differ")
+        zone = sites[location][name]
+        require("cidr" not in zone, "ambiguous IPv4 prefix on VLAN")
+        zone["cidr"] = row["cidr"]
+        prefixes[row["id"]] = (location, name)
+
+    for ip in ips:
+        if ip["prefix_id"] not in prefixes:
+            continue
+        location, name = prefixes[ip["prefix_id"]]
+        zone = sites[location][name]
+        if not is_gateway(ip, zone):
+            continue
+        subnet = IPv4Network(zone["cidr"])
+        address = IPv4Address(ip["address"])
+        require(ip["status"] == "assigned" and address in subnet
+                and address not in (subnet.network_address, subnet.broadcast_address), "invalid gateway address")
+        require("gateway" not in zone, "multiple gateways on one prefix")
+        zone["gateway"] = str(address)
+    for zones in sites.values():
+        for name in zones.keys() & ROUTED_ZONES:
+            require("gateway" in zones[name], f"missing {name} network or gateway")
+    return sites, locations, prefixes
+
+
+def network_devices(devices, interfaces, ips, locations, prefixes):
+    """Only management addresses of switches and routers enter the monitoring group."""
+    endpoints = {}
+    aliases = {}
+    for ip in ips:
+        if ip["status"] != "assigned" or not ip["interface_id"] or ip["prefix_id"] not in prefixes:
+            continue
+        nic = interfaces[ip["interface_id"]]
+        if not nic["device_id"]:
+            continue
+        device = devices[nic["device_id"]]
+        location, zone = prefixes[ip["prefix_id"]]
+        require(locations.get(device["location_id"]) == location, "device and prefix locations differ")
+        if zone == "mgmt" and device["role"] in ("router", "switch"):
+            require(device["id"] not in endpoints, "ambiguous management address")
+            endpoints[device["id"]] = ip["address"]
+        if ip["dns_name"] and ip["dns_name"].endswith(".access.internal"):
+            require(ip["dns_name"] not in aliases, "ambiguous device DNS name")
+            aliases[ip["dns_name"]] = ip["address"]
+    monitored = {}
+    for device in devices.values():
+        if device["location_id"] not in locations or device["role"] not in ("router", "switch"):
+            continue
+        name = device["name"]
+        require(re.fullmatch(r"[a-z][a-z0-9-]{0,62}", name) and name not in GROUP_NAMES
+                and name not in monitored, "invalid or duplicate network device name")
+        require(device["id"] in endpoints, "missing management address")
+        monitored[name] = endpoints[device["id"]]
+    return monitored, aliases
+
+
 def registered(api, *, action=None, target=None):
     """Read only scoped assets. A reservation or a deletion is never an apply target."""
     interfaces = {row["id"]: row for row in api.rows("interfaces")}
+    devices = {row["id"]: row for row in api.rows("devices")}
+    ips = list(api.rows("ip-addresses"))
+    zones, locations, prefixes = site_networks(api, ips)
+    monitored, aliases = network_devices(devices, interfaces, ips, locations, prefixes)
     addresses = {}
     pending = {}
-    for row in api.rows("ip-addresses"):
+    for row in ips:
         marker = (row["description"] or "").split()
         if (len(marker) == 3 and marker[0] == "daedalus"
                 and marker[1] in ("reserved", "deleting") and ("proxmox", marker[2].split("/", 1)[0]) in PROVIDERS):
@@ -111,20 +227,25 @@ def registered(api, *, action=None, target=None):
                     "invalid pending allocation")
             if uid:
                 identifier(uid[0])
-            pending[name] = (marker[1], Placement(name, row["address"], int(vmid), scope=scope))
+            location, zone = prefixes[row["prefix_id"]]
+            require(location == PROVIDERS["proxmox", scope].location, "reservation outside provider location")
+            pending[name] = (marker[1], Placement(name, row["address"], int(vmid), scope=scope, zone=zone))
             continue
         if row["status"] != "assigned" or not row["interface_id"] or ip_address(row["address"]).version != 4:
             continue
         nic = interfaces.get(row["interface_id"])
         require(nic, "interface changed during inventory read")
         owner = ("proxmox", nic["virtual_machine_id"]) if nic["virtual_machine_id"] else ("smbios", nic["device_id"])
-        addresses.setdefault(owner, []).append((row["address"], nic["mac_address"]))
+        addresses.setdefault(owner, []).append((row, nic["mac_address"]))
 
     placements = []
     names = set()
-    for source, scope in PROVIDERS:
-        resource = "virtual-machines" if source == "proxmox" else "devices"
-        for row in api.rows(resource, source=source, source_scope=scope):
+    for (source, scope), provider in PROVIDERS.items():
+        if source == "proxmox":
+            rows = api.rows("virtual-machines", source=source, source_scope=scope)
+        else:
+            rows = (d for d in devices.values() if d["source"] == source and d["source_scope"] == scope)
+        for row in rows:
             require(row["source"] == source and row["source_scope"] == scope, "asset outside requested scope")
             name = row["name"]
             if family(name) not in RECIPES:
@@ -139,14 +260,19 @@ def registered(api, *, action=None, target=None):
                         "pending allocation conflicts with a registered host")
                 continue
             require(binding, "expected an assigned IPv4 address for a managed host")
-            address, mac = binding
+            ip, mac = binding
+            address = ip["address"]
+            location, zone = prefixes[ip["prefix_id"]]
+            require(location == provider.location, "machine outside provider location")
             if source == "smbios":
-                placements.append(Placement(name, address, scope=scope, kind="physical", uuid=identifier(row["source_id"])))
+                placements.append(Placement(name, address, scope=scope, zone=zone, kind="physical",
+                                            uuid=identifier(row["source_id"])))
                 continue
             match = re.fullmatch(r"(qemu|lxc):([1-9][0-9]*)", row["source_id"])
             require(match, "invalid Proxmox source ID")
             kind, vmid = match.groups()
-            placements.append(Placement(name, address, int(vmid), kind, mac if kind == "lxc" else None, scope=scope))
+            placements.append(Placement(name, address, int(vmid), kind, mac if kind == "lxc" else None,
+                                        scope=scope, zone=zone))
 
     if action == "create":
         if target in pending:
@@ -166,10 +292,12 @@ def registered(api, *, action=None, target=None):
         state, placement = pending[target]
         require(state == "deleting", "no deletion in progress")
         placements.append(placement)
-    return placements
+    for item in STAGING:
+        require(not any(ip["address"] == item.address for ip in ips), "staging address already in Registry")
+    return Snapshot(placements, zones, monitored, aliases)
 
 
-def read_placements(*, action=None, target=None):
+def read_inventory(*, action=None, target=None):
     try:
         with client() as session:
             return registered(Registry(session), action=action, target=target)
@@ -209,14 +337,17 @@ class Allocation:
                                 source_id=f"node:{guest.template.node}")
         self.vm_fields = dict(source="proxmox", source_scope=guest.provider.cluster, source_id=f"qemu:{guest.vmid}")
         cidr = str(network(guest.provider.zones, guest.zone, guest.address))
-        prefix = one(p for p in api.rows("prefixes", q=cidr) if p["cidr"] == cidr)
+        location = one(row for row in api.rows("locations") if row["slug"] == guest.provider.location)
+        require(location, "missing provider location")
+        self.location = location["id"]
+        prefix = one(p for p in api.rows("prefixes", q=cidr)
+                     if p["cidr"] == cidr and p["location_id"] == self.location)
         require(prefix, "register the inventory prefix first")
         self.prefix = prefix["id"]
-        self.location = identifier(prefix["location_id"])
-        if prefix["vlan_id"] is not None:
-            vlan = api.request("GET", "vlans", identifier(prefix["vlan_id"]))
-            require(vlan["location_id"] == self.location and vlan["vid"] == guest.provider.zones[guest.zone]["vlan_id"],
-                    "prefix VLAN differs from inventory")
+        require(prefix["vlan_id"], "missing prefix VLAN")
+        vlan = api.request("GET", "vlans", prefix["vlan_id"])
+        require(vlan["location_id"] == self.location and vlan["name"].lower() == guest.zone
+                and vlan["vid"] == guest.provider.zones[guest.zone]["vlan_id"], "prefix VLAN differs from inventory")
         self.node = asset(api, "devices", guest.template.node, self.node_fields)
         if self.node:
             require(self.node["location_id"] == self.location, "node and prefix locations differ")

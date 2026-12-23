@@ -12,7 +12,7 @@ from ansible.vars.manager import VariableManager
 
 from inventories.default.assignments import check_variables
 from inventories.default.assignments.zabbix import AGENT_CHILDREN
-from inventories.default.hosts import current_members, host_entry
+from inventories.default.hosts import current_inventory, host_entry
 from inventories.default.machines import FedoraLXC, Guest, Physical, Ubuntu
 from scripts.global_registry import slot_for
 
@@ -59,7 +59,7 @@ def targets(names, service=None):
     variables = VariableManager(loader=loader, inventory=inventory)
     hostvars = HostVars(inventory, variables, loader)
     groups = inventory.get_groups_dict()
-    members = current_members()
+    members = current_inventory().members
     return {name: select(name, hostvars, groups, members, service) for name in names}
 
 

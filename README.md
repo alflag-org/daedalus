@@ -3,7 +3,8 @@
 Daedalus provides three Atlas commands. `provision` applies a service recipe
 to existing hosts. `host-ctl` and `image-ctl` use the [Talos library](https://github.com/alflag-org/talos)
 to manage hosts and images. All three use [Global Registry](docs/fedora.md#global-registry) for host
-membership and the [Python inventory](inventories/default/) for recipes.
+membership and network data. The [Python inventory](inventories/default/)
+selects the recipe for each member.
 
 ## Set up
 
@@ -85,6 +86,12 @@ For example, `app01` and `app02` both use [app.py](inventories/default/recipes/a
 The recipe lists machine settings and ordered [assignments](inventories/default/assignments/).
 Talos runs the same [host lifecycle](https://github.com/alflag-org/talos/blob/master/docs/recipes.md#host-lifecycle) for every family. Inspect `recipe_family`
 and `recipe_components` with `inventories/default/hosts.py --host app01`.
+Read `recipe.apply` for the ordered playbooks and their target groups. A
+`null` service means a shared step. The same output shows VM settings,
+host flags, the assigned network and memberships for separate operations
+in `recipe.groups_only`. The controller has inventory assignments but an
+empty apply list. Use `recipe.controller_setup` for its setup playbook.
+This lookup only reads Registry.
 
 - `provision app01 --dry-run` selects the complete recipe on one registered host.
 - `provision --service app --dry-run` selects just that service on each matching
@@ -145,8 +152,8 @@ considerations. The [cleanup playbook](playbooks/operations/resource-cleanup.yml
 applies declared retired-resource removals; inspect the inventory declarations
 before running it. Removing a host from inventory does not destroy the machine.
 
-Review [network assignments](inventories/default/network.py)
-alongside the [service recipes](inventories/default/recipes/). Keep application settings in Ansible group and host variables.
+Review [network assignments in Global Registry](docs/fedora.md#global-registry)
+alongside the [family recipes](inventories/default/recipes/). Keep application settings in Ansible group and host variables.
 
 Use `host-ctl ACTION HOST` for a declared [Fedora host](docs/fedora.md).
 The Registry source and scope select the [provider](inventories/default/providers.py).

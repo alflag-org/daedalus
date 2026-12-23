@@ -11,7 +11,6 @@ import sys
 import tempfile
 import warnings
 from contextlib import nullcontext
-from dataclasses import asdict
 from ipaddress import IPv4Address
 from pathlib import Path
 from uuid import UUID
@@ -33,8 +32,8 @@ sys.path.insert(0, str(ROOT))
 from inventories.default.components import COMPONENTS
 from inventories.default.hosts import SNAPSHOT
 from inventories.default.recipe import assignment_targets
-from inventories.default.recipes import RECIPES, members
-from scripts.global_registry import read_placements
+from inventories.default.recipes import RECIPES
+from scripts.global_registry import read_inventory
 from scripts.infrastructure import LOCK, build
 
 REQUIREMENTS = ROOT / "inventories/default/secret-requirements"
@@ -56,7 +55,7 @@ def component_inputs(component, host, address, machine_id, *, ubuntu=False, mac=
         "recipe_host": host,
         "recipe_address": str(IPv4Address(address)),
         "recipe_component": component,
-        "recipe_playbook": f"../components/{spec.playbook}.yml",
+        "recipe_playbook": f"../{spec.path}",
     }
     if mac is not None:
         if ubuntu or machine_id or not re.fullmatch(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}", mac):
@@ -79,10 +78,10 @@ def bin_dir():
     return Path(sys.executable).parent
 
 
-def environment(placements=None):
+def environment(snapshot=None):
     env = {key: value for key, value in os.environ.items() if not key.startswith("ANSIBLE_") and key != SNAPSHOT}
-    if placements is not None:
-        env[SNAPSHOT] = json.dumps([asdict(item) for item in placements])
+    if snapshot is not None:
+        env[SNAPSHOT] = snapshot.dump()
     env.update({
         "PATH": str(bin_dir()) + os.pathsep + env.get("PATH", os.defpath),
         "ANSIBLE_CONFIG": str(ROOT / "ansible.cfg"),
@@ -176,7 +175,7 @@ def resolve(names):
     return resolved
 
 
-def run(playbook, required, arguments, *, resolved=None, transient=None, placements=None):
+def run(playbook, required, arguments, *, resolved=None, transient=None, snapshot=None):
     """Resolve all values, use owner-only volatile storage, and remove it on exit."""
     transient = {} if transient is None else transient
     if any(not isinstance(key, str) or not re.fullmatch(r"[a-z][a-z0-9_]*", key)
@@ -216,7 +215,7 @@ def run(playbook, required, arguments, *, resolved=None, transient=None, placeme
             with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
                 yaml.dump(values, handle, Dumper=SecretDumper)
             del values, resolved
-            env = environment(placements)
+            env = environment(snapshot)
             env["ANSIBLE_LOCAL_TEMP"] = str(Path(directory) / "ansible")
             if "recipe_host" in transient:
                 env["ANSIBLE_HOST_PATTERN_MISMATCH"] = "error"
@@ -259,21 +258,21 @@ def run(playbook, required, arguments, *, resolved=None, transient=None, placeme
             signal.signal(number, handler)
 
 
-def read_targets(hosts, service=None, *, placements):
+def read_targets(hosts, service=None, *, snapshot):
     # Isolate Ansible initialization and its diagnostics from the secret consumer.
     selection = ["--service", service] if service is not None else []
     result = subprocess.run(
-        [bin_dir() / "python", "-m", "scripts.target", *selection, *hosts], cwd=ROOT, env=environment(placements),
+        [bin_dir() / "python", "-m", "scripts.target", *selection, *hosts], cwd=ROOT, env=environment(snapshot),
         check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
     )
     return json.loads(result.stdout)
 
 
-def guest_uuid(host, placements):
-    return running_uuid(build(placements), host)
+def guest_uuid(host, snapshot):
+    return running_uuid(build(snapshot), host)
 
 
-def host_steps(host, target, verified, placements):
+def host_steps(host, target, verified, snapshot):
     ubuntu = target["platform"] == "ubuntu"
     components = target["components"]
     address = target["address"]
@@ -285,7 +284,7 @@ def host_steps(host, target, verified, placements):
             raise ValueError("verified machine does not match the allocation")
         identity = verified.machine_id
     elif target["platform"] == "vm":
-        identity = guest_uuid(host, placements)
+        identity = guest_uuid(host, snapshot)
 
     return [component_inputs(component, host, address, identity, ubuntu=ubuntu, mac=target.get("mac"))
             for component in components]
@@ -295,13 +294,13 @@ def converge(*hosts, service=None, dry_run=False, verified=None):
     """Prepare every member under one lock, then finish one member at a time."""
     for host in hosts:
         check_host(host)
-    placements = read_placements()
+    snapshot = read_inventory()
     if service is not None:
-        hosts = assignment_targets(members(placements)).get(service, ())
+        hosts = assignment_targets(snapshot.members).get(service, ())
         if not hosts:
             raise OperationError("no registered hosts for the selected service")
-    targets = read_targets(hosts, service, placements=placements)
-    steps = [step for host in hosts for step in host_steps(host, targets[host], verified, placements)]
+    targets = read_targets(hosts, service, snapshot=snapshot)
+    steps = [step for host in hosts for step in host_steps(host, targets[host], verified, snapshot)]
     # Resolve the entire selection before changing the first member.
     resolved = resolve(name for _, required, _ in steps for name in required.values())
     mode = "dry-run" if dry_run else "apply"
@@ -309,7 +308,7 @@ def converge(*hosts, service=None, dry_run=False, verified=None):
         host = values["recipe_host"]
         arguments = ["--limit", host] + (["--check"] if dry_run else [])
         print(f"provision: {mode} {host} {values['recipe_component']}", flush=True)
-        status = run(playbook, required, arguments, transient=values, resolved=resolved, placements=placements)
+        status = run(playbook, required, arguments, transient=values, resolved=resolved, snapshot=snapshot)
         if status:
             return status
     return 0
@@ -354,7 +353,7 @@ def main(argv=None):
                 warnings.simplefilter("error", getpass.GetPassWarning)
                 for key in args.prompt_secret:
                     transient[key] = getpass.getpass(f"{key}: ")
-        return run(Path(args.target), required, arguments, transient=transient, placements=read_placements())
+        return run(Path(args.target), required, arguments, transient=transient, snapshot=read_inventory())
     except (AuthenticationError, OperationError) as error:
         print(f"provision: {error}", file=sys.stderr)
         return 2

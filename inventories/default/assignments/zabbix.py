@@ -3,8 +3,8 @@
 from .base import Assignment
 
 
-ZABBIX_AGENT_EXISTING_PSK = Assignment(components=("restored-agent",))
-ZABBIX_AGENT_MANAGED_PSK = Assignment(components=("monitoring",))
+ZABBIX_RESTORED_AGENT = Assignment(components=("restored-agent",))
+ZABBIX_MANAGED_AGENT = Assignment(components=("monitoring",))
 ZABBIX_SERVER = Assignment("zabbix-server", ("zabbix-server",))
 ZABBIX_RECOVERY = Assignment("zabbix-recovery", ("zabbix-recovery",))
 AGENT_CHILDREN = ["svc_zabbix_server", "svc_zabbix_mysql", "svc_zabbix_restored"]

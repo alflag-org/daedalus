@@ -9,7 +9,7 @@ Daedalus configures the guest over SSH. Keep Proxmox nodes out of the managed gu
 ## Allocate capacity
 
 Declare each [provider](../inventories/default/providers.py) once. A Registry
-source and scope select its connection and network settings. Each Proxmox
+source and scope select its connection, bridge and Registry location. Each Proxmox
 cluster owns its VMIDs, including container and template IDs. Names and IP
 addresses must be unique across the site. Account for devices that configure
 their own IP.
@@ -75,9 +75,10 @@ Check availability first. Only `host-ctl create app02` can use this pending
 placement. Remove it after successful registration. A registered machine can
 be reconfigured without a plan.
 
-The controller derives the prefix, gateway and production resolver addresses
-from the provider's zones and resolver names and the addresses in Registry.
-Providers inherit the [site network](../inventories/default/network.py) by default. Keep
+For a planned VM, select the VLAN by its lower-case name in `Placement.zone`
+(default `infra`). For a registered host, the assigned IP's prefix selects the
+VLAN. The controller resolves the provider's [resolver names](../inventories/default/network.py)
+to registered addresses. Keep
 the operator's Cloud-Init key at `~/.ssh/infra.pub` stable. Review DNS
 publication and cluster membership before applying shared roles.
 
@@ -96,8 +97,16 @@ Use the existing device, VM, interface and IP address records. Set
 their configured hardware scope and their UUID. Attach one assigned IPv4
 address to the managed interface.
 For a Fedora container, record its MAC on that interface. Only names with a numeric suffix and a matching family are selected. Incomplete or ambiguous addresses on managed machines stop
-inventory resolution. A service run uses one set of resolved placements
-across its preflight and all Ansible components.
+inventory resolution. Each `provision` run uses the same resolved hosts and
+networks for preflight and every Ansible component.
+
+Use the location slug configured on the provider. Register a unique VLAN name
+within that location and link its IPv4 prefix to the VLAN. A routed VLAN
+needs one assigned gateway IP on that prefix. Set the IP description to
+`Default gateway for NAME (VLAN VID).` using the exact VLAN name and numeric
+ID. Keep the description in sync when renaming or renumbering a VLAN.
+The controller rejects missing or ambiguous gateways without guessing an
+address. Ansible and Talos use the same prefix, gateway and VLAN ID.
 
 Register the exact network prefix in the correct location before creating a VM.
 The [allocation adapter](../scripts/global_registry.py) reserves its IP before
@@ -117,12 +126,13 @@ Define one `RECIPE` per [family module](../inventories/default/recipes/).
 Drop the trailing digits from the host name and replace hyphens with underscores.
 For example, `game-node01` uses [game_node.py](../inventories/default/recipes/game_node.py).
 Include the module in the [rollout order](../inventories/default/recipes/__init__.py).
-List [assignments](../inventories/default/assignments/) in apply order.
-For example, `assignments=(DNS_RECURSIVE, CONNECTOR, ZABBIX_AGENT_EXISTING_PSK)`
+List [assignments](../inventories/default/assignments/) in apply order, starting
+with `FOUNDATION`. For example,
+`assignments=(FOUNDATION, DNS_RECURSIVE, CONNECTOR, ZABBIX_RESTORED_AGENT)`
 puts both services and the existing agent on one container. Keep dedicated CI,
 database and monitoring hosts separate.
 
-Foundation runs once before the assignments. `--service` selects one named
+`--service` selects one named
 assignment and keeps all unnamed assignments in order. A group-only assignment
 such as `mysql-shared` selects hosts for an explicit playbook. A routine run for
 that name applies only foundation and the shared components.
@@ -136,7 +146,7 @@ alone leaves traffic membership and power state unchanged.
 The [DNS service](../inventories/default/assignments/dns.py) selects the SOA check
 and its zone. Pass `probe_zone` to `dns_assignment` for a different zone.
 New Zabbix enrollment requires a monitoring adapter. For a replacement VM
-with an existing agent identity, restore the original PSK before convergence and use `ZABBIX_AGENT_EXISTING_PSK`
+with an existing agent identity, restore the original PSK before convergence and use `ZABBIX_RESTORED_AGENT`
 on a standby guest. See the
 [Talos adapter contract](https://github.com/alflag-org/talos/blob/master/docs/recipes.md)
 for ownership and recovery rules. Daedalus supplies the VM allocation hook.

@@ -9,13 +9,44 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from inventories.default.assignments.zabbix import AGENT_CHILDREN
+from inventories.default.components import COMPONENTS
 from inventories.default.machines import ATLAS, FedoraLXC, Guest, Ubuntu, addresses
-from inventories.default.network import DEVICES, RESOLVERS, ZONES
-from inventories.default.placements import Placement
-from inventories.default.recipes import GROUP_ORDER, family, members
-from scripts.global_registry import read_placements
+from inventories.default.network import RESOLVERS
+from inventories.default.recipes import GROUP_ORDER, family
+from scripts.global_registry import Snapshot, read_inventory
 
 SNAPSHOT = "DAEDALUS_INVENTORY"
+
+
+def describe(server, recipe):
+    """Expose what provision runs and what only selects explicit playbooks."""
+    plan = {
+        "platform": server.platform,
+        "zone": server.zone,
+        "host_flags": sorted(recipe.host_flags),
+        "apply": [
+            {
+                "component": step,
+                "playbook": f"playbooks/{COMPONENTS[step].path}",
+                "group": COMPONENTS[step].group_for(server.platform),
+                "service": item.name,
+            }
+            for item in recipe.assignments for step in item.components
+        ],
+        "groups_only": [
+            {"service": item.name, "groups": list(item.groups)}
+            for item in recipe.assignments if item.groups
+        ],
+    }
+    if isinstance(server, Guest):
+        plan["vm"] = {
+            "image": server.template.name, "cores": server.cores, "cpu_model": server.cpu_model,
+            "memory_mib": server.memory_mib, "disk_gib": server.disk_gib, "external_scsi1": server.external_scsi1,
+        }
+        if server.controller:
+            plan["apply"] = []
+            plan["controller_setup"] = "playbooks/operations/deploy-controller.yml"
+    return plan
 
 
 def host_entry(server, recipe):
@@ -23,11 +54,11 @@ def host_entry(server, recipe):
         **dict.fromkeys(recipe.host_flags, True),
         "ansible_host": server.address,
         "provider_alias": server.provider.alias,
+        "network_zone": server.zone,
+        "network_zones": server.provider.zones,
         "recipe_family": family(server.name),
         "recipe_components": list(recipe.components),
     }
-    if server.provider.zones != ZONES:
-        attrs["network_zones"] = server.provider.zones
     if server.provider.resolvers != RESOLVERS:
         attrs["network_dns_resolver_hosts"] = list(server.provider.resolvers)
     groups = [server.zone, *recipe.groups(server)]
@@ -47,20 +78,20 @@ def host_entry(server, recipe):
     return groups, attrs
 
 
-def current_members():
-    # The controller passes only normalized placements, never credentials or raw Registry rows.
+def current_inventory():
+    # Pass the same normalized data to target checks and each playbook in a run.
     if SNAPSHOT in os.environ:
-        return members(Placement(**item) for item in json.loads(os.environ[SNAPSHOT]))
-    return members(read_placements())
+        return Snapshot.load(os.environ[SNAPSHOT])
+    return read_inventory()
 
 
-def inventory(members):
-    addresses(server for server, _ in members)
+def inventory(members, devices, aliases):
+    addresses((server for server, _ in members), devices)
     groups = {name: [] for name in (
         "mgmt", "infra", "dmz", "web_hosts", "os_ubuntu", "control_plane_nodes",
         "svc_zabbix_agent", *AGENT_CHILDREN,
     )}
-    variables = dict(DEVICES)
+    variables = {name: {"ansible_host": ip} for name, ip in devices.items()}
     for server, recipe in members:
         membership, variables[server.name] = host_entry(server, recipe)
         for group in membership:
@@ -76,19 +107,27 @@ def inventory(members):
         "_meta": {"hostvars": variables},
         "all": {"children": ["default", "zabbix_remote_targets"]},
         "default": {"children": list(groups), "vars": {
-            "atlas_cli_bin": ATLAS, "network_zones": ZONES, "network_dns_resolver_hosts": list(RESOLVERS),
+            "atlas_cli_bin": ATLAS, "registry_dns": aliases, "network_dns_resolver_hosts": list(RESOLVERS),
         }},
         "zabbix_remote_targets": {"children": ["zabbix_network_devices"]},
-        "zabbix_network_devices": {"hosts": list(DEVICES)},
+        "zabbix_network_devices": {"hosts": list(devices)},
     })
     return result
 
 
 if __name__ == "__main__":
-    data = inventory(current_members())
+    snapshot = current_inventory()
+    selected = snapshot.members
+    data = inventory(selected, snapshot.devices, snapshot.aliases)
     if sys.argv[1:] == ["--list"]:
         print(json.dumps(data))
     elif len(sys.argv) == 3 and sys.argv[1] == "--host":
-        print(json.dumps(data["_meta"]["hostvars"].get(sys.argv[2], {})))
+        name = sys.argv[2]
+        attrs = data["_meta"]["hostvars"].get(name, {})
+        for server, recipe in selected:
+            if server.name == name:
+                attrs = {"recipe": describe(server, recipe), **attrs}
+                break
+        print(json.dumps(attrs, indent=2))
     else:
         raise SystemExit("expected --list or --host NAME")

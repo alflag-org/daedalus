@@ -210,7 +210,11 @@ attempt flags. Missing metadata remains an explicit collection failure. A
 completion record establishes that the backup program completed its storage and
 validation steps; restoration and off-site recovery require separate evidence.
 
-Declare Proxmox and verified network devices under `zabbix_remote_targets`.
+For network monitoring, register a device as a `router` or `switch` in the
+provider's Global Registry location. Assign one IPv4 address on the management
+VLAN to a device interface. Inventory adds these devices to
+`zabbix_network_devices` under `zabbix_remote_targets`. Keep device-specific
+monitoring and connection settings in `host_vars`.
 The [network playbook](../playbooks/operations/zabbix-network.yml) synchronizes
 only the declared network devices using its matching secret declaration and
 `monitor02` limit. Device accounts and source restrictions require separate

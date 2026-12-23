@@ -1,4 +1,4 @@
-"""Only an independently bound allocation can authorize VM removal."""
+"""Registry network projection, scoped membership and VM ownership."""
 
 import json
 from types import SimpleNamespace
@@ -9,7 +9,6 @@ from uuid import uuid4
 import httpx
 from talos import AuthenticationError, OperationError
 
-from inventories.default.network import ZONES
 from inventories.default.placements import Placement
 from inventories.default.providers import Cluster, Hardware, provider_index
 from scripts import global_registry as registry
@@ -19,16 +18,21 @@ class RegistryTests(TestCase):
     def setUp(self):
         self.guest = SimpleNamespace(
             name="worker", address="192.0.2.14", zone="infra", cores=2, memory_mib=2048, disk_gib=10,
-            provider=Cluster(alias="first", cluster="lab", url="https://lab.example", bridge="vmbr0"),
+            provider=Cluster(alias="first", cluster="lab", location="lab", url="https://lab.example", bridge="vmbr0",
+                             zones={"infra": {"cidr": "192.0.2.0/24", "gateway": "192.0.2.1", "vlan_id": 123}}),
             template=SimpleNamespace(node="node"), vmid=111,
         )
         self.enterContext(patch.dict(registry.PROVIDERS, provider_index(self.guest.provider), clear=True))
         self.slot = "lab/node/111"
         self.target = f"{self.slot}/{uuid4()}"
-        self.enterContext(patch.dict(ZONES, infra={"gateway": "192.0.2.1", "cidr": "192.0.2.0/24"}))
+        self.location, self.vlan, self.prefix = (str(uuid4()) for _ in range(3))
+        self.gateway = dict(id=str(uuid4()), status="assigned", interface_id=None, prefix_id=self.prefix,
+                            address="192.0.2.1", dns_name=None, description="Default gateway for INFRA (VLAN 123).")
         self.records = {
-            "prefixes": [dict(id=str(uuid4()), cidr="192.0.2.0/24", location_id=str(uuid4()), vlan_id=None)],
-            "devices": [], "virtual-machines": [], "interfaces": [], "ip-addresses": [],
+            "locations": [dict(id=self.location, slug="lab")],
+            "vlans": [dict(id=self.vlan, location_id=self.location, name="INFRA", vid=123)],
+            "prefixes": [dict(id=self.prefix, cidr="192.0.2.0/24", location_id=self.location, vlan_id=self.vlan)],
+            "devices": [], "virtual-machines": [], "interfaces": [], "ip-addresses": [self.gateway],
         }
         self.writes = []
         self.lose_reply = None
@@ -61,7 +65,7 @@ class RegistryTests(TestCase):
             rows.remove(row)
             if resource == "virtual-machines":
                 self.records["interfaces"].clear()
-                self.records["ip-addresses"][0]["interface_id"] = None
+                self.records["ip-addresses"][-1]["interface_id"] = None
             result = httpx.Response(204)
         else:
             if request.method == "POST":
@@ -73,34 +77,84 @@ class RegistryTests(TestCase):
             raise httpx.ReadTimeout("private transport detail")
         return result
 
+    def test_gateway_is_explicit_and_scoped_to_its_network(self):
+        self.gateway["address"] = "192.0.2.254"
+        self.records["ip-addresses"].append(dict(self.gateway, id=str(uuid4()), address="192.0.2.1",
+                                                 description="VIP"))
+        other = str(uuid4())
+        self.records["vlans"].append(dict(id=str(uuid4()), location_id=other, name="INFRA", vid=456))
+        data = registry.Snapshot.load(registry.read_inventory().dump())
+        zones = data.providers["proxmox", "lab"].zones
+        self.assertEqual((zones["infra"]["gateway"], zones["infra"]["vlan_id"]), ("192.0.2.254", 123))
+        self.records["ip-addresses"][1]["description"] = self.gateway["description"]
+        with self.assertRaisesRegex(OperationError, "multiple gateways"):
+            registry.read_inventory()
+        self.records["ip-addresses"].clear()
+        with self.assertRaisesRegex(OperationError, "missing infra"):
+            registry.read_inventory()
+        self.assertFalse(self.writes)
+
+    def test_management_and_dns_addresses_follow_assigned_device_interfaces(self):
+        vlan, prefix, device, nic = (str(uuid4()) for _ in range(4))
+        self.records["vlans"].append(dict(id=vlan, location_id=self.location, name="MGMT", vid=321))
+        self.records["prefixes"].append(dict(id=prefix, location_id=self.location, vlan_id=vlan, cidr="198.51.100.0/24"))
+        self.records["devices"].append(dict(id=device, name="edge", location_id=self.location, role="switch"))
+        self.records["interfaces"].append(dict(id=nic, device_id=device, virtual_machine_id=None, mac_address=None))
+        ip = dict(id=str(uuid4()), status="assigned", prefix_id=prefix, address="198.51.100.7",
+                  interface_id=nic, dns_name="edge.access.internal", description=None)
+        self.records["ip-addresses"].extend([
+            ip, dict(self.gateway, id=str(uuid4()), prefix_id=prefix, address="198.51.100.1",
+                     description="Default gateway for MGMT (VLAN 321)."),
+            dict(ip, id=str(uuid4()), prefix_id=self.prefix, address="192.0.2.7", dns_name=None),
+        ])
+        data = registry.read_inventory()
+        self.assertEqual(data.devices, {"edge": ip["address"]})
+        self.assertEqual(data.aliases, {"edge.access.internal": ip["address"]})
+        ip["status"] = "reserved"
+        with self.assertRaisesRegex(OperationError, "missing management address"):
+            registry.read_inventory()
+        self.assertFalse(self.writes)
+
+    def test_network_drift_stops_allocation_before_reservation(self):
+        for change in ({"vlan_id": None}, {"location_id": str(uuid4())}):
+            with self.subTest(change=change), patch.dict(self.records["prefixes"][0], change):
+                with self.assertRaises(OperationError):
+                    self.call("reserve")
+        self.records["vlans"][0]["vid"] += 1
+        with self.assertRaisesRegex(OperationError, "prefix VLAN differs"):
+            self.call("reserve")
+        self.assertFalse(self.writes)
+
     def test_planned_vm_is_visible_only_to_create_until_binding_then_only_to_delete_during_cleanup(self):
         self.guest.name = "worker01"
         planned = Placement("worker01", self.guest.address, self.guest.vmid, scope="lab")
         with patch.dict(registry.RECIPES, {"worker": object()}), patch.object(registry, "PLANNED", (planned,)):
-            self.assertEqual(registry.read_placements(), [])
-            self.assertEqual(registry.read_placements(action="create", target="worker02"), [])
-            self.assertEqual(registry.read_placements(action="in", target="worker01"), [])
-            self.assertEqual(registry.read_placements(action="create", target="worker01"), [planned])
+            self.assertEqual(registry.read_inventory().placements, [])
+            self.assertEqual(registry.read_inventory(action="create", target="worker02").placements, [])
+            self.assertEqual(registry.read_inventory(action="in", target="worker01").placements, [])
+            self.assertEqual(registry.read_inventory(action="create", target="worker01").placements, [planned])
             self.call("reserve")
             self.lose_reply = ("POST", "interfaces")
             with self.assertRaises(OperationError):
                 self.call("bind")
-            self.assertEqual(registry.read_placements(), [])
-            self.assertEqual(registry.read_placements(action="create", target="worker01"), [planned])
+            self.assertEqual(registry.read_inventory().placements, [])
+            self.assertEqual(registry.read_inventory(action="create", target="worker01").placements, [planned])
             self.call("bind")
-            self.assertEqual(registry.read_placements(), [planned])
+            self.assertEqual(registry.read_inventory().placements, [planned])
             self.call("begin-delete")
             with self.assertRaises(OperationError):
-                registry.read_placements(action="create", target="worker01")
+                registry.read_inventory(action="create", target="worker01")
             self.lose_reply = ("DELETE", "virtual-machines")
             with self.assertRaises(OperationError):
                 self.call("release")
-            self.assertEqual(registry.read_placements(), [])
-            self.assertEqual(registry.read_placements(action="delete", target="worker01"), [planned])
+            self.assertEqual(registry.read_inventory().placements, [])
+            self.assertEqual(registry.read_inventory(action="delete", target="worker01").placements, [planned])
             self.call("release")
-            self.assertEqual(registry.read_placements(), [])
+            self.assertEqual(registry.read_inventory().placements, [])
 
     def test_registry_selects_scoped_guests_by_linked_interface_and_fails_on_ambiguous_addresses(self):
+        self.records["vlans"][0]["name"] = "DMZ"
+        self.gateway["description"] = "Default gateway for DMZ (VLAN 123)."
         guest = dict(id=str(uuid4()), name="edge-dns02", source="proxmox", source_scope="lab", source_id="lxc:128")
         self.records["virtual-machines"] = [
             guest, dict(guest, id=str(uuid4()), name="edge-dns02-next"),
@@ -109,20 +163,21 @@ class RegistryTests(TestCase):
         ]
         nic = dict(id=str(uuid4()), virtual_machine_id=guest["id"], device_id=None, mac_address="02:03:04:05:06:07")
         self.records["interfaces"].append(nic)
-        ip = dict(id=str(uuid4()), address="192.0.2.42", status="assigned", interface_id=nic["id"], description=None)
+        ip = dict(id=str(uuid4()), address="192.0.2.42", prefix_id=self.prefix, dns_name=None,
+                  status="assigned", interface_id=nic["id"], description=None)
         self.records["ip-addresses"].append(ip)
         with patch.dict(registry.RECIPES, {"edge-dns": object()}):
-            self.assertEqual(registry.read_placements(), [
-                Placement("edge-dns02", ip["address"], 128, "lxc", nic["mac_address"], scope="lab"),
+            self.assertEqual(registry.read_inventory().placements, [
+                Placement("edge-dns02", ip["address"], 128, "lxc", nic["mac_address"], scope="lab", zone="dmz"),
             ])
             self.records["ip-addresses"].append(dict(ip, id=str(uuid4()), address="192.0.2.43"))
             with self.assertRaises(OperationError):
-                registry.read_placements()
+                registry.read_inventory()
         self.assertEqual(self.writes, [])
 
     def test_registry_keeps_same_vmid_and_physical_owners_separate_across_scopes(self):
-        second = Cluster(alias="second", cluster="west", url="https://west.example", bridge="vmbr1")
-        rack = Hardware(alias="rack", source_scope="lab", hosts=())
+        second = Cluster(alias="second", cluster="west", location="lab", url="https://west.example", bridge="vmbr1")
+        rack = Hardware(alias="rack", source_scope="lab", location="lab", hosts=())
         uid = str(uuid4())
         for i, (source, scope, identity) in enumerate((
             ("proxmox", "lab", "qemu:111"), ("proxmox", "west", "qemu:111"), ("smbios", "lab", uid),
@@ -130,25 +185,26 @@ class RegistryTests(TestCase):
             machine, nic = str(uuid4()), str(uuid4())
             vm = source == "proxmox"
             self.records["virtual-machines" if vm else "devices"].append(
-                dict(id=machine, name=f"worker0{i}", source=source, source_scope=scope, source_id=identity))
+                dict(id=machine, name=f"worker0{i}", location_id=self.location, role="server",
+                     source=source, source_scope=scope, source_id=identity))
             self.records["interfaces"].append(dict(id=nic, virtual_machine_id=machine if vm else None,
                                                    device_id=None if vm else machine, mac_address=None))
             self.records["ip-addresses"].append(dict(id=str(uuid4()), address=f"192.0.2.{i+10}",
-                                                      status="assigned", interface_id=nic, description=None))
+                                                      prefix_id=self.prefix, dns_name=None, status="assigned", interface_id=nic, description=None))
         with patch.dict(registry.PROVIDERS, provider_index(second, rack)), patch.dict(
             registry.RECIPES, {"worker": object()}
         ):
-            east, west, physical = registry.read_placements()
+            east, west, physical = registry.read_inventory().placements
             self.assertEqual((east.vmid, west.vmid), (111, 111))
-            self.assertEqual([p.provider.alias for p in (east, west, physical)], ["first", "second", "rack"])
+            self.assertEqual([p.provider(registry.PROVIDERS).alias for p in (east, west, physical)], ["first", "second", "rack"])
             self.assertEqual(physical.uuid, uid)
             self.records["virtual-machines"][1]["name"] = east.name
             with self.assertRaisesRegex(OperationError, "ambiguous managed host"):
-                registry.read_placements()
+                registry.read_inventory()
         self.assertEqual(self.writes, [])
 
     def test_pending_slot_cannot_move_to_another_cluster(self):
-        second = Cluster(alias="second", cluster="west", url="https://west.example", bridge="vmbr1")
+        second = Cluster(alias="second", cluster="west", location="lab", url="https://west.example", bridge="vmbr1")
         self.guest.name = "worker01"
         self.call("reserve")
         planned = Placement(self.guest.name, self.guest.address, self.guest.vmid, scope="west")
@@ -156,17 +212,17 @@ class RegistryTests(TestCase):
             registry.RECIPES, {"worker": object()}
         ), patch.object(registry, "PLANNED", (planned,)):
             with self.assertRaisesRegex(OperationError, "differs from reservation"):
-                registry.read_placements(action="create", target=self.guest.name)
+                registry.read_inventory(action="create", target=self.guest.name)
             self.records["virtual-machines"].append(dict(id=str(uuid4()), name=self.guest.name, source="proxmox",
                                                          source_scope="west", source_id="qemu:111"))
             with self.assertRaisesRegex(OperationError, "pending allocation conflicts"):
-                registry.read_placements()
+                registry.read_inventory()
 
     def test_retry_after_lost_interface_response_reuses_verified_records(self):
         self.call("reserve")
         self.call("reserve")
         self.assertEqual(self.writes, [("POST", "ip-addresses")])
-        self.assertEqual(self.records["ip-addresses"][0]["status"], "reserved")
+        self.assertEqual(self.records["ip-addresses"][-1]["status"], "reserved")
         self.lose_reply = ("POST", "interfaces")
         with self.assertRaises(OperationError) as failure:
             self.call("bind")
@@ -208,7 +264,7 @@ class RegistryTests(TestCase):
 
     def test_unmanaged_address_and_other_node_reservation_are_never_adopted(self):
         self.call("reserve")
-        ip, = self.records["ip-addresses"]
+        ip = self.records["ip-addresses"][-1]
         self.writes.clear()
         ip["description"] = "operator notes"
         with self.assertRaises(OperationError):

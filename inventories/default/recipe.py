@@ -10,12 +10,13 @@ from inventories.default.assignments import Assignment
 from inventories.default.components import COMPONENTS
 from inventories.default.machines import Guest, Server
 from inventories.default.placements import Placement
+from inventories.default.providers import Cluster, Hardware
 
 
 @dataclass(frozen=True, kw_only=True)
 class Recipe(TalosRecipe):
-    machine: Callable[[Placement], Server]
-    assignments: tuple[Assignment, ...] = ()
+    machine: Callable[[Placement, Cluster | Hardware], Server]
+    assignments: tuple[Assignment, ...]
     routes: dict[str, Route | HAProxyBinding] = field(default_factory=dict)
 
     @property
@@ -26,7 +27,7 @@ class Recipe(TalosRecipe):
         if name is not None and name not in self.selectors:
             raise ValueError(f"service not assigned: {name}")
         selected = (item for item in self.assignments if name is None or item.name in (None, name))
-        return ("foundation", *(step for item in selected for step in item.components))
+        return tuple(step for item in selected for step in item.components)
 
     @property
     def components(self):
@@ -41,6 +42,8 @@ class Recipe(TalosRecipe):
         return {flag for item in self.assignments for flag in item.host_flags}
 
     def __post_init__(self):
+        if self.assignments[:1] != (assignments.FOUNDATION,):
+            raise ValueError("begin the recipe with the shared foundation")
         if len(set(self.selectors)) != len(self.selectors):
             raise ValueError("duplicate service assignment")
         if not set(self.extra_groups) <= assignments.EXTRA_GROUPS:

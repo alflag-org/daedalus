@@ -14,6 +14,10 @@ class Component:
     def group_for(self, platform):
         return self.lxc_group if platform == "lxc" and self.lxc_group else self.group
 
+    @property
+    def path(self):
+        return f"components/{self.playbook}.yml"
+
 
 COMPONENTS = {
     "foundation": Component("foundation"),

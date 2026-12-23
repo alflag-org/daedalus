@@ -5,7 +5,7 @@ dns_static_records:
   access.internal:
     - name: proxmox
       type: A
-      value: 10.10.10.11
+      value: "{{ registry_dns['proxmox.access.internal'] }}"
     - name: storage
       type: A
-      value: 10.10.20.230
+      value: "{{ registry_dns['storage.access.internal'] }}"
