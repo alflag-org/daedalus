@@ -15,7 +15,7 @@ import yaml
 from atlas_core.secrets import SecretConfigurationError, SecretResolutionError
 from commands import provision
 from talos import VerifiedHost, exclusive, OperationError
-from inventories.default.assignments import Assignment
+from inventories.default.assignments import Assignment, FOUNDATION
 from inventories.default.placements import Placement, physical, ubuntu
 from inventories.default.providers import PROVIDERS, Cluster, provider_index
 from inventories.default.recipe import Recipe
@@ -151,7 +151,7 @@ class RecipeTargetTests(unittest.TestCase):
         self.enterContext(patch.object(provision, "LOCK", Path(directory) / "operation.lock"))
 
     def test_empty_service_cannot_fall_back_to_an_inherited_inventory(self):
-        recipe = Recipe(machine=ubuntu, assignments=(Assignment("workers", ("applications",)),))
+        recipe = Recipe(machine=ubuntu, assignments=(FOUNDATION, Assignment("workers", ("applications",)),))
         with patch.dict(provision.RECIPES, {"worker": recipe}), patch.dict(
             os.environ, {provision.SNAPSHOT: "untrusted"}
         ), patch.object(provision, "read_targets") as read, redirect_stderr(io.StringIO()):
@@ -208,7 +208,7 @@ class RecipeTargetTests(unittest.TestCase):
             self.assertEqual(invocation.args[2], ["--limit", "worker", "--check"])
 
     def test_service_prepares_all_members_then_stops_before_the_next_member_on_failure(self):
-        recipe = Recipe(machine=ubuntu, assignments=(Assignment("workers", ("applications",)),))
+        recipe = Recipe(machine=ubuntu, assignments=(FOUNDATION, Assignment("workers", ("applications",)),))
         provider = Cluster(alias="lab", cluster="demo", url="https://lab.example", bridge="vmbr0")
         self.enterContext(patch.dict(PROVIDERS, provider_index(provider)))
         self.read.return_value = [Placement("worker01", "192.0.2.1", 110, scope="demo"),
@@ -239,7 +239,7 @@ class RecipeTargetTests(unittest.TestCase):
         uid = "92bd45a2-b69d-4a1f-8fc9-09eeafdd14f6"
         target = {"platform": "physical", "address": "192.0.2.1", "components": ["foundation", "applications"],
                   "machine_id": uid, "external_id": f"physical/{uid}"}
-        recipe = Recipe(machine=physical, assignments=(Assignment("workers", ("applications",)),))
+        recipe = Recipe(machine=physical, assignments=(FOUNDATION, Assignment("workers", ("applications",)),))
         with exclusive(provision.LOCK), patch.object(provision, "read_targets", return_value={"worker": target}), patch.object(
             provision, "run", side_effect=[0, 4]
         ) as run, redirect_stdout(io.StringIO()):

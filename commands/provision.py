@@ -56,7 +56,7 @@ def component_inputs(component, host, address, machine_id, *, ubuntu=False, mac=
         "recipe_host": host,
         "recipe_address": str(IPv4Address(address)),
         "recipe_component": component,
-        "recipe_playbook": f"../components/{spec.playbook}.yml",
+        "recipe_playbook": f"../{spec.path}",
     }
     if mac is not None:
         if ubuntu or machine_id or not re.fullmatch(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}", mac):

@@ -9,6 +9,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from inventories.default.assignments.zabbix import AGENT_CHILDREN
+from inventories.default.components import COMPONENTS
 from inventories.default.machines import ATLAS, FedoraLXC, Guest, Ubuntu, addresses
 from inventories.default.network import DEVICES, RESOLVERS, ZONES
 from inventories.default.placements import Placement
@@ -16,6 +17,24 @@ from inventories.default.recipes import GROUP_ORDER, family, members
 from scripts.global_registry import read_placements
 
 SNAPSHOT = "DAEDALUS_INVENTORY"
+
+
+def describe(server, recipe):
+    """Expose what provision runs and what only selects explicit playbooks."""
+    controller = isinstance(server, Guest) and server.controller
+    plan = {
+        "apply": [
+            {"component": step, "playbook": f"playbooks/{COMPONENTS[step].path}", "service": item.name}
+            for item in recipe.assignments if not controller for step in item.components
+        ],
+        "groups_only": [
+            {"service": item.name, "groups": list(item.groups)}
+            for item in recipe.assignments if item.groups
+        ],
+    }
+    if controller:
+        plan["controller_setup"] = "playbooks/operations/deploy-controller.yml"
+    return plan
 
 
 def host_entry(server, recipe):
@@ -85,10 +104,17 @@ def inventory(members):
 
 
 if __name__ == "__main__":
-    data = inventory(current_members())
+    selected = current_members()
+    data = inventory(selected)
     if sys.argv[1:] == ["--list"]:
         print(json.dumps(data))
     elif len(sys.argv) == 3 and sys.argv[1] == "--host":
-        print(json.dumps(data["_meta"]["hostvars"].get(sys.argv[2], {})))
+        name = sys.argv[2]
+        attrs = data["_meta"]["hostvars"].get(name, {})
+        for server, recipe in selected:
+            if server.name == name:
+                attrs["recipe"] = describe(server, recipe)
+                break
+        print(json.dumps(attrs, indent=2))
     else:
         raise SystemExit("expected --list or --host NAME")

@@ -1,8 +1,12 @@
-from inventories.default.assignments import GITHUB_RUNNER, ZABBIX_AGENT_EXISTING_PSK
+from inventories.default.assignments import FOUNDATION, GITHUB_RUNNER, ZABBIX_RESTORED_AGENT
 from inventories.default.placements import container
 from inventories.default.recipe import Recipe
 
 RECIPE = Recipe(
     machine=container,
-    assignments=(GITHUB_RUNNER, ZABBIX_AGENT_EXISTING_PSK),
+    assignments=(
+        FOUNDATION,
+        GITHUB_RUNNER,
+        ZABBIX_RESTORED_AGENT,
+    ),
 )

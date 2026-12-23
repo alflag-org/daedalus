@@ -1,22 +1,22 @@
 """Reusable assignments and checks across all items on a host."""
 
 from . import app, dns, gameap, mysql, runner, zabbix
-from .app import YOMIAGE
 from .base import Assignment
 from .dns import DNS_AUTHORITATIVE, DNS_RECURSIVE
-from .gameap import GAMEAP_DAEMON, GAMEAP_PANEL
-from .mysql import MYSQL_ROUTER, MYSQL_SHARED
+from .gameap import GAMEAP_DAEMON_INSTALL_ONLY, GAMEAP_PANEL_GROUP
+from .mysql import MYSQL_ROUTER_GROUP, MYSQL_SHARED_GROUPS
 from .runner import GITHUB_RUNNER
-from .zabbix import ZABBIX_AGENT_EXISTING_PSK, ZABBIX_AGENT_MANAGED_PSK, ZABBIX_RECOVERY, ZABBIX_SERVER
+from .zabbix import ZABBIX_MANAGED_AGENT, ZABBIX_RESTORED_AGENT, ZABBIX_RECOVERY, ZABBIX_SERVER
 
 
+FOUNDATION = Assignment(components=("foundation",))
 CONNECTOR = Assignment("connector", ("connector",))
-CLOUDFLARE_SSH = Assignment(groups=("cloudflare_ssh_targets",))
-WORKBENCH = Assignment("workbench", groups=("svc_workbench",))
+CLOUDFLARE_SSH_GROUP = Assignment(groups=("cloudflare_ssh_targets",))
+WORKBENCH_GROUP = Assignment("workbench", groups=("svc_workbench",))
 
 # Only explicit playbook groups may be assigned independently of their components.
 EXTRA_GROUPS = {
-    group for item in (CLOUDFLARE_SSH, GAMEAP_PANEL, MYSQL_ROUTER, MYSQL_SHARED, WORKBENCH)
+    group for item in (CLOUDFLARE_SSH_GROUP, GAMEAP_PANEL_GROUP, MYSQL_ROUTER_GROUP, MYSQL_SHARED_GROUPS, WORKBENCH_GROUP)
     for group in item.groups
 }
 

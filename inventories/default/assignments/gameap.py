@@ -5,8 +5,8 @@ from .base import Assignment
 
 INSTALL_ONLY = "services_gameap_daemon_install_only"
 
-GAMEAP_PANEL = Assignment("gameap-panel", groups=("svc_gameap_panel",))
-GAMEAP_DAEMON = Assignment("gameap-daemon", ("gameap-daemon",), host_flags=(INSTALL_ONLY,))
+GAMEAP_PANEL_GROUP = Assignment("gameap-panel", groups=("svc_gameap_panel",))
+GAMEAP_DAEMON_INSTALL_ONLY = Assignment("gameap-daemon", ("gameap-daemon",), host_flags=(INSTALL_ONLY,))
 
 
 def install_only(recipe):
