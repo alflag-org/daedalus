@@ -29,7 +29,7 @@ from atlas_core.secrets import (
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from inventories.default.components import COMPONENTS
+from inventories.default.components import COMPONENTS, batches
 from inventories.default.hosts import SNAPSHOT
 from inventories.default.recipe import assignment_targets
 from inventories.default.recipes import RECIPES
@@ -45,16 +45,16 @@ def check_host(host):
         raise ValueError("expected a single inventory hostname")
 
 
-def component_inputs(component, host, address, machine_id, *, ubuntu=False, mac=None):
-    """Bind a selected component to one inventory address and, on Fedora, its UUID or LXC interface."""
+def component_inputs(steps, host, address, machine_id, *, ubuntu=False, mac=None):
+    """Bind one playbook invocation to its inventory address and machine identity."""
     check_host(host)
-    if component not in COMPONENTS or not address:
+    if not steps or not address or any(step not in COMPONENTS for step in steps):
         raise ValueError("invalid component target")
-    spec = COMPONENTS[component]
+    spec = COMPONENTS[steps[0]]
     values = {
         "recipe_host": host,
         "recipe_address": str(IPv4Address(address)),
-        "recipe_component": component,
+        "recipe_component": ",".join(steps),
         "recipe_playbook": f"../{spec.path}",
     }
     if mac is not None:
@@ -275,6 +275,8 @@ def guest_uuid(host, snapshot):
 def host_steps(host, target, verified, snapshot):
     ubuntu = target["platform"] == "ubuntu"
     components = target["components"]
+    if not components:
+        raise OperationError(f"{host}: no configuration steps selected")
     address = target["address"]
     identity = target.get("machine_id")
     if verified is not None:
@@ -286,8 +288,8 @@ def host_steps(host, target, verified, snapshot):
     elif target["platform"] == "vm":
         identity = guest_uuid(host, snapshot)
 
-    return [component_inputs(component, host, address, identity, ubuntu=ubuntu, mac=target.get("mac"))
-            for component in components]
+    return [component_inputs(batch, host, address, identity, ubuntu=ubuntu, mac=target.get("mac"))
+            for batch in batches(components)]
 
 
 def converge(*hosts, service=None, dry_run=False, verified=None):

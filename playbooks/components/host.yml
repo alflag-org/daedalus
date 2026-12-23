@@ -1,0 +1,24 @@
+---
+- name: Select the Atlas revision when installing its host environment
+  ansible.builtin.import_playbook: revisions.yml
+  vars:
+    resolve_atlas: "{{ recipe_component is not defined or 'atlas-host' in recipe_component.split(',') }}"
+
+- name: Configure the host in recipe order
+  hosts: default
+  gather_facts: false
+  tasks:
+    - name: Verify the target for a standalone playbook invocation
+      ansible.builtin.include_role:
+        name: foundation/host_identity  # noqa role-name[path]
+      when: recipe_component is not defined
+
+    - name: Apply the selected host roles
+      ansible.builtin.include_role:
+        name: "{{ recipe_host_roles[host_step] }}"
+      loop: >-
+        {{ recipe_component.split(',') if recipe_component is defined
+           else recipe_components | select('in', recipe_host_roles)
+           | select('in', host_role_limit | default(recipe_host_roles)) | list }}
+      loop_control:
+        loop_var: host_step

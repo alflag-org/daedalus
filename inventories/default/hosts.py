@@ -28,6 +28,7 @@ def describe(server, recipe):
             {
                 "component": step,
                 "playbook": f"playbooks/{COMPONENTS[step].path}",
+                "role": COMPONENTS[step].role,
                 "group": COMPONENTS[step].group_for(server.platform),
                 "service": item.name,
             }
@@ -58,6 +59,7 @@ def host_entry(server, recipe):
         "network_zones": server.provider.zones,
         "recipe_family": family(server.name),
         "recipe_components": list(recipe.components),
+        "recipe_host_roles": recipe.host_roles,
     }
     if server.provider.resolvers != RESOLVERS:
         attrs["network_dns_resolver_hosts"] = list(server.provider.resolvers)

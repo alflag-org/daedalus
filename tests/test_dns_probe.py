@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from talos import ConfigurationError, OperationError, VerifiedHost
 
-from inventories.default.assignments import Assignment, FOUNDATION
+from inventories.default.assignments import Assignment
 from inventories.default.assignments.dns import dns_assignment
 from inventories.default.placements import physical
 from inventories.default.recipe import Recipe
@@ -15,7 +15,7 @@ class DirectAnswerTest(TestCase):
         with self.assertRaises(ConfigurationError):
             dns_assignment(recursive=False, probe_zone="invalid")
         with self.assertRaisesRegex(ValueError, "SOA probe"):
-            Recipe(machine=physical, assignments=(FOUNDATION, Assignment("resolver", ("dns-recursive",)),))
+            Recipe(machine=physical, assignments=(Assignment("resolver", ("dns-recursive",)),))
 
     def test_direct_response(self):
         for result in ("valid", "servfail", "wrong-zone", "missing-ra"):
@@ -45,7 +45,7 @@ class DirectAnswerTest(TestCase):
             return reply, False
 
         resolver = dns_assignment(recursive=True, probe_zone="example.test.")
-        recipe = Recipe(machine=physical, assignments=(FOUNDATION, replace(resolver, name="resolver"),))
+        recipe = Recipe(machine=physical, assignments=(replace(resolver, name="resolver"),))
         host = VerifiedHost("worker", "192.0.2.24", "test", "lab/test")
         with patch.object(dns.query, "udp_with_fallback", response):
             if result == "valid":

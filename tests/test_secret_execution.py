@@ -15,7 +15,7 @@ import yaml
 from atlas_core.secrets import SecretConfigurationError, SecretResolutionError
 from commands import provision
 from talos import VerifiedHost, exclusive, OperationError
-from inventories.default.assignments import Assignment, FOUNDATION
+from inventories.default.assignments import Assignment, OS_BASE
 from inventories.default.placements import Placement, physical, ubuntu
 from inventories.default.providers import PROVIDERS, Cluster, provider_index
 from inventories.default.recipe import Recipe
@@ -153,7 +153,7 @@ class RecipeTargetTests(unittest.TestCase):
         self.enterContext(patch.object(provision, "LOCK", Path(directory) / "operation.lock"))
 
     def test_empty_service_cannot_fall_back_to_an_inherited_inventory(self):
-        recipe = Recipe(machine=ubuntu, assignments=(FOUNDATION, Assignment("workers", ("applications",)),))
+        recipe = Recipe(machine=ubuntu, assignments=(OS_BASE, Assignment("workers", ("applications",)),))
         with patch.dict(provision.RECIPES, {"worker": recipe}), patch.dict(
             os.environ, {provision.SNAPSHOT: "untrusted"}
         ), patch.object(provision, "read_targets") as read, redirect_stderr(io.StringIO()):
@@ -167,6 +167,10 @@ class RecipeTargetTests(unittest.TestCase):
             self.assertEqual(provision.main(["worker"]), 2)
         read.assert_not_called()
 
+    def test_membership_only_selection_does_not_report_a_successful_apply(self):
+        with self.assertRaisesRegex(OperationError, "no configuration steps"):
+            provision.host_steps("worker", dict(platform="vm", components=[]), None, self.read.return_value)
+
     def test_component_rejects_patterns_and_unbound_targets(self):
         identity = "92bd45a2-b69d-4a1f-8fc9-09eeafdd14f6"
         for target, address, uid in (
@@ -176,17 +180,28 @@ class RecipeTargetTests(unittest.TestCase):
             ("vm", "192.0.2.5", None),
         ):
             with self.subTest(target=target, address=address, uid=uid), self.assertRaises(ValueError):
-                provision.component_inputs("foundation", target, address, uid)
+                provision.component_inputs(("os-base",), target, address, uid)
 
     def test_component_resolves_owned_paths_and_target_from_any_working_directory(self):
         identity = "92bd45a2-b69d-4a1f-8fc9-09eeafdd14f6"
-        playbook, secrets, values = provision.component_inputs("monitoring", "vm", "192.0.2.5", identity)
+        playbook, secrets, values = provision.component_inputs(("monitoring",), "vm", "192.0.2.5", identity)
         self.assertTrue(playbook.is_absolute() and playbook.is_file())
         self.assertTrue(secrets)
         self.assertEqual(values["recipe_machine_id"], identity)
 
-    def test_missing_late_secret_stops_before_foundation_without_printing_values(self):
-        target = {"platform": "ubuntu", "address": "192.0.2.1", "components": ["foundation", "monitoring"]}
+    def test_adjacent_roles_share_one_invocation_without_crossing_a_secret_boundary(self):
+        target = dict(platform="ubuntu", address="192.0.2.1", components=[
+            "operator", "ssh-server", "monitoring", "yomiage", "systemd-resolved",
+        ])
+        steps = provision.host_steps("worker", target, None, self.read.return_value)
+        self.assertEqual([values["recipe_component"] for _, _, values in steps],
+                         ["operator,ssh-server", "monitoring", "yomiage", "systemd-resolved"])
+        first, agent, app, last = (required for _, required, _ in steps)
+        self.assertFalse(first or last)
+        self.assertTrue(agent and app and agent.keys().isdisjoint(app))
+
+    def test_missing_late_secret_stops_before_host_roles_without_printing_values(self):
+        target = {"platform": "ubuntu", "address": "192.0.2.1", "components": ["os-base", "monitoring"]}
         output = io.StringIO()
         with patch.object(provision, "read_targets", return_value={"worker": target}), patch.object(
             provision, "load_provider"
@@ -197,7 +212,7 @@ class RecipeTargetTests(unittest.TestCase):
         self.assertNotIn("private", output.getvalue())
 
     def test_manual_vm_reuses_one_live_uuid_and_stops_at_first_failed_component(self):
-        target = {"platform": "vm", "address": "192.0.2.1", "components": ["foundation", "dns-recursive", "applications"]}
+        target = {"platform": "vm", "address": "192.0.2.1", "components": ["os-base", "operator", "dns-recursive", "applications"]}
         identity = "92bd45a2-b69d-4a1f-8fc9-09eeafdd14f6"
         with patch.object(provision, "read_targets", return_value={"worker": target}), patch.object(
             provision, "guest_uuid", return_value=identity
@@ -205,13 +220,13 @@ class RecipeTargetTests(unittest.TestCase):
             self.assertEqual(provision.main(["worker", "--dry-run"]), 4)
         observe.assert_called_once_with("worker", self.read.return_value)
         steps = [step.kwargs["transient"] for step in run.call_args_list]
-        self.assertEqual([step["recipe_component"] for step in steps], ["foundation", "dns-recursive"])
+        self.assertEqual([step["recipe_component"] for step in steps], ["os-base,operator", "dns-recursive"])
         for step, invocation in zip(steps, run.call_args_list):
             self.assertEqual(step["recipe_machine_id"], identity)
             self.assertEqual(invocation.args[2], ["--limit", "worker", "--check"])
 
     def test_service_prepares_all_members_then_stops_before_the_next_member_on_failure(self):
-        recipe = Recipe(machine=ubuntu, assignments=(FOUNDATION, Assignment("workers", ("applications",)),))
+        recipe = Recipe(machine=ubuntu, assignments=(OS_BASE, Assignment("workers", ("applications",)),))
         provider = Cluster(alias="lab", cluster="demo", location="lab", url="https://lab.example", bridge="vmbr0")
         self.enterContext(patch.dict(PROVIDERS, provider_index(provider)))
         self.read.return_value = Snapshot([
@@ -237,14 +252,14 @@ class RecipeTargetTests(unittest.TestCase):
             self.assertEqual(provision.main(["--service", "workers"]), 0)
             self.assertEqual([(step.kwargs["transient"]["recipe_host"], step.kwargs["transient"]["recipe_component"])
                               for step in run.call_args_list],
-                             [("worker01", "foundation"), ("worker01", "applications"),
-                              ("worker02", "foundation"), ("worker02", "applications")])
+                             [("worker01", "os-base"), ("worker01", "applications"),
+                              ("worker02", "os-base"), ("worker02", "applications")])
 
     def test_site_hook_rejects_drift_and_stops_on_component_failure_under_existing_lock(self):
         uid = "92bd45a2-b69d-4a1f-8fc9-09eeafdd14f6"
-        target = {"platform": "physical", "address": "192.0.2.1", "components": ["foundation", "applications"],
+        target = {"platform": "physical", "address": "192.0.2.1", "components": ["os-base", "applications"],
                   "machine_id": uid, "external_id": f"physical/{uid}"}
-        recipe = Recipe(machine=physical, assignments=(FOUNDATION, Assignment("workers", ("applications",)),))
+        recipe = Recipe(machine=physical, assignments=(OS_BASE, Assignment("workers", ("applications",)),))
         with exclusive(provision.LOCK), patch.object(provision, "read_targets", return_value={"worker": target}), patch.object(
             provision, "run", side_effect=[0, 4]
         ) as run, redirect_stdout(io.StringIO()):
@@ -257,4 +272,4 @@ class RecipeTargetTests(unittest.TestCase):
             with self.assertRaises(OperationError):
                 recipe.configure(VerifiedHost("worker", "192.0.2.1", uid, f"physical/{uid}"))
         self.assertEqual([call.kwargs["transient"]["recipe_component"] for call in run.call_args_list],
-                         ["foundation", "applications"])
+                         ["os-base", "applications"])

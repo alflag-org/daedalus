@@ -1,17 +1,5 @@
 ---
-- name: Select source revisions
-  ansible.builtin.import_playbook: components/revisions.yml
-
-- name: Bootstrap new hosts for configuration management
-  hosts: default
-  gather_facts: true
-
-  roles:
-    - role: foundation/bootstrap  # noqa role-name[path]
-
-- name: Bootstrap Atlas runtime on managed hosts
-  hosts: default
-  gather_facts: true
-
-  roles:
-    - role: atlas_host
+- name: Prepare the OS and operator account and install Atlas
+  ansible.builtin.import_playbook: components/host.yml
+  vars:
+    host_role_limit: [os-base, automatic-updates, vm-swap, qemu-guest-agent, operator, atlas-host]

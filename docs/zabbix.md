@@ -24,7 +24,8 @@ StatusFrame unchanged. Agent traffic remains encrypted with per-host TLS PSKs.
 
 ## Apply in stages
 
-Use the repository's normal setup and targeted foundation workflow first.
+Review the [host recipe](../README.md#configure-a-service-or-one-member)
+and complete initial setup first.
 Review the [secret declarations](../inventories/default/secret-requirements/)
 and create their logical names in the existing Atlas secret provider. The agent
 PSK secret is a JSON object mapping inventory host names to distinct random
@@ -63,9 +64,9 @@ password active to bypass a failed run.
 Add the `monitoring` component to new agent hosts in small batches.
 Apply the server playbook to refresh its enrolled-source ingress, synchronize the API host definitions,
 then apply agents with an explicit limit. Agents use encrypted active checks
-and expose no passive listener. Normal foundation cleanup preserves resources
-on explicitly enrolled monitoring hosts. Removing group membership alone is not
-a retirement workflow: review both monitoring history and cleanup declarations.
+and expose no passive listener. The [cleanup operation](../playbooks/operations/resource-cleanup.yml)
+preserves resources on explicitly enrolled monitoring hosts. Review monitoring
+history and cleanup declarations before retiring a member.
 
 Fedora guests build Agent 2 from the checksum-pinned upstream source on first
 enrollment. Allow space for Fedora build tools and the private build directory.

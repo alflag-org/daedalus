@@ -1,5 +1,4 @@
 ---
-systemd_resolved_enabled: false
 systemd_resolved_manage_resolv_conf: false
 systemd_resolved_dns: "{{ network_dns_resolvers | default([]) }}"
 systemd_resolved_domains:

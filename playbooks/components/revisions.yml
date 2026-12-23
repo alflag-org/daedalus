@@ -1,5 +1,5 @@
 ---
-# Resolve before any serial batches. site.yml also reuses the foundation result.
+# Resolve before any serial batches. site.yml reuses the revision across plays.
 - name: Select master commits for this run
   hosts: "{{ revision_hosts | default('default') }}"
   gather_facts: false

@@ -1,11 +1,24 @@
-from inventories.default.assignments import FOUNDATION, GITHUB_RUNNER, ZABBIX_RESTORED_AGENT
+from inventories.default.assignments import (
+    ATLAS_HOST,
+    AUTOMATIC_UPDATES,
+    GITHUB_RUNNER,
+    OPERATOR,
+    OS_BASE,
+    SSH_SERVER,
+    ZABBIX_RESTORED_AGENT,
+)
 from inventories.default.placements import container
 from inventories.default.recipe import Recipe
 
 RECIPE = Recipe(
     machine=container,
     assignments=(
-        FOUNDATION,
+        OS_BASE,
+        AUTOMATIC_UPDATES,
+        OPERATOR,
+        ATLAS_HOST,
+        SSH_SERVER,
+
         GITHUB_RUNNER,
         ZABBIX_RESTORED_AGENT,
     ),

@@ -8,8 +8,7 @@
       ansible.builtin.include_role:
         name: ssh_server
       vars:
-        ssh_server_enabled: true
-        # Cloudflare convergence owns CA trust; foundation owns SSH policy.
+        # Cloudflare convergence owns CA trust; the host recipe owns SSH policy.
         ssh_server_manage_policy: false
 
     - name: Configure Cloudflare SSH certificate authority trust

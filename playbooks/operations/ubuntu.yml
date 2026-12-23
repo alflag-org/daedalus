@@ -10,20 +10,16 @@
           - ansible_play_hosts_all == [recipe_host]
           - inventory_hostname == recipe_host
           - ansible_host == recipe_address
-          - recipe_component in recipe_components
+          - recipe_component in recipe_components or recipe_component.split(',') | difference(recipe_host_roles) | length == 0
           - ansible_connection | default('ssh') == 'ssh'
           - ansible_host_key_checking | bool
           - "'default' in group_names and 'os_ubuntu' in group_names"
           - os_distribution == 'Ubuntu'
           - proxmox_vmid is not defined and physical_uuid is not defined
 
-    - name: Read the operating system
-      ansible.builtin.setup:
-        gather_subset: ['!all', distribution]
-
-    - name: Reject a replaced operating system
-      ansible.builtin.assert:
-        that: ansible_facts.distribution == 'Ubuntu'
+    - name: Verify the platform before making changes
+      ansible.builtin.include_role:
+        name: foundation/host_identity  # noqa role-name[path]
 
 - name: Apply the selected component to the existing host
-  ansible.builtin.import_playbook: "{{ recipe_playbook | default('../components/foundation.yml') }}"
+  ansible.builtin.import_playbook: "{{ recipe_playbook | default('../components/host.yml') }}"

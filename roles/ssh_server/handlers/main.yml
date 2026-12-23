@@ -4,6 +4,4 @@
     name: "{{ ssh_server_service_name }}"
     state: restarted
     enabled: true
-  when:
-    - ssh_server_enabled | bool
-    - not ansible_check_mode
+  when: not ansible_check_mode

@@ -8,7 +8,7 @@ from talos import HAProxyBinding, OperationError, Recipe as TalosRecipe, Route, 
 from inventories.default import assignments
 from inventories.default.assignments import Assignment
 from inventories.default.components import COMPONENTS
-from inventories.default.machines import Guest, Server
+from inventories.default.machines import Guest, Server, Ubuntu
 from inventories.default.placements import Placement
 from inventories.default.providers import Cluster, Hardware
 
@@ -34,6 +34,14 @@ class Recipe(TalosRecipe):
         return self.components_for()
 
     @property
+    def host_roles(self):
+        return {name: COMPONENTS[name].role for name in self.components if COMPONENTS[name].role}
+
+    @property
+    def service_components(self):
+        return {name for name in self.components if COMPONENTS[name].role is None}
+
+    @property
     def extra_groups(self):
         return tuple(dict.fromkeys(group for item in self.assignments for group in item.groups))
 
@@ -42,8 +50,6 @@ class Recipe(TalosRecipe):
         return {flag for item in self.assignments for flag in item.host_flags}
 
     def __post_init__(self):
-        if self.assignments[:1] != (assignments.FOUNDATION,):
-            raise ValueError("begin the recipe with the shared foundation")
         if len(set(self.selectors)) != len(self.selectors):
             raise ValueError("duplicate service assignment")
         if not set(self.extra_groups) <= assignments.EXTRA_GROUPS:
@@ -69,6 +75,8 @@ class Recipe(TalosRecipe):
                 item.verify(host)
 
     def check_placement(self, server):
+        if isinstance(server, Ubuntu) and server.lxc and {"vm-swap", "qemu-guest-agent"}.intersection(self.components):
+            raise ValueError(f"{server.name}: VM roles require a virtual machine")
         for step in self.components:
             if server.platform not in COMPONENTS[step].platforms:
                 raise ValueError(f"{server.name}: {step} is not supported on {server.platform}")

@@ -18,7 +18,7 @@
             ('platform_lxc' in group_names and recipe_lxc_mac == lxc_mac) or
             ('platform_vm' in group_names and proxmox_vmid is defined) or
             ('platform_physical' in group_names and physical_uuid | lower == recipe_machine_id)
-          - recipe_component in recipe_components
+          - recipe_component in recipe_components or recipe_component.split(',') | difference(recipe_host_roles) | length == 0
           - recipe_component != 'dns-recursive' or dns_recursor_enabled | bool
           - recipe_component != 'dns-authoritative' or dns_authoritative_enabled | bool
           - recipe_component != 'connector' or cloudflared_enabled | bool
@@ -29,24 +29,14 @@
         timeout: 180
       when: not ansible_check_mode
 
-    - name: Read the machine identity and platform
-      ansible.builtin.setup:
-
-    - name: Reject replaced hardware or a different operating system
-      ansible.builtin.assert:
-        that:
-          - ansible_facts.distribution == 'Fedora'
-          - ansible_facts.distribution_major_version == fedora_release | string
-          - >-
-            'platform_lxc' in group_names or
-            (ansible_facts.product_uuid | lower == recipe_machine_id and ansible_facts.selinux.mode | default('') == 'enforcing')
-        fail_msg: Verify the machine UUID, Fedora release and SELinux mode.
-
-    - name: Verify the LXC interface and root UID mapping before each component
+    - name: Verify the platform and any container identity before making changes
       ansible.builtin.include_role:
-        name: foundation/bootstrap  # noqa role-name[path]
-        tasks_from: verify-lxc
-      when: "'platform_lxc' in group_names and recipe_component != 'foundation'"
+        name: foundation/host_identity  # noqa role-name[path]
+
+    - name: Match the running VM to the allocation
+      ansible.builtin.assert:
+        that: ansible_facts.product_uuid | lower == recipe_machine_id
+      when: "'platform_vm' in group_names"
 
     - name: Wait for Cloud Init and inspect the completed guest
       ansible.builtin.command:
@@ -71,4 +61,4 @@
       when: "'platform_vm' in group_names"
 
 - name: Apply the selected component to the verified host
-  ansible.builtin.import_playbook: "{{ recipe_playbook | default('../components/foundation.yml') }}"
+  ansible.builtin.import_playbook: "{{ recipe_playbook | default('../components/host.yml') }}"

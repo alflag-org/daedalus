@@ -17,7 +17,7 @@ def check_placement(recipe, server):
             or recipe.routes or install_only(recipe)):
         raise ValueError("MySQL requires Fedora 45 infrastructure VMs with x86-64-v3")
     if "svc_mysql" in groups:
-        if (set(recipe.components) - {"foundation", "restored-agent"}
+        if (recipe.service_components - {"restored-agent"}
                 or groups - {*MYSQL_SHARED_GROUPS.groups, "cloudflare_ssh_targets"}):
             raise ValueError("MySQL requires dedicated database VMs and separate clients")
     elif "svc_zabbix_mysql" in groups:

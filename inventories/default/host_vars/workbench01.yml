@@ -2,6 +2,4 @@
 network_service_aliases:
   - workbench.access.internal
 
-ssh_server_enabled: true
 ssh_server_allow_tcp_forwarding: local
-systemd_resolved_enabled: true
