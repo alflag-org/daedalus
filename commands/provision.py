@@ -165,9 +165,13 @@ def _stop(process):
     process.wait()
 
 
-def resolve(names):
+def resolve(names, provider=None):
     names = list(dict.fromkeys(names))
-    resolved = load_provider().get_many(names) if names else {}
+    if not names:
+        return {}
+    if provider is None:
+        provider = load_provider()
+    resolved = provider.get_many(names)
     if not isinstance(resolved, dict) or any(
         not isinstance(resolved.get(name), str) or not resolved[name] for name in names
     ):
@@ -175,7 +179,7 @@ def resolve(names):
     return resolved
 
 
-def run(playbook, required, arguments, *, resolved=None, transient=None, snapshot=None):
+def run(playbook, required, arguments, *, provider=None, transient=None, snapshot=None):
     """Resolve all values, use owner-only volatile storage, and remove it on exit."""
     transient = {} if transient is None else transient
     if any(not isinstance(key, str) or not re.fullmatch(r"[a-z][a-z0-9_]*", key)
@@ -183,8 +187,7 @@ def run(playbook, required, arguments, *, resolved=None, transient=None, snapsho
            or not isinstance(value, str) or not value
            for key, value in transient.items()):
         raise SecretConfigurationError("invalid transient secret input")
-    if resolved is None:
-        resolved = resolve(required.values())
+    resolved = resolve(required.values(), provider)
     values = {variable: SecretText(resolved[name]) for variable, name in required.items()}
     values.update({variable: SecretText(value) for variable, value in transient.items()})
     try:
@@ -303,14 +306,17 @@ def converge(*hosts, service=None, dry_run=False, verified=None):
             raise OperationError("no registered hosts for the selected service")
     targets = read_targets(hosts, service, snapshot=snapshot)
     steps = [step for host in hosts for step in host_steps(host, targets[host], verified, snapshot)]
-    # Resolve the entire selection before changing the first member.
-    resolved = resolve(name for _, required, _ in steps for name in required.values())
+    # Preflight the whole selection. Reuse the same provider so it can refresh
+    # short-lived values before each component in a long-running recipe.
+    names = [name for _, required, _ in steps for name in required.values()]
+    provider = load_provider() if names else None
+    resolve(names, provider)
     mode = "dry-run" if dry_run else "apply"
     for playbook, required, values in steps:
         host = values["recipe_host"]
         arguments = ["--limit", host] + (["--check"] if dry_run else [])
         print(f"provision: {mode} {host} {values['recipe_component']}", flush=True)
-        status = run(playbook, required, arguments, transient=values, resolved=resolved, snapshot=snapshot)
+        status = run(playbook, required, arguments, transient=values, provider=provider, snapshot=snapshot)
         if status:
             return status
     return 0

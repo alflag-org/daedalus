@@ -1,9 +1,23 @@
 # Deploy and operate yomiage
 
 Daedalus prepares the yomiage release and environment, then runs it through
-the shared `application@yomiage.service` instance. The controller needs an
-authenticated `gh` command to download the private release. Review the [app service recipe](../inventories/default/recipes/app.py)
-and [release settings](../inventories/default/group_vars/svc_yomiage.yml) together.
+the shared `application@yomiage.service` instance. Review the
+[app service recipe](../inventories/default/recipes/app.py) and
+[release settings](../inventories/default/group_vars/svc_yomiage.yml) together.
+
+## Authorize private release downloads
+
+Run [controller setup](../README.md#set-up-and-update-the-controller) to update
+both the Atlas CLI and the Daedalus Python environment before adding the new
+mapping. Install a GitHub App with read-only Contents access to
+`viasnake/yomiage`. Configure `github.yomiage.release` in the controller's
+`/etc/atlas/secrets.yml` using the
+[Atlas GitHub App mapping](https://github.com/alflag-org/atlas/blob/master/docs/reference.rst#github-app-installation-tokens).
+Check issuance with `atlas secret check github.yomiage.release`.
+
+Both check and apply download the pinned archive on the controller. The
+controller verifies its SHA-256 checksum before extraction. The installation
+token stays on the controller and is excluded from the application environment.
 
 ## Configure the application
 
@@ -20,8 +34,9 @@ Give the Bot access to the test text and voice channels before testing commands.
 Store application credentials, the billing API URL, and the HMAC key ID in the
 Bitwarden Secrets Manager project selected
 by the controller's existing `/etc/atlas/secrets.yml`. Give its machine account
-read access to those records. Add an entry under `mappings` for every logical
-name in the [secret declaration](../inventories/default/secret-requirements/yomiage.yml):
+read access to those records. For each application credential in the
+[secret declaration](../inventories/default/secret-requirements/yomiage.yml),
+add a direct reference under `mappings`, for example:
 
 ```yaml
 mappings:
@@ -51,11 +66,10 @@ execution. Do not manually edit the managed environment file or copy a repositor
 
 ## Check and apply
 
-Follow the [normal execution workflow](../README.md#run) with an explicit host
-limit, [service convergence](../playbooks/components/services.yml), and the
-[yomiage secret declaration](../inventories/default/secret-requirements/yomiage.yml).
-The yomiage preparation playbook alone does not start a new instance; service
-convergence also runs the generic application component.
+Use the [normal execution workflow](../README.md#configure-a-service-or-one-member)
+with `provision --service app --dry-run`. Review the result before running
+`provision --service app`. The recipe prepares the release and then runs the
+generic application component to manage the instance.
 
 Inspect `application@yomiage.service` with systemctl and journalctl on the
 managed host.

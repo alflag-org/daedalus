@@ -12,7 +12,6 @@
 
 - name: Stage and verify the private GitHub release on the controller
   # Controller staging is temporary input preparation, not managed-host state.
-  # gh uses the controller's existing authentication without passing tokens in argv.
   block:
     - name: Create temporary controller release directory
       ansible.builtin.tempfile:
@@ -24,36 +23,48 @@
       become: false
       check_mode: false
 
-    - name: Download the pinned private release using controller GitHub authentication
-      ansible.builtin.command:
-        argv:
-          - gh
-          - release
-          - download
-          - "v{{ services_yomiage_version }}"
-          - --repo
-          - viasnake/yomiage
-          - --pattern
-          - "discord-yomiage-v{{ services_yomiage_version }}-x86_64-unknown-linux-gnu.tar.gz"
-          - --dir
-          - "{{ services_yomiage_release_directory.path }}"
+    - name: Look up the pinned release by tag
+      ansible.builtin.uri:
+        url: "https://api.github.com/repos/viasnake/yomiage/releases/tags/v{{ services_yomiage_version }}"
+        headers:
+          Accept: application/vnd.github+json
+          Authorization: "Bearer {{ services_yomiage_release_token }}"
+          X-GitHub-Api-Version: "2026-03-10"
+        follow_redirects: none
+        use_netrc: false
+      register: services_yomiage_release
+      no_log: true
+      delegate_to: localhost
+      become: false
+      check_mode: false
+
+    - name: Download and verify the pinned release archive
+      vars:
+        services_yomiage_asset_name: "discord-yomiage-v{{ services_yomiage_version }}-x86_64-unknown-linux-gnu.tar.gz"
+        services_yomiage_asset_id: >-
+          {{ services_yomiage_release.json.assets
+             | selectattr('name', 'equalto', services_yomiage_asset_name)
+             | map(attribute='id') | first }}
+      ansible.builtin.get_url:
+        url: "https://api.github.com/repos/viasnake/yomiage/releases/assets/{{ services_yomiage_asset_id }}"
+        headers:
+          Accept: application/octet-stream
+          Authorization: "Bearer {{ services_yomiage_release_token }}"
+          X-GitHub-Api-Version: "2026-03-10"
+        unredirected_headers: [Authorization]
+        use_netrc: false
+        dest: "{{ services_yomiage_release_directory.path }}/release.tar.gz"
+        checksum: "sha256:{{ services_yomiage_release_checksum }}"
+        mode: "0600"
+      no_log: true
       changed_when: false
       delegate_to: localhost
       become: false
       check_mode: false
 
-    - name: Verify the downloaded release checksum before extraction
-      ansible.builtin.stat:
-        path: "{{ services_yomiage_release_directory.path }}/discord-yomiage-v{{ services_yomiage_version }}-x86_64-unknown-linux-gnu.tar.gz"
-        checksum_algorithm: sha256
-      register: services_yomiage_archive
-      failed_when: services_yomiage_archive.stat.checksum | default('') != services_yomiage_release_checksum
-      delegate_to: localhost
-      become: false
-
     - name: Extract the verified controller release
       ansible.builtin.unarchive:
-        src: "{{ services_yomiage_archive.stat.path }}"
+        src: "{{ services_yomiage_release_directory.path }}/release.tar.gz"
         dest: "{{ services_yomiage_release_directory.path }}"
         remote_src: true
       changed_when: false

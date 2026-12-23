@@ -1,5 +1,6 @@
 ---
 required_secrets:
+  services_yomiage_release_token: github.yomiage.release
   services_yomiage_discord_token: yomiage.discord.token
   services_yomiage_google_tts_api_key: yomiage.google_tts.api_key
   services_yomiage_billing_api_url: yomiage.billing.api_url
