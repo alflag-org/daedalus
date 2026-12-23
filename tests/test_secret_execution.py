@@ -211,6 +211,23 @@ class RecipeTargetTests(unittest.TestCase):
         run.assert_not_called()
         self.assertNotIn("private", output.getvalue())
 
+    def test_failed_refresh_after_preflight_does_not_start_with_stale_inputs(self):
+        target = {"platform": "ubuntu", "address": "192.0.2.1", "components": ["yomiage"]}
+        provider = Mock()
+
+        def read(names):
+            provider.get_many.side_effect = SecretResolutionError("refresh failed")
+            return dict.fromkeys(names, "preflight-only")
+
+        provider.get_many.side_effect = read
+        with patch.object(provision, "read_targets", return_value={"worker": target}), patch.object(
+            provision, "load_provider", return_value=provider
+        ) as load, patch.object(provision.subprocess, "Popen") as spawn, redirect_stdout(io.StringIO()):
+            with self.assertRaises(SecretResolutionError):
+                provision.converge("worker")
+        load.assert_called_once_with()
+        spawn.assert_not_called()
+
     def test_manual_vm_reuses_one_live_uuid_and_stops_at_first_failed_component(self):
         target = {"platform": "vm", "address": "192.0.2.1", "components": ["os-base", "operator", "dns-recursive", "applications"]}
         identity = "92bd45a2-b69d-4a1f-8fc9-09eeafdd14f6"
