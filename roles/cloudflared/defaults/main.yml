@@ -1,5 +1,4 @@
 ---
-cloudflared_enabled: false
 cloudflared_use_existing_token: false
 cloudflared_service_name: cloudflared
 cloudflared_tunnel_token_env_file: /etc/cloudflared/token.env

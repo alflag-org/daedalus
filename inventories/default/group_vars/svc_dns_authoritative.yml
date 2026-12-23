@@ -2,7 +2,6 @@
 dns_authoritative_listen_addresses:
   - "127.0.0.1"
   - "{{ network_ipv4_address }}"
-dns_authoritative_enabled: true
 dns_authoritative_rrl_ratelimit: 200
 dns_authoritative_soa:
   mname: dns-authoritative01.srv.alflag.internal.

@@ -99,6 +99,10 @@ def inventory(members, devices, aliases):
         for group in membership:
             groups.setdefault(group, []).append(server.name)
 
+    # Ansible checks both DNS plays' group names even for a single-host limit.
+    for group in ("svc_dns_recursive", "svc_dns_authoritative"):
+        groups.setdefault(group, [])
+
     for group, order in GROUP_ORDER.items():
         priority = {key: index for index, key in enumerate(order)}
         groups.get(group, []).sort(key=lambda name: priority.get(family(name), len(order)))

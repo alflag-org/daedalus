@@ -18,7 +18,9 @@
 
   roles:
     - role: dns_recursor
+      when: "'svc_dns_recursive' in group_names"
     - role: dns_authoritative
+      when: "'svc_dns_authoritative' in group_names"
   tasks:
     - name: Configure only the existing agent's DNS collector
       ansible.builtin.include_role:

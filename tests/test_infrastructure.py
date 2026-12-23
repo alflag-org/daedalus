@@ -131,6 +131,7 @@ class SiteTests(TestCase):
         data = inventory(recipes, devices={}, aliases={})
         self.assertEqual(assignment_targets(recipes), {"resolver": ["one"], "tunnel": ["one", "two"]})
         self.assertEqual(data["svc_dns_recursive"]["hosts"], ["one"])
+        self.assertEqual(data["svc_dns_authoritative"]["hosts"], [])
         self.assertEqual(data["svc_connector"]["hosts"], ["one", "two"])
         self.assertEqual(data["cloudflare_ssh_targets"]["hosts"], ["one", "two"])
         host = data["_meta"]["hostvars"]["one"]

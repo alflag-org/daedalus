@@ -19,9 +19,6 @@
             ('platform_vm' in group_names and proxmox_vmid is defined) or
             ('platform_physical' in group_names and physical_uuid | lower == recipe_machine_id)
           - recipe_component in recipe_components or recipe_component.split(',') | difference(recipe_host_roles) | length == 0
-          - recipe_component != 'dns-recursive' or dns_recursor_enabled | bool
-          - recipe_component != 'dns-authoritative' or dns_authoritative_enabled | bool
-          - recipe_component != 'connector' or cloudflared_enabled | bool
         fail_msg: Recipe allocation or component differs from the controller inventory.
 
     - name: Wait for the verified SSH endpoint
