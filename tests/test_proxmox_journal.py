@@ -34,6 +34,12 @@ class JournalTests(unittest.TestCase):
         forward(self.page, "node", None, self.output)
         self.assertNotIn("private-value", self.output.getvalue())
 
+    def test_malformed_tail_does_not_replay_the_valid_prefix_on_each_retry(self):
+        self.page.insert(-1, {"ty": "host", "h": "another-node"})
+        with self.assertRaises(ValueError):
+            forward(self.page, "node", "a", self.output)
+        self.assertEqual(self.output.getvalue(), "")
+
     def test_token_stays_out_of_the_process_arguments(self):
         header = b"Authorization: PVEAPIToken=opaque-value\n"
         with patch("roles.vector.files.proxmox_journal.subprocess.run") as run:

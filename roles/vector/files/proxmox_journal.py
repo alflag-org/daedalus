@@ -27,8 +27,10 @@ def forward(page, node, cursor, output):
         raise ValueError("journal cursor discontinuity")
     if len(page) == 2:
         return cursor
-    if not end or page[1] != {"ty": "host", "h": node}:
+    if not isinstance(end, str) or not end or page[1] != {"ty": "host", "h": node}:
         raise ValueError("unexpected node")
+    # Validate the entire page before emitting any prefix that a retry would repeat.
+    lines = []
     for event in page[2:-1]:
         if "ty" in event or type(event.get("t")) is not int or not isinstance(event.get("msg"), str):
             raise ValueError("unexpected journal entry")
@@ -40,7 +42,8 @@ def forward(page, node, cursor, output):
         priority = event.get("p")
         if type(priority) is not int or not 0 <= priority <= 7:
             priority = 6
-        print(f"<{priority}>" + json.dumps(record, ensure_ascii=False), file=output)
+        lines.append(f"<{priority}>" + json.dumps(record, ensure_ascii=False) + "\n")
+    output.writelines(lines)
     output.flush()
     return end
 
