@@ -74,6 +74,23 @@ transforms:
       if !is_log() { abort }
       .host = "{{ peer }}"
       .zone = "{{ hostvars[peer].network_zone }}"
+{% if peer == vector_issuer and hostvars[peer].vector_proxmox_node is defined %}
+      # Only this controller's systemd unit can attribute records to the node.
+      if .unit == "vector-proxmox.service" && .service == "vector-proxmox" {
+        entry = parse_json(.message) ?? {}
+        if is_integer(entry.t) && is_string(entry.msg) {
+          .host = "{{ hostvars[peer].vector_proxmox_node }}"
+          .zone = "mgmt"
+          .kind = "proxmox"
+          .forwarder = "{{ peer }}"
+          .message = entry.msg
+          .timestamp = from_unix_timestamp!(to_int!(entry.t), unit: "microseconds")
+          .service = entry.id
+          .pid = entry.pid
+          del(.unit)
+        }
+      }
+{% endif %}
 {% endfor %}
   devices:
     type: remap

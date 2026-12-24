@@ -1,0 +1,28 @@
+[Unit]
+Description=Forward the Proxmox node journal to the local system journal
+Wants=network-online.target
+After=network-online.target vector.service
+
+[Service]
+User={{ ansible_user }}
+StateDirectory=vector-proxmox
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/vector-proxmox
+ExecStart={{ vector_proxmox_python }} -I -B /usr/local/libexec/vector-proxmox-journal {{ provider_alias }} {{ vector_proxmox_url }} {{ vector_proxmox_tls_name }} {{ vector_proxmox_node }}
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=vector-proxmox
+Restart=on-failure
+RestartSec=30s
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

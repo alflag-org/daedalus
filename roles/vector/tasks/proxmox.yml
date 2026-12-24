@@ -1,0 +1,34 @@
+---
+- name: Require the controller's own management endpoint
+  ansible.builtin.assert:
+    that:
+      - inventory_hostname == vector_issuer
+      - vector_proxmox_url is match('^https://[a-zA-Z0-9.-]+:[0-9]+$')
+      - vector_proxmox_tls_name is match('^[a-zA-Z0-9.-]+$')
+      - vector_proxmox_node is match('^[a-z][a-z0-9-]*$')
+
+- name: Install the Proxmox journal reader
+  ansible.builtin.copy:
+    src: proxmox_journal.py
+    dest: /usr/local/libexec/vector-proxmox-journal
+    owner: root
+    group: root
+    mode: "0755"
+  register: vector_proxmox_reader
+
+- name: Install the controller's journal service
+  ansible.builtin.template:
+    src: vector-proxmox.service.j2
+    dest: /etc/systemd/system/vector-proxmox.service
+    owner: root
+    group: root
+    mode: "0644"
+  register: vector_proxmox_unit
+
+- name: Run the reader separately from Vector and its transport identity
+  ansible.builtin.systemd_service:
+    name: vector-proxmox.service
+    daemon_reload: "{{ vector_proxmox_unit.changed }}"
+    enabled: true
+    state: "{{ 'restarted' if vector_proxmox_reader.changed or vector_proxmox_unit.changed else 'started' }}"
+  when: not ansible_check_mode

@@ -6,7 +6,8 @@ service = .service
 severity = .severity
 attrs = compact({
   "unit": .unit, "pid": .pid, "transport": .transport, "file": .file,
-  "source_ip": .source_ip, "reported_host": .reported_host, "facility": .facility
+  "source_ip": .source_ip, "reported_host": .reported_host, "facility": .facility,
+  "forwarder": .forwarder
 })
 
 if source == "file" {

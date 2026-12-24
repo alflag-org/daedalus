@@ -31,3 +31,7 @@
 
     - name: Activate the validated pipeline
       ansible.builtin.include_tasks: pipeline.yml
+
+    - name: Read the hypervisor journal through the controller's verified API connection
+      ansible.builtin.include_tasks: proxmox.yml
+      when: vector_proxmox_node is defined
