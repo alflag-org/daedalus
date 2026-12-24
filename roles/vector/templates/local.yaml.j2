@@ -1,0 +1,55 @@
+{% set metadata = vector_auditd or vector_mysql_slow_log or vector_podman_units %}
+  local:
+    type: remap
+    inputs: [journal, files, heartbeat{{ ', audit' if vector_auditd else '' }}{{ ', slow_queries' if vector_mysql_slow_log else '' }}]
+    drop_on_error: true
+    source: |
+      kind = if exists(.file) { "file" } else if .source_type == "exec" { "heartbeat" } else { "journald" }
+{% if metadata %}
+      details = {}
+{% endif %}
+{% if vector_auditd %}
+      if starts_with(string(.file) ?? "", "/var/log/audit/audit.log") {
+        kind = "auditd"
+{{ lookup('ansible.builtin.file', role_path ~ '/files/audit.vrl') | indent(8, true) }}
+      }
+{% endif %}
+{% if vector_mysql_slow_log %}
+      if starts_with(string(.file) ?? "", {{ vector_mysql_slow_log | to_json }}) {
+        kind = "mysql_slow"
+{{ lookup('ansible.builtin.file', role_path ~ '/files/mysql-slow.vrl') | indent(8, true) }}
+      }
+{% endif %}
+{% if vector_podman_units %}
+      if includes({{ vector_podman_units | to_json }}, ._SYSTEMD_UNIT) {
+        # Attached podman echoes the same stream that conmon records with container metadata.
+        if ._TRANSPORT == "stdout" && ._COMM == "podman" && .SYSLOG_IDENTIFIER == "podman" {
+          abort
+        }
+        if exists(.CONTAINER_NAME) {
+          kind = "container"
+          details.container_name = .CONTAINER_NAME
+          details.container_id = .CONTAINER_ID_FULL || .CONTAINER_ID
+        }
+      }
+{% endif %}
+      if .file == {{ vector_caddy_access_log | to_json }} {
+        # Keep headers, cookies, URLs and query parameters out of the sender's disk buffer.
+        access = parse_json(.message) ?? {}
+        .message = encode_json(compact({
+          "ts": access.ts, "status": access.status, "level": access.level,
+          "request": {"method": access.request.method}, "duration": access.duration, "size": access.size
+        }))
+      }
+      . = {
+        "kind": kind, "message": .message, "timestamp": .timestamp, "file": .file,
+{% if metadata %}
+        "details": details,
+{% endif %}
+        "service": .SYSLOG_IDENTIFIER || ._SYSTEMD_UNIT, "severity": .PRIORITY,
+        "unit": ._SYSTEMD_UNIT, "pid": ._PID, "transport": ._TRANSPORT
+      }
+{% if vector_aggregator %}
+      .host = "{{ inventory_hostname }}"
+      .zone = "{{ network_zone }}"
+{% endif %}

@@ -49,16 +49,13 @@ if source == "file" {
   } else if starts_with(path, "/var/log/caddy/") {
     service = "caddy"
     access = parse_json(msg) ?? {}
-    epoch, invalid = to_int(access.ts)
-    if access.ts != null && invalid == null {
-      event_time = from_unix_timestamp(epoch) ?? null
-    }
+    event_time = parse_timestamp(to_string(access.ts) ?? "", format: "%s%.f") ?? null
     severity = access.level
     attrs.method = access.request.method
     attrs.status = access.status
     attrs.duration = access.duration
     attrs.size = access.size
-    msg = to_string(access.msg) ?? "Caddy access"
+    msg = "Caddy access"
   }
 } else if source == "heartbeat" {
   service = "vector"

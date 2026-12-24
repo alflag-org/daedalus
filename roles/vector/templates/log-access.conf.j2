@@ -1,0 +1,10 @@
+# Named ACLs only. Never inherit read access to binary or relay logs.
+{% for directory in vector_private_logs | map('dirname') | unique %}
+a+ {{ directory }} - - - - u:vector:--x
+{% endfor %}
+{% for path in vector_private_logs %}
+a+ {{ path }} - - - - u:vector:r--
+{% if path == vector_mysql_slow_log %}
+a+ {{ path }}.[1-9] - - - - u:vector:r--
+{% endif %}
+{% endfor %}

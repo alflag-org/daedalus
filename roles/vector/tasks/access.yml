@@ -93,3 +93,44 @@
         state: present
         follow: false
       loop: "{{ ['/var/lib/atlas/logs/runs.jsonl'] + vector_existing_logs }}"
+
+# The MySQL directory also holds binary and relay logs. A default ACL on that
+# directory would expose those logs. Reapply only exact per-file permissions.
+- name: Keep service logs readable when their producers replace the files
+  vars:
+    vector_private_logs: >-
+      {{ (vector_file_logs + [vector_mysql_slow_log] +
+          ([vector_caddy_access_log] if vector_caddy_access_log in
+           (vector_service_logs.results | selectattr('stat.exists') | map(attribute='item')) else []))
+         | reject('equalto', '') | unique }}
+  block:
+    - name: Restrict tmpfiles rules to explicit service log paths
+      ansible.builtin.assert:
+        that:
+          - vector_private_logs | reject('match', '^/var/log/[a-zA-Z0-9_-]+/[a-zA-Z0-9_.-]+[.]log$') | list | length == 0
+
+    - name: Set the traversal and reader ACLs to restore after rotation
+      ansible.builtin.template:
+        src: log-access.conf.j2
+        dest: /etc/vector/log-access.conf
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Install the service log access schedule
+      ansible.builtin.copy:
+        src: "{{ item }}"
+        dest: "/etc/systemd/system/{{ item }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop: [vector-log-access.service, vector-log-access.timer]
+      register: vector_access_units
+
+    - name: Refresh private log access only on hosts with service files
+      ansible.builtin.systemd_service:
+        name: vector-log-access.timer
+        enabled: "{{ vector_private_logs | length > 0 }}"
+        state: "{{ 'started' if vector_private_logs | length > 0 else 'stopped' }}"
+        daemon_reload: "{{ vector_access_units.changed }}"
+      when: not ansible_check_mode
