@@ -1,0 +1,3 @@
+---
+# Shared HDD contention can delay SSH login and sudo beyond the default timeout.
+ansible_ssh_timeout: 45
