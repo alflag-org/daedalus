@@ -56,9 +56,16 @@
     get_checksum: false
     get_mime: false
     follow: false
-  loop: "{{ vector_file_logs }}"
+  loop: "{{ (vector_file_logs + [vector_caddy_access_log, vector_mysql_slow_log]) | reject('equalto', '') | unique }}"
   register: vector_service_logs
   failed_when: vector_service_logs.stat.exists and not vector_service_logs.stat.isreg
+
+- name: Keep SQL out of the general file input
+  ansible.builtin.assert:
+    that:
+      - vector_mysql_slow_log not in vector_file_logs
+      - vector_mysql_slow_log is match('^/var/log/mysql/[A-Za-z0-9_.-]+[.]log$')
+  when: vector_mysql_slow_log | length > 0
 
 - name: Limit file access to the logs selected for collection
   vars:

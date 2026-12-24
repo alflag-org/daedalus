@@ -5,7 +5,17 @@
       - vector_syslog_sources.values() | unique | length == vector_syslog_sources | length
       - vector_syslog_sources.keys() | intersect(vector_agents + vector_collectors) | length == 0
       - vector_syslog_sources.keys() | reject('match', '^[a-z][a-z0-9-]*$') | list | length == 0
+      - >-
+        hostvars[vector_issuer].vector_proxmox_node is not defined or
+        (hostvars[vector_issuer].vector_proxmox_node is match('^[a-z][a-z0-9-]*$') and
+         hostvars[vector_issuer].vector_proxmox_zone in hostvars[vector_issuer].network_zones and
+         hostvars[vector_issuer].vector_proxmox_node not in groups['all'] and
+         hostvars[vector_issuer].vector_proxmox_node not in vector_syslog_sources)
   when: vector_aggregator
+
+- name: Verify audit file access before replacing journal audit events
+  ansible.builtin.include_tasks: audit.yml
+  when: vector_auditd
 
 - name: Validate the complete configuration before replacing the running one
   ansible.builtin.template:

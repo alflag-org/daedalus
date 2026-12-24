@@ -1,0 +1,67 @@
+---
+- name: Inspect the administrator's audit log policy
+  ansible.builtin.slurp:
+    src: /etc/audit/auditd.conf
+  register: vector_audit_config
+  no_log: true
+
+- name: Preserve the configured audit path and custom reader groups
+  vars:
+    policy: "{{ vector_audit_config.content | b64decode }}"
+  ansible.builtin.assert:
+    that:
+      - policy | regex_findall('(?im)^\s*log_file\s*=\s*(\S+)') == ['/var/log/audit/audit.log']
+      - policy | regex_findall('(?im)^\s*log_group\s*=\s*(\S+)') in [['root'], ['vector-audit']]
+      - policy | regex_findall('(?im)^\s*write_logs\s*=\s*(\S+)') | map('lower') | list == ['yes']
+
+- name: Inspect the current audit file without reading any events
+  ansible.builtin.stat:
+    path: /var/log/audit/audit.log
+    get_checksum: false
+    get_mime: false
+  register: vector_audit_file
+
+- name: Refuse to replace a missing or redirected log
+  ansible.builtin.assert:
+    that:
+      - vector_audit_file.stat.isreg | default(false)
+      - vector_audit_file.stat.uid == 0
+
+- name: Reserve a group for audit log readers
+  ansible.builtin.group:
+    name: vector-audit
+    system: true
+  register: vector_audit_group
+
+- name: Require a service-only group without login members
+  ansible.builtin.getent:
+    database: group
+    key: vector-audit
+  register: vector_audit_members
+  failed_when: vector_audit_members.ansible_facts.getent_group['vector-audit'][2] != ''
+  when: not ansible_check_mode or not vector_audit_group.changed
+
+- name: Keep audit files readable by the service across rotation
+  ansible.builtin.lineinfile:
+    path: /etc/audit/auditd.conf
+    regexp: '(?i)^\s*log_group\s*='
+    line: log_group = vector-audit
+  register: vector_audit_policy
+
+- name: Ask auditd to apply its log group without stopping auditing
+  ansible.builtin.command:
+    argv: [auditctl, --signal, reload]
+  changed_when: true
+  when:
+    - not ansible_check_mode
+    - vector_audit_policy.changed or vector_audit_file.stat.gr_name != 'vector-audit'
+
+- name: Require the service identity to be able to read the active log
+  ansible.builtin.command:
+    argv: [runuser, -u, vector, -g, vector-audit, --, test, -r, /var/log/audit/audit.log]
+  changed_when: false
+  register: vector_audit_access
+  until: vector_audit_access.rc == 0
+  retries: 5
+  delay: 1
+  when: not ansible_check_mode

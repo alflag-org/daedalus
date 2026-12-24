@@ -1,6 +1,7 @@
 ---
 vector_file_logs:
   - /var/log/mysql/error.log
+vector_mysql_slow_log: /var/log/mysql/mysql-slow.log
 
 mysql_server_bind_address: "{{ network_ipv4_address | default(ansible_host) }}"
 mysql_server_report_host: "{{ network_primary_fqdn }}"

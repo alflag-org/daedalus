@@ -80,6 +80,8 @@ def host_entry(server, recipe):
         attrs.update(fedora_release=str(server.template.release), proxmox_vmid=server.vmid)
         if server.controller:
             groups.append("control_plane_nodes")
+            attrs["vector_proxmox_url"] = server.provider.url
+            attrs["vector_proxmox_tls_name"] = server.provider.tls_server_name
     else:
         groups.append("platform_physical")
         attrs.update(fedora_release=str(server.release), physical_uuid=server.uuid)

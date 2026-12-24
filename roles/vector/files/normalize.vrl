@@ -6,8 +6,12 @@ service = .service
 severity = .severity
 attrs = compact({
   "unit": .unit, "pid": .pid, "transport": .transport, "file": .file,
-  "source_ip": .source_ip, "reported_host": .reported_host, "facility": .facility
+  "source_ip": .source_ip, "reported_host": .reported_host, "facility": .facility,
+  "forwarder": .forwarder
 })
+if is_object(.details) {
+  attrs = compact(merge!(attrs, .details))
+}
 
 if source == "file" {
   # The file source timestamp is the time of the read, not the event.
@@ -52,6 +56,8 @@ if source == "file" {
     severity = access.level
     attrs.method = access.request.method
     attrs.status = access.status
+    attrs.duration = access.duration
+    attrs.size = access.size
     msg = to_string(access.msg) ?? "Caddy access"
   }
 } else if source == "heartbeat" {

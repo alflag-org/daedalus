@@ -85,6 +85,8 @@ def checks(api, settings, name, hostid):
     units = ["vector.service"]
     if collector:
         units.append("vector-ingress.service")
+    if name in settings["proxmox_readers"]:
+        units.append("vector-proxmox.service")
     for unit in units:
         # Use the same names and keys as the standard service-units play.
         key = f"systemd.unit.info[{unit},ActiveState]"
