@@ -50,22 +50,39 @@
     depth: 2
   register: vector_atlas_logs
 
-- name: Grant traversal only on private service log directories
-  ansible.posix.acl:
+- name: Inspect optional logs that may be created after host provisioning
+  ansible.builtin.stat:
     path: "{{ item }}"
-    etype: user
-    entity: vector
-    permissions: x
-    state: present
+    get_checksum: false
+    get_mime: false
     follow: false
-  loop: "{{ (vector_file_logs + (vector_atlas_logs.files | map(attribute='path') | list)) | map('dirname') | unique | difference(['/var/log/atlas']) }}"
+  loop: "{{ vector_file_logs }}"
+  register: vector_service_logs
+  failed_when: vector_service_logs.stat.exists and not vector_service_logs.stat.isreg
 
-- name: Grant read access only to selected files
-  ansible.posix.acl:
-    path: "{{ item }}"
-    etype: user
-    entity: vector
-    permissions: r
-    state: present
-    follow: false
-  loop: "{{ ['/var/lib/atlas/logs/runs.jsonl'] + (vector_atlas_logs.files | map(attribute='path') | list) + vector_file_logs }}"
+- name: Limit file access to the logs selected for collection
+  vars:
+    vector_existing_logs: >-
+      {{ (vector_atlas_logs.files | map(attribute='path')
+          | select('match', '^/var/log/atlas/([^/]+[.]log|[^/]+/app[.]log)$') | list)
+         + (vector_service_logs.results | selectattr('stat.exists') | map(attribute='item') | list) }}
+  block:
+    - name: Grant traversal only on private service log directories
+      ansible.posix.acl:
+        path: "{{ item }}"
+        etype: user
+        entity: vector
+        permissions: x
+        state: present
+        follow: false
+      loop: "{{ vector_existing_logs | map('dirname') | unique | difference(['/var/log/atlas']) }}"
+
+    - name: Grant read access only to selected files
+      ansible.posix.acl:
+        path: "{{ item }}"
+        etype: user
+        entity: vector
+        permissions: r
+        state: present
+        follow: false
+      loop: "{{ ['/var/lib/atlas/logs/runs.jsonl'] + vector_existing_logs }}"

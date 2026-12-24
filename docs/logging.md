@@ -55,6 +55,12 @@ Creation of a new forwarding VM refreshes its receiver's membership. After
 a removal, reapply the receiver to remove the old mapping. Historical logs
 remain under the original name.
 
+The file source also watches the configured paths for service logs. If a
+service creates or replaces a private log after host provisioning, reapply
+the agent on that host to grant read access to the new file. The MySQL
+error log shares its directory with replication data, so the agent gets
+access to the individual file only.
+
 Apply the [Vector checks](../playbooks/operations/zabbix-vector.yml) with
 `secret-requirements/zabbix-service-checks.yml` and a limit containing the
 receiver and the deployed senders. This registers last-receipt checks only
