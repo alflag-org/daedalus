@@ -133,8 +133,8 @@ extended outage can exceed local journal retention.
 
 ## Archive and retire
 
-With the archive disabled, local files accumulate until an operator frees
-space or enables transfer. Review both remaining space and the projected
+Local files accumulate whether or not archive transfer is enabled until an
+operator frees space. Review both remaining space and the projected
 time to exhaustion, especially after a change in log volume. Use the
 [archive operation](../playbooks/operations/log-archive.yml) with the matching
 [secret declaration](../inventories/default/secret-requirements/log-archive.yml)
@@ -147,8 +147,13 @@ hour is archived as a separate complete version. Use the object named in the
 local archive record to avoid counting earlier lines twice. A conflict at the
 destination requires inspection. The job continues with other hours after
 an isolated conflict and reports a failed batch. Shared transport failures
-stop the batch. Local retirement checks the recorded content and remote
-checksum again.
+stop the batch. A changed or newly archived hour is verified before recording
+its identity. Automatic archival never deletes local files: an open writer
+can append after the last verification. Monitor capacity; automatic seven-day
+local retention is not implemented. For cleanup, pause senders, drain buffers,
+stop collection, independently verify the complete local content against
+its NAS object, and remove only verified files while writers remain stopped.
+Resume collection promptly.
 
 Before retiring the receiver, redirect or pause senders, drain buffers and
 verify the last closed hours and unarchived files against independent copies.
