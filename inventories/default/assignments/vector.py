@@ -1,12 +1,16 @@
 """Keep collection separate from forwarding and require a local receiver."""
 
-from ipaddress import IPv4Address
+from ipaddress import IPv4Address, IPv4Network
+
+from scripts.vector import enroll_collector, register_sender, retire_sender
 
 from .base import Assignment
 
 
-VECTOR_AGENT = Assignment("vector-agent", ("vector-agent",))
-VECTOR_AGGREGATOR = Assignment("vector-aggregator", ("vector-aggregator",))
+VECTOR_AGENT = Assignment(
+    "vector-agent", ("vector-agent",), after_configure=register_sender, before_release=retire_sender,
+)
+VECTOR_AGGREGATOR = Assignment("vector-aggregator", ("vector-aggregator",), after_configure=enroll_collector)
 
 
 def check_assignment(recipe):
@@ -33,7 +37,13 @@ def collector_for(server, members):
     return matches[0]
 
 
-def receiver_port(address):
-    # Native Vector sources authenticate TLS but do not expose the peer to VRL.
-    # Keep the private listener stable when another agent joins or leaves.
-    return 16000 + int(IPv4Address(address)) % 8192
+def receiver_port(server):
+    # The native source authenticates TLS but VRL cannot see the peer.
+    # Reserve disjoint /21 slots for the managed networks, keeping the live
+    # KANAGAWA01 ports and never renumbering peers on membership changes.
+    subnet = IPv4Network(server.provider.zones[server.zone]["cidr"])
+    address = IPv4Address(server.address)
+    if subnet.prefixlen < 21 or address not in subnet:
+        raise ValueError("Vector receiver requires one /21 or smaller subnet per zone")
+    slot = {"mgmt": 1, "infra": 2, "dmz": 3}[server.zone]
+    return 16000 + slot * 2048 + int(address) % 2048

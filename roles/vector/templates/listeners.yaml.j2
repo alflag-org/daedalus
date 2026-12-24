@@ -1,0 +1,17 @@
+{% for peer in vector_agents %}
+  peer_{{ peer | replace('-', '_') }}:
+    type: vector
+    address: "{{ ansible_host }}:{{ hostvars[peer].vector_receiver_port }}"
+    tls:
+      enabled: true
+      verify_certificate: true
+      ca_file: /etc/vector/tls/ca.pem
+      crt_file: /etc/vector/tls/host.pem
+      key_file: /etc/vector/tls/host.key
+{% endfor %}
+{% for protocol in ['tcp', 'udp'] %}
+  syslog_{{ protocol }}:
+    type: syslog
+    mode: {{ protocol }}
+    address: "{{ ansible_host }}:514"
+{% endfor %}

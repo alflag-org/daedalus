@@ -15,7 +15,12 @@
       check: "{{ ansible_check_mode }}"
       hosts: "{{ dict(zabbix_vector_hosts | zip(zabbix_vector_hosts | map('extract', hostvars, 'ansible_host'))) }}"
       collectors: "{{ groups['svc_vector_aggregator'] }}"
-      senders: "{{ groups['svc_vector_agent'] | intersect(zabbix_vector_hosts) | sort }}"
+      senders: >-
+        {{ dict(groups.get('svc_vector_agent', []) | zip(groups.get('svc_vector_agent', [])
+           | map('extract', hostvars, 'registry_location'))) }}
+      locations: "{{ dict(zabbix_vector_hosts | zip(zabbix_vector_hosts | map('extract', hostvars, 'registry_location'))) }}"
+      sync: "{{ vector_sync_sender | default('') }}"
+      retire: "{{ vector_retire_sender | default('') }}"
       proxmox_readers: "{{ groups['control_plane_nodes'] | map('extract', hostvars) | selectattr('vector_proxmox_node', 'defined') | map(attribute='inventory_hostname') | list }}"
       archive: "{{ groups['svc_vector_aggregator'] | map('extract', hostvars) | selectattr('log_archive_enabled', 'defined')
                    | selectattr('log_archive_enabled') | map(attribute='inventory_hostname') | list }}"

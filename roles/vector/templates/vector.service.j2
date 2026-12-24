@@ -16,6 +16,9 @@ SupplementaryGroups=systemd-journal{{ ' vector-audit' if vector_auditd else '' }
 UMask=0027
 Environment=TZ=UTC
 ExecStart={{ vector_binary }} --config /etc/vector/vector.yaml --threads {{ 2 if vector_aggregator else 1 }}
+{% if vector_aggregator %}
+ExecReload=/usr/bin/kill -HUP $MAINPID
+{% endif %}
 Restart=on-failure
 RestartSec=10
 TimeoutStopSec=90

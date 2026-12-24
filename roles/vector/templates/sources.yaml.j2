@@ -1,0 +1,59 @@
+  journal:
+    type: journald
+    current_boot_only: false
+    since_now: true
+    remap_priority: true
+    exclude_units: [vector.service]
+{% if vector_auditd %}
+    exclude_matches:
+      _TRANSPORT: [audit]
+  audit:
+    type: file
+    include:
+      - /var/log/audit/audit.log
+      - /var/log/audit/audit.log.[0-9]
+      - /var/log/audit/audit.log.[0-9][0-9]
+    read_from: beginning
+    rotate_wait_secs: 30
+{% endif %}
+{% if vector_mysql_slow_log %}
+  slow_queries:
+    type: file
+    # Enumerate exact file names. The MySQL log directory is traversal-only.
+    include:
+      - {{ vector_mysql_slow_log | to_json }}
+{% for i in range(1, 10) %}
+      - {{ (vector_mysql_slow_log ~ '.' ~ i) | to_json }}
+{% endfor %}
+    read_from: beginning
+    fingerprint:
+      strategy: device_and_inode
+    multiline:
+      start_pattern: '^# Time: '
+      condition_pattern: '^# Time: '
+      mode: halt_before
+      timeout_ms: 1000
+{% endif %}
+  files:
+    type: file
+    include:
+      - /var/lib/atlas/logs/runs.jsonl
+      - /var/log/atlas/*.log
+      - /var/log/atlas/*/app.log
+{% for path in (vector_file_logs + [vector_caddy_access_log]) | unique %}
+      - {{ path | to_json }}
+{% endfor %}
+    fingerprint:
+      strategy: device_and_inode
+    rotate_wait_secs: 300
+  heartbeat:
+    type: exec
+    mode: scheduled
+    scheduled:
+      exec_interval_secs: 60
+    command: [/usr/bin/echo, "Vector heartbeat"]
+    include_stderr: false
+    clear_environment: true
+  metrics:
+    type: internal_metrics
+    scrape_interval_secs: 15

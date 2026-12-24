@@ -1,0 +1,66 @@
+{% for peer in vector_agents %}
+  from_{{ peer | replace('-', '_') }}:
+    type: remap
+    inputs: [peer_{{ peer | replace('-', '_') }}]
+    drop_on_error: true
+    source: |
+      if !is_log() { abort }
+      .host = "{{ peer }}"
+      .zone = "{{ hostvars[peer].network_zone }}"
+{% if peer == vector_issuer and hostvars[peer].vector_proxmox_node is defined %}
+      # Only this controller's systemd unit can attribute records to the node.
+      if .unit == "vector-proxmox.service" && .service == "vector-proxmox" {
+        entry = parse_json(.message) ?? {}
+        if is_integer(entry.t) && is_string(entry.msg) {
+          .host = "{{ hostvars[peer].vector_proxmox_node }}"
+          .zone = {{ hostvars[peer].vector_proxmox_zone | to_json }}
+          .kind = "proxmox"
+          .forwarder = "{{ peer }}"
+          .message = entry.msg
+          .timestamp = from_unix_timestamp!(to_int!(entry.t), unit: "microseconds")
+          .service = entry.id
+          .pid = entry.pid
+          del(.unit)
+        }
+      }
+{% endif %}
+{% endfor %}
+  devices:
+    type: remap
+    inputs: [syslog_tcp, syslog_udp]
+    drop_on_error: true
+    source: |
+      devices = {
+{% for device, address in vector_syslog_sources.items() %}
+        "{{ address }}": "{{ device }}",
+{% endfor %}
+      }
+      sender = get!(devices, [string!(.source_ip)])
+      if !is_string(sender) { abort }
+      . = {
+        "kind": "syslog", "host": sender, "timestamp": .timestamp, "message": .message,
+        "service": .appname, "severity": .severity, "facility": .facility, "source_ip": .source_ip,
+        "pid": .procid, "reported_host": .hostname
+      }
+  normalize:
+    type: remap
+    inputs:
+      - local
+      - devices
+{% for peer in vector_agents %}
+      - from_{{ peer | replace('-', '_') }}
+{% endfor %}
+    drop_on_error: true
+    source: |
+      .location = "{{ registry_location }}"
+{{ lookup('ansible.builtin.file', role_path ~ '/files/normalize.vrl') | indent(6, true) }}
+  last_seen:
+    type: log_to_metric
+    inputs: [normalize]
+    metrics:
+      - type: gauge
+        name: last_received_seconds
+        namespace: central
+        field: received_unix
+        tags:
+          sender: "{% raw %}{{ host }}{% endraw %}"

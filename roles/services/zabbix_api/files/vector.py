@@ -70,14 +70,47 @@ def preprocessing(kind, params):
     return [{"type": str(kind), "params": params, "error_handler": "0", "error_handler_params": ""}]
 
 
+def sender_scope(settings, collector):
+    # A partial rollout never implies that missing members have been removed.
+    local = {sender for sender, site in settings["senders"].items() if site == settings["locations"][collector]}
+    add, retire = settings["sync"], settings["retire"]
+    if not add and not retire:
+        return [collector, *sorted(local.intersection(settings["hosts"]))]
+    if (add and retire) or list(settings["hosts"]) != [collector] or settings["psk"]:
+        raise ValueError("expected one collector and one membership change")
+    if not re.fullmatch("[a-z][a-z0-9-]*", add or retire):
+        raise ValueError("unexpected sender identity")
+    if add and add not in local:
+        raise ValueError("sender belongs to a different collector")
+    if retire in settings["senders"] or retire in settings["collectors"]:
+        raise ValueError("refusing to retire an active sender")
+    return [add or retire]
+
+
+def managed_status(existing, desired, identifier, status):
+    # Preserve historical values and do not claim inherited, discovered or
+    # unrelated checks that happen to have the same key or title.
+    if existing["templateid"] != "0" or existing["flags"] != "0" or any(
+            existing[k] != v for k, v in desired.items()):
+        raise ValueError("conflicting Vector check")
+    if existing["status"] != status:
+        return {identifier: existing[identifier], "status": status}
+
+
 def checks(api, settings, name, hostid):
     collector = name in settings["collectors"]
     master = "web.page.get[http://127.0.0.1:9598/metrics]"
-    items, triggers = {}, {}
+    items, triggers, parents, statuses = {}, {}, {}, {}
+    retiring = bool(settings["retire"])
+    scoped = retiring or bool(settings["sync"])
+    archive = name in settings["archive"]
 
-    def item(key, title, kind="3", units="", *, path=None, condition=None):
+    def item(key, title, kind="3", units="", *, path=None, condition=None, parent=master, enabled=None):
         items[key] = {"key_": key, "name": title, "value_type": kind, "type": "7", "delay": "60s", "units": units}
+        if enabled is not None:
+            statuses[title] = "0" if enabled else "1"
         if path:
+            parents[key] = parent
             items[key].update(type="18", delay="0", preprocessing=preprocessing(12, path))
         if condition:
             triggers[title] = condition.replace("@", f"/{name}/{key}")
@@ -103,31 +136,57 @@ def checks(api, settings, name, hostid):
          condition="last(@)<now()+2592000")
     if collector:
         item("vfs.fs.size[/var/log/central,pfree]", "Vector log space remaining", "0", "%", condition="last(@)<20")
-        for sender in [name, *settings["senders"]]:
+        space = f"/{name}/vfs.fs.size[/var/log/central,pfree]"
+        triggers["Vector log volume may fill within a day"] = (
+            f"count({space},6h)>=60 and timeleft({space},6h,0)>=0 and timeleft({space},6h,0)<86400"
+        )
+        item("vector.persisted", "Vector log modification times", "4", condition="nodata(@,5m)=1")
+        for sender in sender_scope(settings, name):
             item(f"vector.last_seen[{sender}]", "Vector last log from " + sender, units="unixtime",
-                 path=f"$.seen['{sender}']", condition="nodata(@,5m)=1 or last(@)<now()-300")
-        if name in settings["archive"]:
+                 path=f"$.seen['{sender}']", condition="nodata(@,5m)=1 or last(@)<now()-300", enabled=not retiring)
+            item(f"vector.last_persisted[{sender}]", "Vector last write from " + sender, units="unixtime",
+                 path=f"$['{sender}']", parent="vector.persisted", condition="nodata(@,5m)=1 or last(@)<now()-300",
+                 enabled=not retiring)
+            item(f"vfs.file.contents[/var/lib/vector-archive/{sender}.last]", "Vector last archive from " + sender,
+                 units="unixtime", condition="nodata(@,3h)=1 or last(@)<now()-10800", enabled=archive and not retiring)
+        if scoped:
+            # Changing one sender must not reconfigure collector-wide checks.
+            items = {k: v for k, v in items.items() if v["name"] in statuses}
+            triggers = {k: v for k, v in triggers.items() if k in statuses}
+        else:
             item("vfs.file.time[/var/lib/vector-archive/success,modify]", "Vector archive last success",
-                 units="unixtime", condition="nodata(@,2h)=1 or last(@)<now()-7200")
+                 units="unixtime", condition="nodata(@,2h)=1 or last(@)<now()-7200", enabled=archive)
             item("vfs.file.contents[/var/lib/vector-archive/oldest]", "Vector oldest pending archive",
-                 units="unixtime", condition="last(@)>0 and last(@)<now()-10800")
+                 units="unixtime", condition="last(@)>0 and last(@)<now()-10800", enabled=archive)
 
-    current = api.call("item.get", {"hostids": [hostid], "filter": {"key_": list(items)},
-                       "output": ["itemid", "key_", "name", "delay", "type", "value_type", "units", "master_itemid"],
+    keys = set(items).union(parents[k] for k in items if k in parents)
+    current = api.call("item.get", {"hostids": [hostid], "filter": {"key_": sorted(keys)},
+                       "output": ["itemid", "key_", "name", "delay", "type", "value_type", "units",
+                                  "master_itemid", "status", "templateid", "flags"],
                        "selectPreprocessing": ["type", "params", "error_handler", "error_handler_params"]})
     existing = {row["key_"]: row for row in current}
+    status_changes = []
     for dependent in (False, True):
         create, update = [], []
         for key, desired in items.items():
             if (desired["type"] == "18") != dependent:
                 continue
-            if dependent:
-                desired["master_itemid"] = existing[master]["itemid"]
             old = existing.get(key)
+            status = statuses.get(desired["name"])
+            if status == "1" and not old:
+                continue
+            if dependent:
+                if parents[key] not in existing:
+                    raise ValueError("apply Vector checks on the collector before changing its sender list")
+                desired["master_itemid"] = existing[parents[key]]["itemid"]
             if not old:
                 create.append(dict(desired, hostid=hostid))
             elif old["name"] != desired["name"]:
                 raise ValueError("item key belongs to a different check")
+            elif status is not None:
+                change = managed_status(old, desired, "itemid", status)
+                if change:
+                    status_changes.append(change)
             elif any(old[k] != v for k, v in desired.items()):
                 update.append(dict(desired, itemid=old["itemid"]))
         if create:
@@ -139,21 +198,38 @@ def checks(api, settings, name, hostid):
         if update:
             api.change("item.update", update)
     current = api.call("trigger.get", {"hostids": [hostid], "filter": {"description": list(triggers)},
-                       "output": ["description", "triggerid", "expression"], "expandExpression": True})
+                       "output": ["description", "triggerid", "expression", "status", "templateid", "flags"],
+                       "expandExpression": True})
     by_name = {row["description"]: row for row in current}
-    create = []
+    if len(by_name) != len(current):
+        raise ValueError("ambiguous trigger description")
+    create, update = [], []
     for title, expression in triggers.items():
-        if title not in by_name:
-            create.append({"description": title, "expression": expression, "priority": 4})
-        elif by_name[title]["expression"] != expression:
+        old = by_name.get(title)
+        status = statuses.get(title)
+        if not old:
+            if status != "1":
+                create.append({"description": title, "expression": expression, "priority": 4})
+        elif old["expression"] != expression:
             raise ValueError("conflicting trigger expression")
+        elif status is not None:
+            change = managed_status(old, {"expression": expression}, "triggerid", status)
+            if change:
+                update.append(change)
+    if status_changes:
+        api.change("item.update", status_changes)
     if create:
         api.change("trigger.create", create)
+    if update:
+        api.change("trigger.update", update)
 
 
 def main(settings):
     if settings["psk"] and len(settings["hosts"]) != 1:
         raise ValueError("enroll exactly one collector")
+    if settings["sync"] or settings["retire"]:
+        if len(settings["hosts"]) != 1 or next(iter(settings["hosts"])) not in settings["collectors"]:
+            raise ValueError("expected one collector")
     api = Session(settings)
     try:
         for name, ip in settings["hosts"].items():

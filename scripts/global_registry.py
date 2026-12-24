@@ -450,7 +450,7 @@ class Allocation:
         self.ip = row
         self.state, self.target = self.read_state()
 
-    def deletion(self, action, target):
+    def deletion(self, action, target, before_release):
         if self.state == "absent" and action == "authorize":
             return dict(target=None, address=self.guest.address, state="absent")
         require(self.state in ("bound", "deleting"), "no bound allocation")
@@ -467,6 +467,11 @@ class Allocation:
             require(self.state == "deleting", "deletion has not started")
             if self.vm:
                 self.api.request("DELETE", "virtual-machines", self.vm["id"])
+            # The deleting marker excludes this VM from ordinary inventory.
+            # Keep the IP reserved until dependent mappings have been withdrawn.
+            # A failed callback is retried by the same verified delete operation.
+            for cleanup in before_release:
+                cleanup(self.guest)
             # Registry detaches the address when it removes the VM and its net0.
             current = self.api.request("GET", "ip-addresses", self.ip["id"])
             expected = dict(self.ip, interface_id=None, updated_at=current["updated_at"])
@@ -477,7 +482,7 @@ class Allocation:
         return dict(target=self.target, address=self.guest.address, state=self.state)
 
 
-def allocation_policy(guest, action, target, host, address):
+def allocation_policy(guest, action, target, host, address, *, before_release=()):
     """Talos calls this hook only for a selected VM, after taking the site lock."""
     try:
         require((host, address) == (guest.name, guest.address), "host differs from inventory")
@@ -494,6 +499,6 @@ def allocation_policy(guest, action, target, host, address):
                 return allocation.reserve()
             if action == "bind":
                 return allocation.bind(target)
-            return allocation.deletion(action, target)
+            return allocation.deletion(action, target, before_release)
     except (httpx.HTTPError, httpx.InvalidURL, KeyError, ValueError, TypeError, AttributeError):
         raise OperationError("Global Registry request or record invalid, check allocation before retrying") from None

@@ -10,3 +10,24 @@
 
 - name: Refresh the listener mappings and normalized pipeline
   ansible.builtin.import_tasks: pipeline.yml
+  vars:
+    vector_refresh_membership: true
+
+# A successful signal alone does not confirm that Vector accepted the topology.
+# Check every private listener before the lifecycle can reuse a sender address.
+- name: Wait for the verified collector to apply the selected listener set
+  ansible.builtin.command:
+    argv:
+      - ss
+      - -Hlnpt4
+      - "src {{ ansible_host }} and sport >= 16000 and sport <= 24191"
+  register: vector_listeners
+  changed_when: false
+  until:
+    - vector_listeners.rc == 0
+    - >-
+      (vector_listeners.stdout | regex_findall(':(\d+)\s+.*"vector"') | map('int') | sort) ==
+      (vector_agents | map('extract', hostvars, 'vector_receiver_port') | sort)
+  retries: 15
+  delay: 2
+  when: not ansible_check_mode

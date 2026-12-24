@@ -83,7 +83,8 @@ def infrastructure(providers, members, key, *, devices, staging=()):
             if not server.controller:
                 if recipe.allocation is not None:
                     raise ConfigurationError("VM allocation is managed by Global Registry")
-                recipe = replace(recipe, allocation=partial(allocation_policy, server))
+                cleanup = tuple(partial(item.before_release, recipe) for item in recipe.assignments if item.before_release)
+                recipe = replace(recipe, allocation=partial(allocation_policy, server, before_release=cleanup))
             hosts[provider.alias].append(Host(vm, recipe))
         containers = {provider.alias: [] for provider in clusters}
         for replacement in staging:

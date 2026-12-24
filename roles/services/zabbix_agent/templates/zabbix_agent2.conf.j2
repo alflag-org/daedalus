@@ -23,3 +23,6 @@ UserParameter=lxc.swap.pfree,/usr/bin/awk '/^SwapTotal:/ {t=$2} /^SwapFree:/ && 
 {% if inventory_hostname in groups['svc_zabbix_server'] %}
 UserParameter=pgsql.database.bytes,/usr/bin/psql --no-psqlrc --dbname={{ zabbix_database | default('zabbix') }} --tuples-only --no-align --command='SELECT pg_database_size(current_database())'
 {% endif %}
+{% if 'svc_vector_aggregator' in group_names %}
+UserParameter=vector.persisted,/usr/bin/sudo -n -u vector /usr/bin/python3 -I -B /usr/local/libexec/vector-persisted
+{% endif %}

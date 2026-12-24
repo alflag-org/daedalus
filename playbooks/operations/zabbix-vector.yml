@@ -10,6 +10,17 @@
           - groups['svc_zabbix_server'] | length == 1
           - inventory_hostname in groups['svc_zabbix_agent']
 
+    - name: Restrict a lifecycle change to the affected collector and a single sender
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all == [inventory_hostname]
+          - inventory_hostname in groups['svc_vector_aggregator']
+          - (vector_sync_sender is defined) != (vector_retire_sender is defined)
+          - vector_retire_sender is not defined or vector_retire_sender not in groups['all']
+          - vector_sync_sender is not defined or vector_sync_sender in groups.get('svc_vector_agent', [])
+          - (vector_sync_sender | default(vector_retire_sender)) is match('^[a-z][a-z0-9-]*$')
+      when: vector_sync_sender is defined or vector_retire_sender is defined
+
     - name: Update checks using the monitoring server's local API
       ansible.builtin.include_role:
         name: services/zabbix_api  # noqa role-name[path]

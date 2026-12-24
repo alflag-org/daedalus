@@ -1,7 +1,7 @@
 ---
 - name: Install Fedora transport and file prerequisites
   ansible.builtin.dnf5:
-    name: "{{ ['acl', 'openssl', 'tar', 'gzip', 'diffutils'] + (['nftables', 'rsync'] if vector_aggregator else []) }}"
+    name: "{{ ['acl', 'openssl', 'tar', 'gzip', 'diffutils'] + (['iproute', 'nftables', 'rsync'] if vector_aggregator else []) }}"
     state: present
   when: os_distribution == 'Fedora'
 

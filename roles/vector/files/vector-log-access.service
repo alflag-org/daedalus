@@ -1,0 +1,10 @@
+[Unit]
+Description=Restore Vector access to selected service logs
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemd-tmpfiles --create /etc/vector/log-access.conf
+ProtectHome=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/log

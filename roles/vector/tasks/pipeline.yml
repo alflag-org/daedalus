@@ -25,7 +25,7 @@
     group: vector
     mode: "0640"
     validate: "{{ vector_binary }} validate --skip-healthchecks --config-yaml %s"
-  notify: Restart Vector
+  notify: "{{ 'Reload Vector' if vector_aggregator else 'Restart Vector' }}"
 
 - name: Configure the collector listeners
   ansible.builtin.include_tasks: ingress.yml

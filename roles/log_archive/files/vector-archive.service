@@ -20,3 +20,4 @@ ProtectHome=yes
 ProtectSystem=strict
 ReadWritePaths=/var/log/central
 StateDirectory=vector-archive
+StateDirectoryMode=0755

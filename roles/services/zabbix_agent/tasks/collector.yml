@@ -61,6 +61,24 @@
         mode: "0640"
       when: not ansible_check_mode
 
+- name: Install the bounded log modification time probe
+  ansible.builtin.copy:
+    src: vector_persisted.py
+    dest: /usr/local/libexec/vector-persisted
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Allow only the fixed metadata probe without granting log or key access
+  ansible.builtin.copy:
+    dest: /etc/sudoers.d/zabbix-vector-persisted
+    content: |
+      zabbix ALL=(vector) NOPASSWD: /usr/bin/python3 -I -B /usr/local/libexec/vector-persisted
+    owner: root
+    group: root
+    mode: "0440"
+    validate: /usr/sbin/visudo -cf %s
+
 - name: Maintain the pinned active agent using its local key
   ansible.builtin.include_tasks: fedora-server.yml
   when: not ansible_check_mode or zabbix_collector_key.stat.exists

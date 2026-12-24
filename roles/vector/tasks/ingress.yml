@@ -43,6 +43,11 @@
   ansible.builtin.systemd_service:
     name: vector-ingress
     enabled: true
-    state: "{{ 'reloaded' if vector_ingress.changed or vector_table.changed or vector_ingress_unit.changed else 'started' }}"
+    # A previous lifecycle operation may have stopped after writing the files
+    # and before activating either one. Reapply both on explicit refreshes.
+    state: >-
+      {{ 'reloaded' if vector_refresh_membership | default(false) or vector_ingress.changed
+         or vector_table.changed or vector_ingress_unit.changed else 'started' }}
     daemon_reload: "{{ vector_ingress_unit.changed }}"
+  notify: Reload Vector
   when: not ansible_check_mode
