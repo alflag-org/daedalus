@@ -22,13 +22,19 @@ file inputs for records that the service writes separately. A file reader
 needs access to each log after rotation. Never grant directory-wide read
 access to the MySQL binary or relay logs.
 
-The [input configuration](../roles/vector/templates/vector.yaml.j2) removes
+The [sender](../roles/vector/templates/local.yaml.j2) removes
 SQL text, audit command arguments and Caddy request headers from the dedicated
 inputs before forwarding. It expects MySQL's standard slow log format and
 line-delimited JSON for Caddy. Enable access logging at the web server first,
 then reapply Vector after the file exists. On managed Podman units the
 container's journal record carries the container identity. The attached
 client also echoes the stream, so the agent skips that copy.
+
+The [file sources](../roles/vector/templates/sources.yaml.j2) resume audit
+and MySQL slow logs from checkpoints across rename-based rotation. Keep
+numbered files uncompressed for the expected outage window. A first run
+or a lost checkpoint can replay retained records. Deleted, compressed and
+out-of-range rotations cannot be recovered by these inputs.
 
 On Fedora VMs, auditd assigns its log files to a dedicated group. Only the
 Vector service receives this supplementary group. The role checks file access
@@ -87,26 +93,40 @@ Omit `--dry-run` to apply. Verify a unique journal message in the receiver's
 JSONL, the sender name, both timestamps and its heartbeat. The controller
 uses the same playbook or controller setup. The service selectors
 `vector-agent` and `vector-aggregator` also apply unnamed assignments.
-Creation of a new forwarding VM refreshes its receiver's membership. After
-a removal, reapply the receiver to remove the old mapping. Historical logs
-remain under the original name.
+On hosts with private service logs, the access timer restores traversal
+and individual file ACLs after replacement. The MySQL directory also holds
+replication data and must never grant inherited read access.
 
-The file source also watches the configured paths for service logs. If a
-service creates or replaces a private log after host provisioning, reapply
-the agent on that host to grant read access to the new file. The MySQL
-error log shares its directory with replication data, so the agent gets
-access to the individual file only.
-
-Apply the [Vector checks](../playbooks/operations/zabbix-vector.yml) with
+Upgrade existing receivers with `provision --service vector-aggregator`
+and then `provision --service collector-monitoring`. Apply the
+[Vector checks](../playbooks/operations/zabbix-vector.yml) with
 `secret-requirements/zabbix-service-checks.yml` and a limit containing the
-receiver and the deployed senders. This registers last-receipt checks only
-for that selection. Check fresh active values and confirm recent receipt
-from each sender. The monitoring server calls its own API over local HTTP.
+receiver and enrolled senders. Do this before changing VM membership so
+the receiver has the local probe and its parent items. Repeat the checks
+for the same selection when changing archive policy. A partial selection
+leaves other senders alone. The monitoring server calls its own API locally.
+
+For a forwarding VM, `host-ctl create` refreshes the local receiver and
+enables that sender's checks on it. Enroll the sender's own agent separately
+before applying its host checks. During `host-ctl delete`, Daedalus withdraws
+the mapping and disables the sender's checks on the receiver before releasing
+the IP. Both operations require access to the receiver and monitoring server
+and the Zabbix service-check credential. If cleanup fails after VM removal,
+restore access and repeat the same delete operation. Leave the reservation
+intact. Historical logs and check IDs remain under the original name.
+
+Compare the last receipt with the modification time of the latest nonempty
+JSONL file. A stale write time with fresh receipts points to the file sink
+or storage. A recent write alone cannot prove every event was persisted.
+When archiving is enabled, check the latest archived UTC hour per sender
+alongside the oldest pending hour. Later hours can succeed across a gap.
 
 Agents use the [native protocol](https://vector.dev/docs/reference/configuration/sources/vector/)
 over mutual TLS. Allow TCP 6000 to the receiver. Keep source addresses
 intact. The receiver maps each registered IP to its own listener before
 assigning a storage name. Direct access to those listeners is blocked.
+Membership refreshes reload the validated configuration and verify the
+listener set. Changes to the binary, service unit or keys require a restart.
 Syslog accepts only the configured device IPs. Prefer TCP where supported.
 Syslog has no end-to-end confirmation. Disk buffers are bounded and an
 extended outage can exceed local journal retention.
@@ -114,7 +134,8 @@ extended outage can exceed local journal retention.
 ## Archive and retire
 
 With the archive disabled, local files accumulate until an operator frees
-space or enables transfer. Monitor capacity during this interval. Use the
+space or enables transfer. Review both remaining space and the projected
+time to exhaustion, especially after a change in log volume. Use the
 [archive operation](../playbooks/operations/log-archive.yml) with the matching
 [secret declaration](../inventories/default/secret-requirements/log-archive.yml)
 only after provisioning a dedicated NAS account, pinning its SSH host key
@@ -124,8 +145,10 @@ Manage long-term expiration on the NAS. The collector never mounts it.
 The first copy of a closed hour keeps its ordinary filename. An appended
 hour is archived as a separate complete version. Use the object named in the
 local archive record to avoid counting earlier lines twice. A conflict at the
-destination requires inspection. Local retirement checks the recorded content
-and remote checksum again.
+destination requires inspection. The job continues with other hours after
+an isolated conflict and reports a failed batch. Shared transport failures
+stop the batch. Local retirement checks the recorded content and remote
+checksum again.
 
 Before retiring the receiver, redirect or pause senders, drain buffers and
 verify the last closed hours and unarchived files against independent copies.

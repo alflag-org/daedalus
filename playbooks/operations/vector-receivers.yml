@@ -1,5 +1,5 @@
 ---
-- name: Refresh the registered client list for a newly configured host
+- name: Refresh the registered client list on sender creation or retirement
   hosts: svc_vector_aggregator
   gather_facts: false
   tasks:

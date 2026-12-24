@@ -262,6 +262,27 @@ class RegistryTests(TestCase):
         self.assertEqual(self.call("authorize")["state"], "absent")
         self.call("reserve")
 
+    def test_failed_sender_cleanup_keeps_the_verified_address_reserved_until_retry(self):
+        self.call("bind")
+        self.call("begin-delete")
+        calls = []
+
+        def withdraw(guest):
+            calls.append(guest.address)
+            if len(calls) == 1:
+                raise OperationError("receiver unavailable")
+
+        def release():
+            return registry.allocation_policy(
+                self.guest, "release", self.target, self.guest.name, self.guest.address, before_release=(withdraw,),
+            )
+
+        with self.assertRaisesRegex(OperationError, "receiver unavailable"):
+            release()
+        self.assertEqual(self.call("authorize")["state"], "deleting")
+        self.assertEqual(release()["state"], "released")
+        self.assertEqual(calls, [self.guest.address] * 2)
+
     def test_unmanaged_address_and_other_node_reservation_are_never_adopted(self):
         self.call("reserve")
         ip = self.records["ip-addresses"][-1]

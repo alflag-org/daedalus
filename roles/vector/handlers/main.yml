@@ -4,4 +4,13 @@
     name: vector
     state: restarted
     daemon_reload: true
+  register: vector_restart
   when: not ansible_check_mode
+
+- name: Reload Vector
+  ansible.builtin.systemd_service:
+    name: vector
+    state: reloaded
+  when:
+    - not ansible_check_mode
+    - not (vector_restart.changed | default(false))

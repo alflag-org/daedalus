@@ -274,6 +274,11 @@ class SiteTests(TestCase):
             with self.subTest(service=service), self.assertRaises(ValueError):
                 replace(recipe, assignments=(OS_BASE, service, assignments.ZABBIX_RESTORED_AGENT)).check_placement(self.guest)
 
+    def test_vector_listeners_do_not_alias_matching_address_bits_in_different_zones(self):
+        dmz = replace(self.guest, zone="dmz", address="192.0.34.10",
+                      provider=replace(self.provider, zones={"dmz": {"cidr": "192.0.34.0/24"}}))
+        self.assertNotEqual(assignments.vector.receiver_port(self.guest), assignments.vector.receiver_port(dmz))
+
     def test_log_forwarding_requires_exactly_one_receiver_per_location(self):
         receiver = replace(self.guest, name="logs", address="192.0.2.45")
         elsewhere = replace(receiver, provider=replace(self.provider, location="west"))

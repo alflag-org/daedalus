@@ -68,10 +68,9 @@ class Recipe(TalosRecipe):
 
         if converge(host.name, verified=host):
             raise OperationError("host configuration failed")
-        if self.service_components.intersection({"vector-agent", "vector-aggregator"}):
-            from scripts.vector import finish_logging
-
-            finish_logging(host, self.components)
+        for item in self.assignments:
+            if item.after_configure:
+                item.after_configure(host)
 
     def verify(self, host: VerifiedHost):
         for item in self.assignments:

@@ -66,7 +66,7 @@ def host_entry(server, recipe):
     if server.provider.resolvers != RESOLVERS:
         attrs["network_dns_resolver_hosts"] = list(server.provider.resolvers)
     if "vector-agent" in recipe.components:
-        attrs["vector_receiver_port"] = receiver_port(server.address)
+        attrs["vector_receiver_port"] = receiver_port(server)
     if "vector-aggregator" in recipe.components:
         attrs["vector_volume"] = server.external_scsi1
     groups = [server.zone, *recipe.groups(server)]
@@ -107,8 +107,8 @@ def inventory(members, devices, aliases):
         for group in membership:
             groups.setdefault(group, []).append(server.name)
 
-    # Ansible checks both DNS plays' group names even for a single-host limit.
-    for group in ("svc_dns_recursive", "svc_dns_authoritative"):
+    # Keep explicit play patterns valid when a service has no remaining members.
+    for group in ("svc_dns_recursive", "svc_dns_authoritative", "svc_vector_agent"):
         groups.setdefault(group, [])
 
     for group, order in GROUP_ORDER.items():

@@ -43,7 +43,7 @@ def select(name, hostvars, groups, members, service=None):
     check_variables(recipe, host)
 
     result = {"address": server.address, "platform": server.platform, "components": list(recipe.components_for(service))}
-    if service in ("vector-agent", "vector-aggregator"):
+    if {"vector-agent", "vector-aggregator"}.intersection(result["components"]):
         collector_for(server, members)
     if isinstance(server, FedoraLXC):
         result["mac"] = server.mac
