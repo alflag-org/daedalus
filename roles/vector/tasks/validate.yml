@@ -1,0 +1,14 @@
+---
+- name: Require one issuer, one local collector and an unambiguous machine
+  ansible.builtin.assert:
+    that:
+      - groups['control_plane_nodes'] | length == 1
+      - vector_collectors | length == 1
+      - (inventory_hostname == vector_collector) == vector_aggregator
+      - (inventory_hostname in vector_agents) != vector_aggregator
+      - ansible_facts.hostname == inventory_hostname
+      - ansible_host in ansible_facts.all_ipv4_addresses
+      - ansible_facts.architecture == 'x86_64'
+      - ansible_host_key_checking | bool
+      - ansible_connection | default('ssh') == 'ssh'
+      - vector_agents | map('extract', hostvars, 'vector_receiver_port') | unique | length == vector_agents | length

@@ -1,0 +1,17 @@
+---
+- name: Collect logs on a dedicated Fedora VM
+  hosts: svc_vector_aggregator
+  gather_facts: false
+  any_errors_fatal: true
+  pre_tasks:
+    - name: Require the verified VM and data volume before writing logs
+      ansible.builtin.assert:
+        that:
+          - recipe_component | default('') == 'vector-aggregator'
+          - inventory_hostname == recipe_host
+          - ansible_facts.product_uuid | lower == recipe_machine_id
+          - vector_volume is string and vector_volume | length > 0
+        fail_msg: Attach and declare the dedicated log volume before configuring the collector.
+  roles:
+    - vector
+    - log_archive

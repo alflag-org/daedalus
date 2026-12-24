@@ -4,7 +4,7 @@ import re
 
 from . import (
     app, connector, control, dns_authoritative, dns_recursive, game_control,
-    game_node, monitor, mysql_shared, runner, workbench,
+    game_node, log, monitor, mysql_shared, runner, workbench,
 )
 
 # This order controls service rollout across families. Only load reviewed recipes.
@@ -12,7 +12,7 @@ RECIPES = {
     module.__name__.rsplit(".", 1)[-1].replace("_", "-"): module.RECIPE
     for module in (
         workbench, connector, runner, dns_authoritative, dns_recursive, control,
-        mysql_shared, app, game_control, game_node, monitor,
+        mysql_shared, app, game_control, game_node, monitor, log,
     )
 }
 

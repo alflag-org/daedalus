@@ -1,0 +1,21 @@
+---
+- name: Refresh the registered client list for a newly configured host
+  hosts: svc_vector_aggregator
+  gather_facts: false
+  tasks:
+    - name: Verify the receiving VM
+      ansible.builtin.include_role:
+        name: foundation/host_identity  # noqa role-name[path]
+
+    - name: Limit changes to the allocated collector
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all == [recipe_host]
+          - ansible_host == recipe_address
+          - ansible_facts.product_uuid | lower == recipe_machine_id
+          - vector_volume is string and vector_volume | length > 0
+
+    - name: Update only the collector pipeline on its mounted filesystem
+      ansible.builtin.include_role:
+        name: vector
+        tasks_from: receivers

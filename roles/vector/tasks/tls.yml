@@ -1,0 +1,140 @@
+---
+- name: Read only the public trust anchor from the configured issuer
+  ansible.builtin.slurp:
+    src: /etc/vector-ca/ca.pem
+  delegate_to: "{{ vector_issuer }}"
+  register: vector_ca
+
+- name: Inspect the local private key
+  ansible.builtin.stat:
+    path: /etc/vector/tls/host.key
+    get_checksum: false
+  register: vector_key
+
+- name: Inspect the local certificate
+  ansible.builtin.stat:
+    path: /etc/vector/tls/host.pem
+  register: vector_certificate
+
+- name: Refuse missing or replaced key material
+  ansible.builtin.assert:
+    that:
+      - not vector_certificate.stat.exists or (vector_certificate.stat.isreg and vector_key.stat.exists)
+      - not vector_key.stat.exists or (vector_key.stat.isreg and vector_key.stat.uid == 0 and vector_key.stat.mode == '0640')
+
+- name: Install the public CA
+  ansible.builtin.copy:
+    content: "{{ vector_ca.content | b64decode }}"
+    dest: /etc/vector/tls/ca.pem
+    owner: root
+    group: vector
+    mode: "0640"
+    force: false
+
+- name: Refuse silent CA replacement
+  ansible.builtin.stat:
+    path: /etc/vector/tls/ca.pem
+    checksum_algorithm: sha256
+  register: vector_anchor
+  failed_when: vector_anchor.stat.checksum | default('') != (vector_ca.content | b64decode | hash('sha256'))
+  when: not ansible_check_mode or vector_certificate.stat.exists
+
+- name: Generate the host key locally without exporting it
+  ansible.builtin.command:
+    argv: [openssl, genpkey, -algorithm, EC, -pkeyopt, ec_paramgen_curve:prime256v1, -out, /etc/vector/tls/host.key]
+    creates: /etc/vector/tls/host.key
+  no_log: true
+
+- name: Grant the service read access to its key
+  ansible.builtin.file:
+    path: /etc/vector/tls/host.key
+    owner: root
+    group: vector
+    mode: "0640"
+  when: not ansible_check_mode or vector_key.stat.exists
+
+- name: Check the renewal window
+  ansible.builtin.command:
+    argv: [openssl, x509, -in, /etc/vector/tls/host.pem, -checkend, "2592000", -noout]
+  register: vector_expiry
+  changed_when: vector_expiry.rc == 1
+  failed_when: vector_expiry.rc not in [0, 1]
+  check_mode: false
+  when: vector_certificate.stat.exists
+
+- name: Issue a site certificate for this host
+  when:
+    - not ansible_check_mode
+    - not vector_certificate.stat.exists or vector_expiry.rc == 1
+  block:
+    - name: Create a public request on the managed host
+      ansible.builtin.command:
+        argv: [openssl, req, -new, -key, /etc/vector/tls/host.key, -subj, "/CN={{ inventory_hostname }}"]
+      changed_when: false
+      register: vector_request
+
+    # Do not copy any subject or extensions chosen by the requesting host.
+    - name: Sign only the assigned name, IP and connection direction on the controller
+      ansible.builtin.shell: |
+        set -euo pipefail
+        openssl x509 -req -CA /etc/vector-ca/ca.pem -CAkey /etc/vector-ca/ca.key -days 365 \
+          -subj "/CN=$VECTOR_NAME" -copy_extensions none \
+          -extfile <(printf '%s\n' 'basicConstraints=critical,CA:FALSE' 'keyUsage=critical,digitalSignature' \
+                    "extendedKeyUsage=$VECTOR_USAGE" "subjectAltName=DNS:$VECTOR_NAME,IP:$VECTOR_ADDRESS")
+      args:
+        executable: /usr/bin/bash
+        stdin: "{{ vector_request.stdout }}"
+      environment:
+        VECTOR_NAME: "{{ inventory_hostname }}"
+        VECTOR_ADDRESS: "{{ hostvars[inventory_hostname].ansible_host }}"
+        VECTOR_USAGE: "{{ 'serverAuth' if inventory_hostname in groups['svc_vector_aggregator'] else 'clientAuth' }}"
+      delegate_to: "{{ vector_issuer }}"
+      register: vector_signed
+      changed_when: false
+      no_log: true
+
+    - name: Install the verified public identity
+      ansible.builtin.copy:
+        content: "{{ vector_signed.stdout }}\n"
+        dest: /etc/vector/tls/host.pem
+        owner: root
+        group: vector
+        mode: "0640"
+        validate: >-
+          /usr/bin/openssl verify -CAfile /etc/vector/tls/ca.pem -purpose {{ 'sslserver' if vector_aggregator else 'sslclient' }}
+          -verify_hostname {{ inventory_hostname }} -verify_ip {{ ansible_host }} %s
+      notify: Restart Vector
+
+- name: Check certificate ownership, trust and placement
+  ansible.builtin.shell: |
+    set -euo pipefail
+    cd /etc/vector/tls
+    openssl verify -CAfile ca.pem -purpose {{ 'sslserver' if vector_aggregator else 'sslclient' }} \
+      -verify_hostname {{ inventory_hostname | quote }} -verify_ip {{ ansible_host | quote }} host.pem
+    cmp <(openssl pkey -in host.key -pubout) <(openssl x509 -in host.pem -pubkey -noout)
+  args:
+    executable: /usr/bin/bash
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode or (vector_certificate.stat.exists and vector_expiry.rc == 0)
+
+- name: Read the certificate deadline for monitoring
+  ansible.builtin.shell: |
+    set -euo pipefail
+    end="$(openssl x509 -in /etc/vector/tls/host.pem -noout -enddate)"
+    date -u -d "${end#notAfter=}" +%s
+  args:
+    executable: /usr/bin/bash
+  register: vector_not_after
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode or vector_certificate.stat.exists
+
+- name: Publish the expiry timestamp without granting access to TLS material
+  ansible.builtin.copy:
+    content: "{{ vector_not_after.stdout }}\n"
+    dest: /etc/vector/certificate-expiry
+    owner: root
+    group: root
+    mode: "0644"
+  when: not ansible_check_mode or vector_certificate.stat.exists

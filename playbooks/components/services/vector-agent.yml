@@ -1,0 +1,15 @@
+---
+- name: Forward local logs from enrolled Linux hosts
+  hosts: svc_vector_agent
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+  tasks:
+    - name: Verify standalone operation targets
+      ansible.builtin.include_role:
+        name: foundation/host_identity  # noqa role-name[path]
+      when: recipe_component is not defined
+
+    - name: Configure the local Vector agent
+      ansible.builtin.include_role:
+        name: vector

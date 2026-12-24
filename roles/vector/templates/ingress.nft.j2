@@ -1,0 +1,23 @@
+# The native Vector source authenticates a client but omits the peer address
+# from the event. Route each registered address to its own private source.
+add table inet vector_ingress
+delete table inet vector_ingress
+table inet vector_ingress {
+    chain forward_to_receiver {
+        type nat hook prerouting priority dstnat; policy accept;
+{% for peer in vector_agents %}
+        ip daddr {{ ansible_host }} ip saddr {{ hostvars[peer].ansible_host }} tcp dport 6000 redirect to :{{ hostvars[peer].vector_receiver_port }}
+{% endfor %}
+    }
+    chain input {
+        type filter hook input priority -10; policy accept;
+{% for peer in vector_agents %}
+        ip daddr {{ ansible_host }} ip saddr {{ hostvars[peer].ansible_host }} tcp dport {{ hostvars[peer].vector_receiver_port }} ct original proto-dst 6000 accept
+{% endfor %}
+        ip daddr {{ ansible_host }} tcp dport { 6000, 16000-24191 } drop
+{% for address in vector_syslog_sources.values() %}
+        ip daddr {{ ansible_host }} ip saddr {{ address }} meta l4proto { tcp, udp } th dport 514 accept
+{% endfor %}
+        ip daddr {{ ansible_host }} meta l4proto { tcp, udp } th dport 514 drop
+    }
+}

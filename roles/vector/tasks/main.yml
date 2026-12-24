@@ -1,0 +1,33 @@
+---
+- name: Verify the registered listener addresses
+  ansible.builtin.import_tasks: validate.yml
+
+- name: Verify and mount the external disk before preparing any sink or buffer
+  ansible.builtin.include_tasks: storage.yml
+  when: vector_aggregator
+
+- name: Install Vector
+  ansible.builtin.import_tasks: install.yml
+
+- name: Configure the installed service
+  when: not ansible_check_mode or vector_installed.stat.exists
+  block:
+    - name: Assign the mounted filesystem to the sink
+      ansible.builtin.file:
+        path: /var/log/central
+        state: directory
+        owner: vector
+        group: central-logs
+        mode: "2750"
+      when:
+        - vector_aggregator
+        - not ansible_check_mode or not vector_readers.changed
+
+    - name: Set up log access
+      ansible.builtin.include_tasks: access.yml
+
+    - name: Enroll the local identity
+      ansible.builtin.include_tasks: tls.yml
+
+    - name: Activate the validated pipeline
+      ansible.builtin.include_tasks: pipeline.yml

@@ -274,6 +274,19 @@ class SiteTests(TestCase):
             with self.subTest(service=service), self.assertRaises(ValueError):
                 replace(recipe, assignments=(OS_BASE, service, assignments.ZABBIX_RESTORED_AGENT)).check_placement(self.guest)
 
+    def test_log_forwarding_requires_exactly_one_receiver_per_location(self):
+        receiver = replace(self.guest, name="logs", address="192.0.2.45")
+        elsewhere = replace(receiver, provider=replace(self.provider, location="west"))
+        members = [(elsewhere, RECIPES["log"])]
+        with self.assertRaisesRegex(ValueError, "exactly one"):
+            assignments.vector.collector_for(self.guest, members)
+        members.append((receiver, RECIPES["log"]))
+        self.assertEqual(assignments.vector.collector_for(self.guest, members), receiver)
+        with self.assertRaisesRegex(ValueError, "exactly one"):
+            assignments.vector.collector_for(self.guest, members + [(self.guest, RECIPES["log"])])
+        with self.assertRaisesRegex(ValueError, "without forwarding"):
+            replace(RECIPES["log"], assignments=(*RECIPES["log"].assignments, assignments.VECTOR_AGENT))
+
     def test_mysql_requires_separate_vms_with_the_database_cpu_model(self):
         vm = replace(self.guest, template=replace(self.image, release=45), cpu_model="x86-64-v3")
         database = Recipe(machine=self.profile, assignments=(

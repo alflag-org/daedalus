@@ -8,6 +8,7 @@ from inventories.default.assignments import (
     QEMU_GUEST_AGENT,
     SSH_SERVER,
     SYSTEMD_RESOLVED,
+    VECTOR_AGENT,
     VM_SWAP,
     WORKBENCH_GROUP,
     ZABBIX_MANAGED_AGENT,
@@ -26,6 +27,7 @@ RECIPE = Recipe(
         ATLAS_HOST,
         SSH_SERVER,
         SYSTEMD_RESOLVED,
+        VECTOR_AGENT,
 
         MYSQL_ROUTER_GROUP,
         WORKBENCH_GROUP,

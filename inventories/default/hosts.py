@@ -8,6 +8,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from inventories.default.assignments.vector import receiver_port
 from inventories.default.assignments.zabbix import AGENT_CHILDREN
 from inventories.default.components import COMPONENTS
 from inventories.default.machines import ATLAS, FedoraLXC, Guest, Ubuntu, addresses
@@ -55,6 +56,7 @@ def host_entry(server, recipe):
         **dict.fromkeys(recipe.host_flags, True),
         "ansible_host": server.address,
         "provider_alias": server.provider.alias,
+        "registry_location": server.provider.location,
         "network_zone": server.zone,
         "network_zones": server.provider.zones,
         "recipe_family": family(server.name),
@@ -63,6 +65,10 @@ def host_entry(server, recipe):
     }
     if server.provider.resolvers != RESOLVERS:
         attrs["network_dns_resolver_hosts"] = list(server.provider.resolvers)
+    if "vector-agent" in recipe.components:
+        attrs["vector_receiver_port"] = receiver_port(server.address)
+    if "vector-aggregator" in recipe.components:
+        attrs["vector_volume"] = server.external_scsi1
     groups = [server.zone, *recipe.groups(server)]
     if isinstance(server, Ubuntu):
         groups.extend(("os_ubuntu", "provider_proxmox", "platform_lxc" if server.lxc else "platform_vm"))

@@ -11,6 +11,7 @@ from ansible.vars.hostvars import HostVars
 from ansible.vars.manager import VariableManager
 
 from inventories.default.assignments import check_variables
+from inventories.default.assignments.vector import collector_for
 from inventories.default.assignments.zabbix import AGENT_CHILDREN
 from inventories.default.hosts import current_inventory, host_entry
 from inventories.default.machines import FedoraLXC, Guest, Physical, Ubuntu
@@ -42,6 +43,8 @@ def select(name, hostvars, groups, members, service=None):
     check_variables(recipe, host)
 
     result = {"address": server.address, "platform": server.platform, "components": list(recipe.components_for(service))}
+    if service in ("vector-agent", "vector-aggregator"):
+        collector_for(server, members)
     if isinstance(server, FedoraLXC):
         result["mac"] = server.mac
     elif isinstance(server, Guest):

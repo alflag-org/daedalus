@@ -1,0 +1,6 @@
+---
+vector_syslog_sources:
+  ix-a: "{{ hostvars['ix-a'].ansible_host }}"
+  ix-b: "{{ hostvars['ix-b'].ansible_host }}"
+  at-x510: "{{ hostvars['at-x510'].ansible_host }}"
+  storage: "{{ registry_dns['storage.access.internal'] }}"

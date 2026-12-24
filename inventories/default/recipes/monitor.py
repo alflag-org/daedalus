@@ -5,6 +5,7 @@ from inventories.default.assignments import (
     OS_BASE,
     QEMU_GUEST_AGENT,
     SSH_SERVER,
+    VECTOR_AGENT,
     ZABBIX_SERVER,
 )
 from inventories.default.placements import vm
@@ -19,6 +20,7 @@ RECIPE = Recipe(
         OPERATOR,
         ATLAS_HOST,
         SSH_SERVER,
+        VECTOR_AGENT,
 
         ZABBIX_SERVER,
     ),

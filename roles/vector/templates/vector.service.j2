@@ -1,0 +1,34 @@
+[Unit]
+Description=Vector log {{ 'collector' if vector_aggregator else 'agent' }}
+After=network.target systemd-journald.service
+{% if vector_aggregator %}
+Requires=vector-ingress.service
+After=vector-ingress.service
+RequiresMountsFor=/var/log/central
+AssertPathIsMountPoint=/var/log/central
+{% endif %}
+StartLimitIntervalSec=0
+
+[Service]
+User=vector
+Group=vector
+SupplementaryGroups=systemd-journal
+UMask=0027
+Environment=TZ=UTC
+ExecStart={{ vector_binary }} --config /etc/vector/vector.yaml --threads {{ 2 if vector_aggregator else 1 }}
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=90
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths={{ '/var/log/central' if vector_aggregator else '/var/lib/vector' }}
+{% if vector_aggregator %}
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+{% else %}
+CapabilityBoundingSet=
+{% endif %}
+
+[Install]
+WantedBy=multi-user.target

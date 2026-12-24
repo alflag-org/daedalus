@@ -1,0 +1,41 @@
+---
+- name: Require stable Syslog identities and unique source addresses
+  ansible.builtin.assert:
+    that:
+      - vector_syslog_sources.values() | unique | length == vector_syslog_sources | length
+      - vector_syslog_sources.keys() | intersect(vector_agents + vector_collectors) | length == 0
+      - vector_syslog_sources.keys() | reject('match', '^[a-z][a-z0-9-]*$') | list | length == 0
+  when: vector_aggregator
+
+- name: Validate the complete configuration before replacing the running one
+  ansible.builtin.template:
+    src: vector.yaml.j2
+    dest: /etc/vector/vector.yaml
+    owner: root
+    group: vector
+    mode: "0640"
+    validate: "{{ vector_binary }} validate --skip-healthchecks --config-yaml %s"
+  notify: Restart Vector
+
+- name: Configure the collector listeners
+  ansible.builtin.include_tasks: ingress.yml
+  when: vector_aggregator
+
+- name: Install the service with only the required log and journal access
+  ansible.builtin.template:
+    src: vector.service.j2
+    dest: /etc/systemd/system/vector.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart Vector
+
+- name: Apply validated changes before enabling the service
+  ansible.builtin.meta: flush_handlers
+
+- name: Keep the service enabled and running
+  ansible.builtin.systemd_service:
+    name: vector
+    enabled: true
+    state: started
+  when: not ansible_check_mode

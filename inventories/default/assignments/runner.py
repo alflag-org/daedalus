@@ -9,7 +9,7 @@ GITHUB_RUNNER = Assignment("github-runner", ("github-runner",))
 def check_assignment(recipe):
     steps = recipe.service_components
     if "github-runner" in steps and (
-        steps - {"github-runner", "restored-agent", "monitoring"}
+        steps - {"github-runner", "restored-agent", "monitoring", "vector-agent"}
         or set(recipe.extra_groups) - {"cloudflare_ssh_targets"}
     ):
         raise ValueError("GitHub Runner requires a dedicated CI host")

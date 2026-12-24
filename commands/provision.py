@@ -35,6 +35,7 @@ from inventories.default.recipe import assignment_targets
 from inventories.default.recipes import RECIPES
 from scripts.global_registry import read_inventory
 from scripts.infrastructure import LOCK, build
+from scripts.operation_log import record
 
 REQUIREMENTS = ROOT / "inventories/default/secret-requirements"
 
@@ -312,6 +313,9 @@ def converge(*hosts, service=None, dry_run=False, verified=None):
     provider = load_provider() if names else None
     resolve(names, provider)
     mode = "dry-run" if dry_run else "apply"
+    if verified is None:
+        for host in hosts:
+            record("provision", mode, host)
     for playbook, required, values in steps:
         host = values["recipe_host"]
         arguments = ["--limit", host] + (["--check"] if dry_run else [])
@@ -361,7 +365,11 @@ def main(argv=None):
                 warnings.simplefilter("error", getpass.GetPassWarning)
                 for key in args.prompt_secret:
                     transient[key] = getpass.getpass(f"{key}: ")
-        return run(Path(args.target), required, arguments, transient=transient, snapshot=read_inventory())
+        snapshot = read_inventory()
+        for server in snapshot.placements:
+            if server.name in args.limit.split(","):
+                record("provision", "dry-run" if args.dry_run else "apply", server.name)
+        return run(Path(args.target), required, arguments, transient=transient, snapshot=snapshot)
     except (AuthenticationError, OperationError) as error:
         print(f"provision: {error}", file=sys.stderr)
         return 2

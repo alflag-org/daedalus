@@ -1,0 +1,30 @@
+---
+- name: Install the hourly archive program
+  ansible.builtin.copy:
+    src: archive.py
+    dest: /usr/local/libexec/vector-archive
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the local archive schedule
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [vector-archive.service, vector-archive.timer]
+  register: log_archive_units
+
+- name: Keep an unconfigured destination offline
+  ansible.builtin.systemd_service:
+    name: vector-archive.timer
+    daemon_reload: "{{ log_archive_units.changed }}"
+    state: stopped
+    enabled: false
+  when: not ansible_check_mode and not log_archive_enabled
+
+- name: Configure the archive only after explicit enrollment
+  ansible.builtin.include_tasks: destination.yml
+  when: log_archive_enabled
