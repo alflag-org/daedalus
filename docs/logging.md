@@ -14,6 +14,42 @@ record. The latter identifies the registered target of a Daedalus operation.
 The execution host stays in `host`. The logger omits command arguments,
 environment variables and Ansible child output.
 
+## Choose the log source
+
+Keep Atlas run history and application diagnostics in the Atlas locations.
+For middleware, use the journal when it already carries the event. Configure
+file inputs for records that the service writes separately. A file reader
+needs access to each log after rotation. Never grant directory-wide read
+access to the MySQL binary or relay logs.
+
+The [input configuration](../roles/vector/templates/vector.yaml.j2) removes
+SQL text, audit command arguments and Caddy request headers from the dedicated
+inputs before forwarding. It expects MySQL's standard slow log format and
+line-delimited JSON for Caddy. Enable access logging at the web server first,
+then reapply Vector after the file exists. On managed Podman units the
+container's journal record carries the container identity. The attached
+client also echoes the stream, so the agent skips that copy.
+
+On Fedora VMs, auditd assigns its log files to a dedicated group. Only the
+Vector service receives this supplementary group. The role checks file access
+before excluding the corresponding audit stream from the journal source.
+Check the kernel's audit loss counter independently of Vector's counters.
+
+## Proxmox journal
+
+Apply the receiver before enabling the controller's journal reader. The
+[reader](../roles/vector/files/proxmox_journal.py) uses the controller's
+existing Atlas credentials and the provider's verified HTTPS endpoint.
+The Vector user and the receiver do not need Proxmox credentials.
+The reader resumes after its saved cursor and starts with the latest 100
+entries when first installed. The receiver assigns the inventory node name
+only to events from the controller's reader unit.
+
+If the reader fails, inspect `journalctl -u vector-proxmox.service` on the
+controller and verify API access and journal retention. Preserve the cursor
+when recovering the service. Removing it causes a new initial read and
+can skip older entries or repeat recent ones.
+
 ## Establish trust and storage
 
 Use the [CA operation](../playbooks/operations/vector-ca.yml) once on the
