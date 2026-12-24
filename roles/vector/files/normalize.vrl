@@ -56,6 +56,8 @@ if source == "file" {
     severity = access.level
     attrs.method = access.request.method
     attrs.status = access.status
+    attrs.duration = access.duration
+    attrs.size = access.size
     msg = to_string(access.msg) ?? "Caddy access"
   }
 } else if source == "heartbeat" {

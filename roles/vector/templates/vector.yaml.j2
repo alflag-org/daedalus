@@ -1,3 +1,5 @@
+{% set caddy = vector_service_logs is defined and vector_caddy_access_log in (vector_service_logs.results | selectattr('stat.exists') | map(attribute='item')) %}
+{% set metadata = vector_auditd or vector_mysql_slow_log or vector_podman_units %}
 data_dir: {{ vector_data_dir }}
 timezone: UTC
 sources:
@@ -16,13 +18,26 @@ sources:
     read_from: end
     rotate_wait_secs: 30
 {% endif %}
+{% if vector_mysql_slow_log %}
+  slow_queries:
+    type: file
+    include: [{{ vector_mysql_slow_log | to_json }}]
+    read_from: end
+    fingerprint:
+      strategy: device_and_inode
+    multiline:
+      start_pattern: '^# Time: '
+      condition_pattern: '^# Time: '
+      mode: halt_before
+      timeout_ms: 1000
+{% endif %}
   files:
     type: file
     include:
       - /var/lib/atlas/logs/runs.jsonl
       - /var/log/atlas/*.log
       - /var/log/atlas/*/app.log
-{% for path in vector_file_logs %}
+{% for path in (vector_file_logs + ([vector_caddy_access_log] if caddy else [])) | unique %}
       - {{ path | to_json }}
 {% endfor %}
     fingerprint:
@@ -62,20 +77,51 @@ sources:
 transforms:
   local:
     type: remap
-    inputs: [journal, files, heartbeat{{ ', audit' if vector_auditd else '' }}]
+    inputs: [journal, files, heartbeat{{ ', audit' if vector_auditd else '' }}{{ ', slow_queries' if vector_mysql_slow_log else '' }}]
     drop_on_error: true
     source: |
       kind = if exists(.file) { "file" } else if .source_type == "exec" { "heartbeat" } else { "journald" }
-{% if vector_auditd %}
+{% if metadata %}
       details = {}
+{% endif %}
+{% if vector_auditd %}
       if .file == "/var/log/audit/audit.log" {
         kind = "auditd"
 {{ lookup('ansible.builtin.file', role_path ~ '/files/audit.vrl') | indent(8, true) }}
       }
 {% endif %}
+{% if vector_mysql_slow_log %}
+      if .file == {{ vector_mysql_slow_log | to_json }} {
+        kind = "mysql_slow"
+{{ lookup('ansible.builtin.file', role_path ~ '/files/mysql-slow.vrl') | indent(8, true) }}
+      }
+{% endif %}
+{% if vector_podman_units %}
+      if includes({{ vector_podman_units | to_json }}, ._SYSTEMD_UNIT) {
+        # Attached podman echoes the same stream that conmon records with container metadata.
+        if ._TRANSPORT == "stdout" && ._COMM == "podman" && .SYSLOG_IDENTIFIER == "podman" {
+          abort
+        }
+        if exists(.CONTAINER_NAME) {
+          kind = "container"
+          details.container_name = .CONTAINER_NAME
+          details.container_id = .CONTAINER_ID_FULL || .CONTAINER_ID
+        }
+      }
+{% endif %}
+{% if caddy %}
+      if .file == {{ vector_caddy_access_log | to_json }} {
+        # Keep headers, cookies, URLs and query parameters out of the sender's disk buffer.
+        access = parse_json(.message) ?? {}
+        .message = encode_json(compact({
+          "ts": access.ts, "status": access.status, "level": access.level,
+          "request": {"method": access.request.method}, "duration": access.duration, "size": access.size
+        }))
+      }
+{% endif %}
       . = {
         "kind": kind, "message": .message, "timestamp": .timestamp, "file": .file,
-{% if vector_auditd %}
+{% if metadata %}
         "details": details,
 {% endif %}
         "service": .SYSLOG_IDENTIFIER || ._SYSTEMD_UNIT, "severity": .PRIORITY,
@@ -155,6 +201,9 @@ transforms:
     type: filter
     inputs: [metrics]
     condition: >-
+{% if vector_podman_units or vector_mysql_slow_log %}
+      !(.name == "component_discarded_events_total" && .tags.component_id == "local" && .tags.intentional == "true") &&
+{% endif %}
       includes(["buffer_size_bytes", "buffer_max_size_bytes", "component_errors_total",
                 "component_discarded_events_total", "component_received_events_total", "component_sent_events_total"], .name)
 sinks:

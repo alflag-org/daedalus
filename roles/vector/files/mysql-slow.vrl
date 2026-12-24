@@ -1,0 +1,12 @@
+# Only the server's summary goes over the wire. SQL may contain private data.
+line = string!(.message)
+time = parse_regex(line, r'^# Time: (?P<start>\S+)') ?? {}
+stats, err = parse_regex(line, r'(?m)^# Query_time:\s+(?P<query>[\d.]+)\s+Lock_time:\s+(?P<lock>[\d.]+)\s+Rows_sent:\s+(?P<sent>\d+)\s+Rows_examined:\s+(?P<examined>\d+)')
+if err != null || time.start == null { abort }
+.timestamp = parse_timestamp(time.start, format: "%+") ?? null
+.SYSLOG_IDENTIFIER = "mysqld"
+.message = "Slow query"
+details.query_seconds = to_float!(stats.query)
+details.lock_seconds = to_float!(stats.lock)
+details.rows_sent = to_int!(stats.sent)
+details.rows_examined = to_int!(stats.examined)

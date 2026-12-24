@@ -20,3 +20,6 @@ vector_buffer_bytes: "{{ 4294967296 if vector_aggregator else 536870912 }}"
 vector_syslog_sources: {}
 vector_file_logs: []
 vector_auditd: false
+vector_mysql_slow_log: ""
+vector_podman_units: []
+vector_caddy_access_log: /var/log/caddy/access.log

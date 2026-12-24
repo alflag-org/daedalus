@@ -2,6 +2,10 @@
 zabbix_managed: true
 zabbix_postgresql_version: "18"
 zabbix_php_version: "8.5"
+vector_podman_units:
+  - zabbix-server.service
+  - "php{{ zabbix_php_version }}-fpm.service"
+  - nginx.service
 zabbix_monitor_services:
   - zabbix-server.service
   - postgresql.service
