@@ -12,8 +12,15 @@ from inventories.default.placements import vm
 from inventories.default.recipe import Recipe
 
 
+VOLUMES = {"log01": "hdd-01:147/vm-147-disk-0.raw"}
+
+
+def collector(host, provider):
+    return vm(cores=2, memory_mib=2048, disk_gib=30, external_scsi1=VOLUMES.get(host.name))(host, provider)
+
+
 RECIPE = Recipe(
-    machine=vm(cores=2, memory_mib=2048, disk_gib=30),
+    machine=collector,
     assignments=(
         OS_BASE,
         AUTOMATIC_UPDATES,
