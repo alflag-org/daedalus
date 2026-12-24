@@ -36,11 +36,17 @@ class ArchiveTests(unittest.TestCase):
         archive(self.source, self.relative, self.state, self, 0)
         self.assertEqual(list(self.objects.values()), [b"first\n", b"first\nlate\n"])
 
-    def test_change_during_transfer_cannot_retire_or_mark_sent(self):
+    def test_change_during_transfer_preserves_both_versions(self):
+        original = self.transfer
+
         def transfer(*args):
+            original(*args)
             self.source.write_bytes(b"changed\n")
+
         self.transfer = transfer
         with self.assertRaises(RuntimeError):
             archive(self.source, self.relative, self.state, self, float("inf"))
         self.assertTrue(self.source.exists())
-        self.assertFalse((self.state / self.relative.with_suffix(".json")).exists())
+        self.transfer = original
+        archive(self.source, self.relative, self.state, self, 0)
+        self.assertEqual(list(self.objects.values()), [b"first\n", b"changed\n"])

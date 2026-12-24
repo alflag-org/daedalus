@@ -97,9 +97,11 @@ def archive(source, relative, state, destination, cutoff):
             name = relative.with_suffix(suffix)
             destination.transfer(compressed, name, digest)
             old = {"sha256": raw_hash, "gzip_sha256": digest, "object": str(name)}
+        # Remember the exact snapshot that reached the NAS even if the source
+        # changed in flight. The next run must choose a distinct version.
+        publish(record, dict(old, identity=identity))
         if fingerprint(source.stat()) != identity:
             raise RuntimeError("hour changed during upload")
-        publish(record, dict(old, identity=identity))
         if info.st_mtime < cutoff:
             # Check the remote object again before retiring the local copy.
             name = Path(old["object"])
