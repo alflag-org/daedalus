@@ -2,6 +2,7 @@
 """Archive closed UTC hours. An unavailable or conflicting NAS never authorizes removal."""
 
 from datetime import UTC, datetime, timedelta
+import errno
 import gzip
 import hashlib
 import json
@@ -10,6 +11,7 @@ from pathlib import Path
 import re
 import shlex
 import subprocess
+import sys
 import tempfile
 import uuid
 
@@ -18,9 +20,10 @@ STATUS = Path("/var/lib/vector-archive")
 HOUR = re.compile(r"(\d{4}/\d{2}/\d{2})/([a-z][a-z0-9-]*)/([01]\d|2[0-3])\.jsonl")
 
 
-def publish(path, data):
+def publish(path, data, mode=0o600):
     new = path.with_suffix(".tmp")
     new.write_text(json.dumps(data) + "\n")
+    new.chmod(mode)
     new.replace(path)
 
 
@@ -80,7 +83,12 @@ class Destination:
 def archive(source, relative, state, destination, cutoff):
     record = state / relative.with_suffix(".json")
     record.parent.mkdir(parents=True, exist_ok=True)
-    old = json.loads(record.read_text()) if record.exists() else {}
+    old = {}
+    if record.exists():
+        old = json.loads(record.read_text())
+        if (not isinstance(old, dict) or not isinstance(old.get("identity"), list)
+                or not all(isinstance(old.get(key), str) for key in ("sha256", "gzip_sha256", "object"))):
+            raise ValueError("invalid archive record")
     info = source.stat()
     identity = fingerprint(info)
     if old.get("identity") == identity and info.st_mtime >= cutoff:
@@ -113,37 +121,86 @@ def archive(source, relative, state, destination, cutoff):
             destination.command(f"cd {destination.root}/{name.parent}; "
                                 f"printf '%s  %s\n' {digest} {name.name} | cmp - {name.name}.sha256; "
                                 f"sha256sum -c {name.name}.sha256 >/dev/null")
-            if fingerprint(source.stat()) == identity:
-                source.unlink()
+            if fingerprint(source.stat()) != identity:
+                raise RuntimeError("hour changed during retirement")
+            source.unlink()
 
 
-def main():
-    days = int(os.environ["RETENTION_DAYS"])
-    if days < 1 or not ROOT.is_mount():
-        raise ValueError("missing log mount or invalid retention")
-    destination = Destination()
+def shared_failure(error):
+    # SSH returns the remote command's status, or 255 on a transport failure.
+    # rsync reports partial and vanished files as 23 and 24 respectively.
+    if isinstance(error, subprocess.CalledProcessError):
+        return (error.returncode < 0 or error.returncode == 255
+                or (error.cmd[0] == "rsync" and error.returncode not in (23, 24)))
+    if isinstance(error, OSError):
+        return error.errno in (errno.EDQUOT, errno.ENOSPC, errno.EROFS, errno.EMFILE, errno.ENFILE)
+    return isinstance(error, subprocess.TimeoutExpired)
+
+
+def archive_hours(destination, days):
     state = ROOT / ".archive"
     state.mkdir(mode=0o700, exist_ok=True)
     now = datetime.now(UTC)
     cutoff = (now - timedelta(days=days)).timestamp()
     closed = now.replace(minute=0, second=0, microsecond=0)
     oldest = STATUS / "oldest"
-    for source in sorted(ROOT.glob("????/??/??/*/??.jsonl")):
+    failed = 0
+    pending = None
+    latest = {}
+    # Process oldest UTC hours first across senders, even when the NAS is down.
+    hours = ROOT.glob("????/??/??/*/??.jsonl")
+    for source in sorted(hours, key=lambda path: (path.parent.parent, path.name, path.parent.name)):
         relative = source.relative_to(ROOT)
-        match = HOUR.fullmatch(str(relative))
-        if not match or not source.is_file() or source.resolve() != source:
-            raise ValueError("unexpected archive source")
-        hour = datetime.strptime(match[1] + match[3], "%Y/%m/%d%H").replace(tzinfo=UTC)
-        if hour >= closed or source.stat().st_mtime > now.timestamp() - 300:
+        timestamp = None
+        try:
+            match = HOUR.fullmatch(str(relative))
+            if not match:
+                raise ValueError("unexpected archive name")
+            hour = datetime.strptime(match[1] + match[3], "%Y/%m/%d%H").replace(tzinfo=UTC)
+            timestamp = int(hour.timestamp())
+            if not source.is_file() or source.resolve() != source:
+                raise ValueError("unexpected archive source")
+            if hour >= closed or source.stat().st_mtime > now.timestamp() - 300:
+                continue
+            archive(source, relative, state, destination, cutoff)
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+            failed += 1
+            detail = type(error).__name__
+            if isinstance(error, subprocess.CalledProcessError):
+                detail = f"{error.cmd[0]} exited with {error.returncode}"
+            print(f"Archive failed for {str(relative)!r} ({detail})", file=sys.stderr)
+            if timestamp is not None and pending is None:
+                pending = timestamp
+                publish(oldest, pending, 0o644)
+            if shared_failure(error):
+                break
             continue
-        record = state / relative.with_suffix(".json")
-        if not record.exists() or json.loads(record.read_text())["identity"] != fingerprint(source.stat()):
-            publish(oldest, int(hour.timestamp()))
-            oldest.chmod(0o644)
-        archive(source, relative, state, destination, cutoff)
-    publish(oldest, 0)
-    oldest.chmod(0o644)
+        latest[match[2]] = timestamp
+    # Rebuild the latest completed UTC hour from local receipts on retries.
+    # Retiring old files must never roll a sender's successful hour backwards.
+    for sender, timestamp in latest.items():
+        marker = STATUS / f"{sender}.last"
+        try:
+            try:
+                previous = int(marker.read_text())
+            except (FileNotFoundError, ValueError):
+                previous = 0
+            if previous < timestamp or previous >= closed.timestamp():
+                publish(marker, timestamp, 0o644)
+        except OSError as error:
+            failed += 1
+            print(f"Cannot update {sender} archive time ({type(error).__name__})", file=sys.stderr)
+    if failed:
+        raise RuntimeError(f"{failed} archive files failed")
+    publish(oldest, 0, 0o644)
     (STATUS / "success").touch()
+
+
+def main():
+    days = int(os.environ["RETENTION_DAYS"])
+    if days < 1 or not ROOT.is_mount():
+        raise ValueError("missing log mount or invalid retention")
+    archive_hours(Destination(), days)
 
 
 if __name__ == "__main__":
