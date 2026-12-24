@@ -1,8 +1,10 @@
 import io
 import json
 import unittest
+from unittest.mock import patch
+from urllib.parse import urlsplit
 
-from roles.vector.files.proxmox_journal import forward
+from roles.vector.files.proxmox_journal import fetch, forward
 
 
 class JournalTests(unittest.TestCase):
@@ -31,3 +33,12 @@ class JournalTests(unittest.TestCase):
         self.page[2]["msg"] = "Authorization: PVEAPIToken=private-value"
         forward(self.page, "node", None, self.output)
         self.assertNotIn("private-value", self.output.getvalue())
+
+    def test_token_stays_out_of_the_process_arguments(self):
+        header = b"Authorization: PVEAPIToken=opaque-value\n"
+        with patch("roles.vector.files.proxmox_journal.subprocess.run") as run:
+            run.return_value.stdout = b'{"data":[]}\n200'
+            fetch(urlsplit("https://pve.internal:8006"), "pve.example", "node", header, "a;b")
+        self.assertNotIn("opaque-value", repr(run.call_args.args))
+        self.assertEqual(run.call_args.kwargs["input"], header)
+        self.assertEqual(run.call_args.kwargs["env"], {})

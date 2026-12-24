@@ -3,13 +3,12 @@
 import json
 from pathlib import Path
 import re
+import subprocess
 import sys
 import time
+from urllib.parse import urlencode, urlsplit
 
 from atlas_core.secrets import load_provider
-from talos.cli import authorization, token_names
-from talos.http import client
-from talos.proxmox import Proxmox
 
 
 SENSITIVE = re.compile(
@@ -46,23 +45,47 @@ def forward(page, node, cursor, output):
     return end
 
 
+def api_header(alias):
+    names = [f"{alias}.api_token_id", f"{alias}.api_token_secret"]
+    values = load_provider().get_many(names)
+    token, secret = (values[key] for key in names)
+    if not all(v.isascii() and v.isprintable() and v.strip() == v and v for v in (token, secret)):
+        raise ValueError("invalid API credentials")
+    return f"Authorization: PVEAPIToken={token}={secret}\n".encode("ascii")
+
+
+def fetch(endpoint, server_name, node, header, cursor):
+    params = {"startcursor": cursor} if cursor else {"lastentries": 100}
+    query = urlencode({"structured": 1, **params})
+    # Route to the private provider while validating the public certificate
+    # name. Pass the authorization header only on stdin, never through argv.
+    address = f"{server_name}:{endpoint.port}"
+    result = subprocess.run([
+        "/usr/bin/curl", "-q", "--silent", "--fail", "--compressed", "--max-time", "30",
+        "--connect-to", f"{address}:{endpoint.netloc}", "--header", "@-",
+        "--write-out", "\n%{http_code}",
+        f"https://{address}/api2/json/nodes/{node}/journal?{query}",
+    ], input=header, capture_output=True, env={}, check=True, timeout=35)
+    body, _, status = result.stdout.rpartition(b"\n")
+    if status != b"200":
+        raise ValueError("journal request rejected")
+    return json.loads(body)["data"]
+
+
 def collect(alias, url, server_name, node):
-    names = token_names(alias)
-    headers = authorization(load_provider().get_many(names), names)
+    endpoint = urlsplit(url)
+    header = api_header(alias)
     state = Path("cursor")
     cursor = state.read_text() if state.exists() else None
-    with client(url, headers) as session:
-        api = Proxmox(session, server_name)
-        while True:
-            params = {"startcursor": cursor} if cursor else {"lastentries": 100}
-            page = api.get(f"/nodes/{node}/journal", structured=1, **params)
-            end = forward(page, node, cursor, sys.stdout)
-            if end != cursor:
-                temporary = state.with_suffix(".new")
-                temporary.write_text(end)
-                temporary.replace(state)
-                cursor = end
-            time.sleep(15)
+    while True:
+        page = fetch(endpoint, server_name, node, header, cursor)
+        end = forward(page, node, cursor, sys.stdout)
+        if end != cursor:
+            temporary = state.with_suffix(".new")
+            temporary.write_text(end)
+            temporary.replace(state)
+            cursor = end
+        time.sleep(15)
 
 
 if __name__ == "__main__":
