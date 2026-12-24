@@ -22,6 +22,7 @@
   ansible.builtin.group:
     name: central-logs
     system: true
+  register: vector_readers
   when: vector_aggregator
 
 - name: Create a non-login service account
