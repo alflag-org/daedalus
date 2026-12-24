@@ -166,6 +166,9 @@ commands take effect immediately. Controller setup tests startup with
 The [DNS guide](docs/dns.md) covers inventory-generated records, static records
 for unmanaged devices and services, optional reverse records, and DNS convergence.
 
+The [logging guide](docs/logging.md) covers the Vector receiver, logging
+certificates, staged rollout and archive enrollment.
+
 The [monitoring guide](docs/zabbix.md) covers the dedicated private Zabbix VM,
 explicit agent enrollment, API configuration, and rebuilding after data loss.
 

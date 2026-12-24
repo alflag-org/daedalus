@@ -151,7 +151,9 @@ alone leaves traffic membership and power state unchanged.
 
 The [DNS service](../inventories/default/assignments/dns.py) selects the SOA check
 and its zone. Pass `probe_zone` to `dns_assignment` for a different zone.
-New Zabbix enrollment requires a monitoring adapter. For a replacement VM
+The managed Zabbix assignment requires a monitoring adapter. The dedicated
+[log collector](logging.md) uses a separate enrollment play after local
+collection starts. For a replacement VM
 with an existing agent identity, restore the original PSK before convergence and use `ZABBIX_RESTORED_AGENT`
 on a standby guest. See the
 [Talos adapter contract](https://github.com/alflag-org/talos/blob/master/docs/recipes.md)
@@ -191,7 +193,8 @@ provision app01 --dry-run
 
 Omit `--dry-run` to apply the recipe. Service runs complete one member at
 a time. Use individual host runs for staged rollouts with manual verification
-between members. A Talos `create` configures only the selected machine.
+between members. A Talos `create` configures the selected machine and
+refreshes the receiver's list of registered senders for a new Vector agent.
 All three paths use the same lock and configuration function. For a VM,
 manual convergence uses the provider token to verify a running guest and
 read its SMBIOS UUID. Physical machines use the reserved UUID. Each Ansible
