@@ -18,6 +18,12 @@
     name: vector
     system: true
 
+- name: Separate central log readers from the group that can read the TLS key
+  ansible.builtin.group:
+    name: central-logs
+    system: true
+  when: vector_aggregator
+
 - name: Create a non-login service account
   ansible.builtin.user:
     name: vector

@@ -17,8 +17,8 @@
         path: /var/log/central
         state: directory
         owner: vector
-        group: vector
-        mode: "0750"
+        group: central-logs
+        mode: "2750"
       when: vector_aggregator
 
     - name: Set up log access

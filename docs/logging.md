@@ -6,6 +6,8 @@ receiver writes newline-delimited JSON by **UTC receipt hour**. The event
 time stays in `timestamp`. A fallback to receipt time sets
 `attributes.timestamp_fallback`. To investigate a delayed event, search
 the hours in which the receiver was available.
+Grant read access through the `central-logs` group. Membership in the
+service account's group would also grant access to the transport key.
 
 Look for an Atlas run ID in both the execution record and the operation
 record. The latter identifies the registered target of a Daedalus operation.
