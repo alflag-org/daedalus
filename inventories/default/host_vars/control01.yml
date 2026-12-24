@@ -4,6 +4,7 @@ ansible_python_interpreter: /usr/bin/python3
 
 controller_source_dir: /opt
 vector_proxmox_node: kng01-pve01
+vector_proxmox_zone: mgmt
 controller_repositories:
   daedalus: https://github.com/alflag-org/daedalus.git
   talos: https://github.com/alflag-org/talos.git

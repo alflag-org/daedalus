@@ -8,6 +8,7 @@
       - >-
         hostvars[vector_issuer].vector_proxmox_node is not defined or
         (hostvars[vector_issuer].vector_proxmox_node is match('^[a-z][a-z0-9-]*$') and
+         hostvars[vector_issuer].vector_proxmox_zone in hostvars[vector_issuer].network_zones and
          hostvars[vector_issuer].vector_proxmox_node not in groups['all'] and
          hostvars[vector_issuer].vector_proxmox_node not in vector_syslog_sources)
   when: vector_aggregator

@@ -145,7 +145,7 @@ transforms:
         entry = parse_json(.message) ?? {}
         if is_integer(entry.t) && is_string(entry.msg) {
           .host = "{{ hostvars[peer].vector_proxmox_node }}"
-          .zone = "mgmt"
+          .zone = {{ hostvars[peer].vector_proxmox_zone | to_json }}
           .kind = "proxmox"
           .forwarder = "{{ peer }}"
           .message = entry.msg
