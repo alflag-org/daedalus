@@ -7,6 +7,15 @@ sources:
     since_now: true
     remap_priority: true
     exclude_units: [vector.service]
+{% if vector_auditd %}
+    exclude_matches:
+      _TRANSPORT: [audit]
+  audit:
+    type: file
+    include: [/var/log/audit/audit.log]
+    read_from: end
+    rotate_wait_secs: 30
+{% endif %}
   files:
     type: file
     include:
@@ -53,12 +62,22 @@ sources:
 transforms:
   local:
     type: remap
-    inputs: [journal, files, heartbeat]
+    inputs: [journal, files, heartbeat{{ ', audit' if vector_auditd else '' }}]
     drop_on_error: true
     source: |
       kind = if exists(.file) { "file" } else if .source_type == "exec" { "heartbeat" } else { "journald" }
+{% if vector_auditd %}
+      details = {}
+      if .file == "/var/log/audit/audit.log" {
+        kind = "auditd"
+{{ lookup('ansible.builtin.file', role_path ~ '/files/audit.vrl') | indent(8, true) }}
+      }
+{% endif %}
       . = {
         "kind": kind, "message": .message, "timestamp": .timestamp, "file": .file,
+{% if vector_auditd %}
+        "details": details,
+{% endif %}
         "service": .SYSLOG_IDENTIFIER || ._SYSTEMD_UNIT, "severity": .PRIORITY,
         "unit": ._SYSTEMD_UNIT, "pid": ._PID, "transport": ._TRANSPORT
       }

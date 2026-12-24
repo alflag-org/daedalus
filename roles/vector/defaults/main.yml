@@ -19,3 +19,4 @@ vector_data_dir: "{{ '/var/log/central/.vector' if vector_aggregator else '/var/
 vector_buffer_bytes: "{{ 4294967296 if vector_aggregator else 536870912 }}"
 vector_syslog_sources: {}
 vector_file_logs: []
+vector_auditd: false

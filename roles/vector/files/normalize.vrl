@@ -9,6 +9,9 @@ attrs = compact({
   "source_ip": .source_ip, "reported_host": .reported_host, "facility": .facility,
   "forwarder": .forwarder
 })
+if is_object(.details) {
+  attrs = compact(merge!(attrs, .details))
+}
 
 if source == "file" {
   # The file source timestamp is the time of the read, not the event.

@@ -12,6 +12,10 @@
          hostvars[vector_issuer].vector_proxmox_node not in vector_syslog_sources)
   when: vector_aggregator
 
+- name: Verify audit file access before replacing journal audit events
+  ansible.builtin.include_tasks: audit.yml
+  when: vector_auditd
+
 - name: Validate the complete configuration before replacing the running one
   ansible.builtin.template:
     src: vector.yaml.j2

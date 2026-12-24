@@ -1,0 +1,23 @@
+# Never export raw arguments, command lines, or encoded process titles.
+line = string!(.message)
+event = parse_regex(line, r'\btype=(?P<kind>[A-Z0-9_]+) msg=audit\((?P<seconds>\d+)\.(?P<ms>\d{3}):(?P<serial>\d+)\)') ?? {}
+details.audit_type = event.kind
+details.audit_id = event.serial
+user = parse_regex(line, r'\buid=(?P<uid>\d+)') ?? {}
+login = parse_regex(line, r'\bauid=(?P<auid>\d+)') ?? {}
+outcome = parse_regex(line, r'\b(?:res|success)=(?P<result>[a-zA-Z]+)') ?? {}
+program = parse_regex(line, r'\bexe="(?P<executable>/[a-zA-Z0-9_./+-]+)"') ?? {}
+process = parse_regex(line, r'\bpid=(?P<pid>\d+)') ?? {}
+details.uid = user.uid
+details.auid = login.auid
+details.result = outcome.result
+details.executable = program.executable
+details.pid = process.pid
+.timestamp = null
+if event.kind != null {
+  .timestamp = from_unix_timestamp(to_int!(event.seconds) * 1000 + to_int!(event.ms), unit: "milliseconds") ?? null
+} else {
+  details.parse_failed = true
+}
+.SYSLOG_IDENTIFIER = "auditd"
+.message = "Linux audit " + string!(event.kind || "event")
