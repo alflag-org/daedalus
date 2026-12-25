@@ -66,8 +66,10 @@ under `$ATLAS_HOME/packages`.
 ## New guests
 
 Choose a [host family](inventories/default/recipes/) and declare the new
-[VM placement](docs/fedora.md#vm-allocation) for creation. Registry supplies
-existing hosts. A planned VM joins routine configuration after registration.
+[VM placement](docs/fedora.md#vm-allocation) or
+[LXC placement](docs/fedora.md#create-a-new-lxc). Registry supplies existing
+hosts. For LXC, publish the template first and verify SSH access before
+applying the family recipe with `provision HOST`.
 
 ## Configure a service or one member
 

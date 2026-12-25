@@ -64,7 +64,7 @@ signing key separately. If the issuer is lost, recover the same CA before
 reapplying agents. Each host keeps its own key. Convergence renews certificates
 inside the renewal window. Reapply before the expiry alert becomes an outage.
 
-Use the [VM creation workflow](fedora.md#build-and-verify-a-host) with the
+Use the [VM creation workflow](fedora.md#build-and-verify-a-vm) with the
 [log recipe](../inventories/default/recipes/log.py). Start with an unassigned
 data volume. After the first boot, verify SSH identity and attach a newly
 allocated disk as `scsi1` with serial `vector-HOST`. Confirm VM ownership,

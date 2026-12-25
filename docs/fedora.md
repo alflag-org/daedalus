@@ -55,7 +55,21 @@ Run `image-ctl resolve fedora-45-lxc-amd64` to inspect the latest signed
 generation. Review and pin the four inputs in the
 [provider](../inventories/default/providers.py) before publishing. When keeping
 multiple generations for a release, select one with `container_generation`.
-Run `image-ctl create IMAGE` with the full pinned name from `image-ctl status`.
+[Update both checkouts](../README.md#set-up-and-update-the-controller).
+On the controller, use the full pinned name shown by `status`. The commands
+below use Atlas directly and work without shell shims.
+
+```sh
+atlas check
+atlas run image-ctl status
+atlas run --timeout 1800 image-ctl create IMAGE
+atlas run image-ctl status
+```
+
+Expect `ready` for the selected generation on every declared placement.
+Repeating creation should report `UNCHANGED`. For a conflict or an orphan,
+preserve the receipt and volume and inspect the Proxmox task history before
+retrying. Never adopt an archive by filename alone.
 
 The controller uses gpgv with the [Linux Containers public key](../scripts/linuxcontainers.asc)
 to verify SHA256SUMS. It checks the pinned root filesystem and preparation code,
@@ -64,6 +78,9 @@ adds the first-boot service and publishes a shared archive. Preserve the
 upload receipts to verify storage metadata on subsequent runs. If an upstream
 build has expired before publication, resolve and review a fresh generation.
 A published template can be reused without contacting the distribution.
+The receipt identifies the uploaded gzip bytes. Compression libraries can
+produce different gzip streams for the same tar content. Keep the original
+receipt and investigate mismatches before making any storage changes.
 
 ## Create a new LXC
 
@@ -71,19 +88,71 @@ Choose a container family, an unused CTID, address and locally administered
 unicast MAC. For example, a pending entry in
 [`PLANNED`](../inventories/default/placements.py) might be
 `Placement("runner03", "10.10.21.23", 151, kind="lxc", mac="02:00:00:00:01:51", scope="kng01-pve")`.
-Check availability and review the family and network before using any values.
+Check the cluster for ID, name, disk, IP and MAC conflicts, including
+pending configurations. Check Registry reservations and the target network
+for other address users. Review the family and VLAN before publishing the plan.
+For a template acceptance test, use a separate inventory with a container
+family that has no service assignments. Keep it outside normal rollout groups.
 
-After publishing the template, run `host-ctl create runner03`. The controller
-reserves the address, creates and starts the unprivileged guest with autostart
-enabled, then binds its CTID and MAC in Registry. On interruption, inspect
-the task and retry with the same placement. Remove the plan after binding.
-Normal inventory then supplies the container identity.
+After updating the controller and publishing the template, run the command
+with the planned host name.
 
-Running status confirms the container has started. The first-boot service
-still needs network access to install OpenSSH and Python. Check
-`talos-first-boot.service` in the console and independently verify the SSH
-host key before using `provision`. Prepare any host-specific service credentials
-and monitoring enrollment before applying the family assignments.
+```sh
+atlas run --timeout 1800 host-ctl create runner03
+```
+
+The controller reserves the address, starts an unprivileged guest with
+autostart enabled and binds the CTID and MAC in Registry. Compare the live
+guest's root volume, address, VLAN and MAC with the plan and the assigned
+Registry interface. Keep the exact plan during verification. After an
+interruption, inspect the Proxmox task and retry the same command if
+ownership matches. A retry can start a stopped LXC. A running LXC should
+resume without another allocation or root disk.
+
+### Verify access before provisioning
+
+`READY` confirms that the container is running and registered. The first
+boot still needs DNS and outbound package access to install OpenSSH and
+Python. Use a trusted guest console to inspect bootstrap and read the host
+key fingerprint.
+
+```sh
+test -f /var/lib/talos-ssh-ready
+systemctl is-active sshd
+ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub -E sha256
+```
+
+A passwordless bootstrap can leave the default console at a login prompt.
+Arrange authenticated console access before handoff. The Proxmox shell
+console grants guest shell access to console operators. Restrict it to the
+intended guest and approved window. Check both current and pending settings
+before connecting and restore the original console mode afterwards.
+A pending setting may require a coordinated shutdown and start.
+
+If the marker is absent, inspect `journalctl -u talos-first-boot.service`
+before retrying setup. Match the ED25519 fingerprint independently before
+recording the key against the inventory IP in the operator's `known_hosts`.
+Stop on a mismatch. Check key-only login, guest identity and sudo access.
+
+```sh
+ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -i ~/.ssh/infra ops@ADDRESS \
+  'hostname && cat /etc/fedora-release && python3 --version && sudo -n true'
+```
+
+Remove the plan after verification and confirm the same identity appears
+in the normal Registry-backed inventory. Prepare service credentials and
+monitoring enrollment before running `provision HOST --dry-run`, then
+`provision HOST`. Verify the intended services and repeat the dry run.
+
+### Retire a disposable test container
+
+The VM power and deletion commands do not manage LXC. After confirming
+removal scope, verify the test CTID, ownership marker, MAC, Registry binding
+and exclusive root disk. Stop if snapshots, extra volumes or other references
+exist. Shut down the guest gracefully in Proxmox and remove only the verified
+test guest and its root volume. Confirm both are absent before removing the
+matching Registry guest, interface and address. Check the shared template
+still reports `ready`. Retain the template and its receipt for future builds.
 
 ## Stage an LXC replacement
 
@@ -192,7 +261,7 @@ the [cleanup operation](../playbooks/operations/resource-cleanup.yml).
 Routine recipe runs skip that operation.
 
 [The Talos lifecycle](https://github.com/alflag-org/talos/blob/master/docs/recipes.md#host-lifecycle)
-is common to all families. Assign traffic bindings in `routes`. The `create`
+applies to managed VMs. Assign traffic bindings in `routes`. The `create`
 operation calls the same configuration path as a full host run, then verifies
 the assignments before monitoring and any initial admission. Running `provision`
 alone leaves traffic membership and power state unchanged.
@@ -207,7 +276,7 @@ on a standby guest. See the
 [Talos adapter contract](https://github.com/alflag-org/talos/blob/master/docs/recipes.md)
 for ownership and recovery rules. Daedalus supplies the VM allocation hook.
 
-## Build and verify a host
+## Build and verify a VM
 
 [Update the controller checkouts](../README.md#set-up-and-update-the-controller)
 after changing recipes or inventory definitions. Inspect a registered host with
@@ -241,18 +310,19 @@ provision app01 --dry-run
 
 Omit `--dry-run` to apply the recipe. Service runs complete one member at
 a time. Use individual host runs for staged rollouts with manual verification
-between members. A Talos `create` configures the selected machine and
+between members. A VM `create` configures the selected machine and
 refreshes the receiver's list of registered senders for a new Vector agent.
 All three paths use the same lock and configuration function. For a VM,
 manual convergence uses the provider token to verify a running guest and
-read its SMBIOS UUID. Physical machines use the reserved UUID. Each Ansible
-invocation checks the target identity before applying the selected steps.
+read its SMBIOS UUID. LXC uses the registered MAC. Physical machines use the
+reserved UUID. Each Ansible invocation checks the target identity before
+applying the selected steps.
 
 Manual convergence leaves power, allocation, enrollment and traffic unchanged.
 It can restart managed services. Withdraw traffic with `host-ctl out` first
 when the change requires maintenance.
 
-## Maintenance and removal
+## VM maintenance and removal
 
 ```sh
 host-ctl out worker01
