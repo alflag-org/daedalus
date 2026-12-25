@@ -53,15 +53,19 @@ def validate_storage_paths(config):
             if resolved.is_relative_to(other) or other.is_relative_to(resolved):
                 raise RuntimeError("production data, repository, staging and restore paths must be separate")
         paths.append(resolved)
-    return Path(config["repository_directory"]).resolve()
+    repository = Path(config["repository_directory"]).resolve()
+    binlogs = Path(config["binlog_directory"]).resolve()
+    if repository.is_relative_to(binlogs) or binlogs.is_relative_to(repository):
+        raise RuntimeError("live binary logs must be separate from the repository")
+    return repository
 
 
 def backup_file_manifest(root):
     root = Path(root)
     files = {}
     for path in sorted(root.rglob("*")):
-        if path.is_symlink():
-            raise RuntimeError("backup contains a symlink")
+        if path.is_symlink() or path.is_mount():
+            raise RuntimeError("backup contains a symlink or mount point")
         if path.is_file():
             files[path.relative_to(root).as_posix()] = {"size": path.stat().st_size, "sha256": file_sha256(path)}
     for name in ("xtrabackup_info", "xtrabackup_checkpoints", "xtrabackup_binlog_info"):
@@ -98,8 +102,8 @@ def verify_files(root, manifest):
         raise RuntimeError("backup has no file checksums")
     actual = set()
     for path in root.rglob("*"):
-        if path.is_symlink():
-            raise RuntimeError("backup contains a symlink")
+        if path.is_symlink() or path.is_mount():
+            raise RuntimeError("backup contains a symlink or mount point")
         if path.is_file():
             actual.add(path.relative_to(root).as_posix())
     if actual - {COMPLETION_MARKER} != set(files) | {"provisioning-backup.json"}:
@@ -180,3 +184,109 @@ def store_backup(config, staging, source_node, server_uuid, run_id, backup_size)
         (destination / COMPLETION_MARKER).unlink(missing_ok=True)
         raise
     return destination
+
+
+def read_binlog_manifest(config, manifest):
+    archive = (validate_storage_paths(config) / "binlog" / manifest["source_node"] / manifest["server_uuid"])
+    if not archive.resolve().is_relative_to(Path(config["repository_directory"]).resolve()):
+        raise RuntimeError("PITR archive escaped the repository")
+    path = archive / "manifests" / f"{manifest['backup_run_id']}.json"
+    if path.resolve() != path:
+        raise RuntimeError("refusing a symlinked binlog manifest")
+    document = json.loads(path.read_text())
+    if any(document.get(key) != manifest[key] for key in ("source_node", "server_uuid", "backup_run_id")):
+        raise RuntimeError("PITR binlog manifest does not match the backup source")
+    return archive, document["closed_binlogs"]
+
+
+def pitr_binlogs(config, manifest):
+    archive, entries = read_binlog_manifest(config, manifest)
+    first, position, *_ = manifest["xtrabackup_binlog_info"].split()
+    starts = [index for index, item in enumerate(entries) if item["name"] == first]
+    if len(starts) != 1 or Path(first).name != first or not position.isdigit() or int(position) < 4:
+        raise RuntimeError("PITR baseline binlog or position is unavailable")
+    sequence = re.fullmatch(r"(.+\.)(\d+)", first)
+    if not sequence:
+        raise RuntimeError("PITR binlog sequence is invalid")
+    paths = []
+    for index, entry in enumerate(entries[starts[0]:]):
+        expected = sequence[1] + str(int(sequence[2]) + index).zfill(len(sequence[2]))
+        path = archive / expected
+        if (entry["name"] != expected or path.is_symlink() or not path.is_file()
+                or path.stat().st_size != entry["size"] or file_sha256(path) != entry["sha256"]):
+            raise RuntimeError("PITR binlogs have a gap, missing file or checksum mismatch")
+        paths.append(str(path))
+    return int(position), paths
+
+
+def prune_backups(config, server_uuid, current_run):
+    """Called under the backup/restore lock, after successful publication."""
+    keep = config["keep_generations"]
+    if type(keep) is not int or keep < 1:
+        raise RuntimeError("invalid backup retention count")
+    repository = validate_storage_paths(config)
+    node = config["source_node"]
+    for key in (node, server_uuid):
+        if not IDENTIFIER_RE.fullmatch(key) or key in (".", ".."):
+            raise RuntimeError("invalid retention source")
+    physical = repository / "physical" / node / server_uuid
+    archive = repository / "binlog" / node / server_uuid
+    manifests = archive / "manifests"
+    if physical.resolve() != physical or manifests.resolve() != manifests:
+        raise RuntimeError("refusing symlinked retention paths")
+
+    runs = []
+    for path in physical.iterdir():
+        if not RUN_ID_RE.fullmatch(path.name) or not (path / COMPLETION_MARKER).exists():
+            continue
+        if path.is_symlink() or path.is_mount():
+            raise RuntimeError("unsafe backup directory")
+        dt.datetime.strptime(path.name, "%Y%m%dT%H%M%SZ")
+        runs.append(path)
+    runs.sort(reverse=True)
+    if not runs or runs[0].name != current_run:
+        raise RuntimeError("new backup is not the latest generation")
+    if len(runs) <= keep:
+        pitr_binlogs(config, read_completion(runs[0])[0])
+        return
+
+    # Validate every generation before the first deletion. Failed or incomplete
+    # copies must never displace a usable recovery point.
+    expired = {path.name for path in runs[keep:]}
+    for path in runs:
+        pitr_binlogs(config, verify_backup(path))
+
+    # Each manifest lists all closed logs still present on the server, including
+    # older logs shared with other generations. Preserve unpaired manifests too.
+    protected = set()
+    candidates = {}
+    for path in manifests.iterdir():
+        if path.suffix != ".json":
+            continue
+        if not RUN_ID_RE.fullmatch(path.stem):
+            raise RuntimeError("unexpected binlog manifest name")
+        _, entries = read_binlog_manifest(config, {
+            "source_node": node, "server_uuid": server_uuid, "backup_run_id": path.stem,
+        })
+        for entry in entries:
+            name = entry["name"]
+            if not re.fullmatch(r"[\w.-]+\.\d+", name):
+                raise RuntimeError("unsafe archived binlog name")
+            if path.stem in expired:
+                candidates[name] = entry
+            else:
+                protected.add(name)
+    obsolete = []
+    for name in candidates.keys() - protected:
+        path = archive / name
+        entry = candidates[name]
+        if (path.is_symlink() or not path.is_file() or path.stat().st_size != entry["size"]
+                or file_sha256(path) != entry["sha256"]):
+            raise RuntimeError("refusing to remove an unverified binlog")
+        obsolete.append(path)
+
+    for path in reversed(runs[keep:]):
+        shutil.rmtree(path)
+        (manifests / f"{path.name}.json").unlink()
+    for path in obsolete:
+        path.unlink()

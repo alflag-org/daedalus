@@ -1,4 +1,5 @@
 {
+  "keep_generations": {{ mysql_backup_keep_generations | to_json }},
   "repository_directory": {{ mysql_backup_repository_dir | to_json }},
   "xtrabackup": {{ mysql_backup_xtrabackup | to_json }},
   "credentials_file": {{ mysql_backup_credentials_path | to_json }},

@@ -82,13 +82,20 @@ installed version, unchanged MySQL process start time, and replica health after
 applying. Repeat the same check mode; its exit status alone does not prove that
 no changes were needed.
 
-Scheduling is controlled separately by `mysql_backup_timer_enabled`. Leaving it
-false installs the service and timer for manual execution while keeping the timer
-disabled. When enabled, both timers may run; the program skips the current
-primary. Schedule, lag tolerance, capacity reserve, and paths are defined in
-[inventory](../inventories/) and the [role defaults](../roles/components/mysql_backup/defaults/main.yml).
-The programs do not delete retained backups or binary logs. Operators own local
-capacity and retention decisions.
+The [inventory](../inventories/default/group_vars/svc_mysql.yml) schedules a
+daily job on both members. Each job checks the live role and skips the primary.
+The timer does not schedule restore tests.
+
+A generation consists of a completed physical backup and its binary log
+manifest. After a successful backup, the job keeps the newest configured
+number of generations for that host and MySQL server UUID. Manual backups
+count too. Rotation runs under the same lock as backup and restore. It checks
+the backups and their recovery logs before deleting older generations.
+Archived logs shared with any remaining manifest stay in place.
+
+Check available space before the next run. Incomplete copies, unpaired
+manifests and backups from earlier server identities require manual review.
+If verification fails, investigate the repository before removing anything.
 
 ### Take a backup and inspect it
 

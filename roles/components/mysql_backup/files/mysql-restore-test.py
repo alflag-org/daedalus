@@ -16,7 +16,7 @@ import time
 
 
 from mysql_backup_storage import (
-    file_sha256, list_backups, read_completion, resolve_backup, timestamp, validate_storage_paths, verify_backup,
+    list_backups, pitr_binlogs, read_completion, resolve_backup, timestamp, validate_storage_paths, verify_backup,
 )
 
 MYSQLD_PATH = Path("/usr/sbin/mysqld").resolve()
@@ -138,32 +138,6 @@ def stop_server(pid_path, socket_path, scratch):
         return
     if not wait_for_exit(pid):
         raise RuntimeError("isolated restored mysqld did not stop")
-
-
-def pitr_binlogs(config, manifest):
-    archive = (validate_storage_paths(config) / "binlog" / manifest["source_node"] / manifest["server_uuid"])
-    if not archive.resolve().is_relative_to(Path(config["repository_directory"]).resolve()):
-        raise RuntimeError("PITR archive escaped the repository")
-    document = json.loads((archive / "manifests" / f"{manifest['backup_run_id']}.json").read_text())
-    if any(document.get(key) != manifest[key] for key in ("source_node", "server_uuid", "backup_run_id")):
-        raise RuntimeError("PITR binlog manifest does not match the backup source")
-    first, position, *_ = manifest["xtrabackup_binlog_info"].split()
-    entries = document["closed_binlogs"]
-    starts = [index for index, item in enumerate(entries) if item["name"] == first]
-    if len(starts) != 1 or Path(first).name != first or not position.isdigit() or int(position) < 4:
-        raise RuntimeError("PITR baseline binlog or position is unavailable")
-    sequence = re.fullmatch(r"(.+\.)(\d+)", first)
-    if not sequence:
-        raise RuntimeError("PITR binlog sequence is invalid")
-    paths = []
-    for index, entry in enumerate(entries[starts[0]:]):
-        expected = sequence[1] + str(int(sequence[2]) + index).zfill(len(sequence[2]))
-        path = archive / expected
-        if (entry["name"] != expected or path.is_symlink() or not path.is_file()
-                or path.stat().st_size != entry["size"] or file_sha256(path) != entry["sha256"]):
-            raise RuntimeError("PITR binlogs have a gap, missing file or checksum mismatch")
-        paths.append(str(path))
-    return int(position), paths
 
 
 def replay_binlogs(config, manifest, socket_path, restored_gtid):
