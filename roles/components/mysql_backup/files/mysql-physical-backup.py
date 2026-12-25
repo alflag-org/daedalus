@@ -14,7 +14,7 @@ import time
 
 
 from mysql_backup_storage import (
-    backup_file_manifest, file_sha256, store_backup, timestamp, validate_storage_paths, write_json_atomic,
+    backup_file_manifest, file_sha256, prune_backups, store_backup, timestamp, validate_storage_paths, write_json_atomic,
 )
 
 UTC = dt.timezone.utc
@@ -291,6 +291,10 @@ def main():
             },
         )
         backup_size = directory_size(staging)
+        # Only publish a completed generation after archiving the logs and rechecking the source.
+        binlog_manifest = archive_closed_binlogs(config, config["source_node"], server_uuid, run_id)
+        if role == "SECONDARY":
+            require_healthy_secondary(config, server_uuid)
         storage_started = time.monotonic()
         final = store_backup(config, staging, config["source_node"], server_uuid, run_id, backup_size)
         storage_duration = round(time.monotonic() - storage_started, 3)
@@ -299,6 +303,7 @@ def main():
                 "storage_success": True,
                 "local_validation_success": True,
                 "backup_path": str(final),
+                "binlog_manifest": binlog_manifest,
                 "backup_size": backup_size,
                 "backup_duration": backup_duration,
                 "prepare_duration": prepare_duration,
@@ -309,9 +314,7 @@ def main():
                 "restore_test_timestamp": None,
             }
         )
-        status["binlog_manifest"] = archive_closed_binlogs(config, config["source_node"], server_uuid, run_id)
-        if role == "SECONDARY":
-            require_healthy_secondary(config, server_uuid)
+        prune_backups(config, server_uuid, run_id)
         status.update({"last_success": timestamp(), "duration": round(time.monotonic() - started, 3)})
         write_status(status_path, status)
         print(

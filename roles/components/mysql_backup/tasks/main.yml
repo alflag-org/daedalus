@@ -15,6 +15,12 @@
          mysql_backup_staging_dir, mysql_backup_restore_dir] | mysql_backup_paths_are_separate
     fail_msg: Production data, backup repository, staging and restore paths must be separate absolute directories.
 
+- name: Require a positive number of local backup generations
+  ansible.builtin.assert:
+    that:
+      - mysql_backup_keep_generations is integer
+      - mysql_backup_keep_generations > 0
+
 - name: Install the physical backup tools
   ansible.builtin.import_tasks: install.yml
 

@@ -34,18 +34,80 @@ class MySQLBackupSafetyTests(unittest.TestCase):
         }
 
     @staticmethod
-    def make_backup(root):
+    def make_backup(root, run_id="20261023T010000Z", first="mysql-bin.000001"):
         config = MySQLBackupSafetyTests.backup_config(root)
         staging = root / "staging"
-        staging.mkdir()
+        staging.mkdir(exist_ok=True)
+        (staging / "provisioning-backup.json").unlink(missing_ok=True)
         for name in ("xtrabackup_info", "xtrabackup_checkpoints", "xtrabackup_binlog_info", "ibdata1"):
             (staging / name).write_text("synthetic backup contents")
-        manifest = {"source_node": "node", "server_uuid": "uuid", "backup_run_id": "20261023T010000Z",
-                    "files": STORAGE.backup_file_manifest(staging)}
+        manifest = {"source_node": "node", "server_uuid": "uuid", "backup_run_id": run_id,
+                    "xtrabackup_binlog_info": f"{first} 4 aaaa:1", "files": STORAGE.backup_file_manifest(staging)}
         STORAGE.write_json_atomic(staging / "provisioning-backup.json", manifest)
-        backup = STORAGE.store_backup(config, staging, "node", "uuid", "20261023T010000Z",
+        backup = STORAGE.store_backup(config, staging, "node", "uuid", run_id,
                                       BACKUP.directory_size(staging))
         return config, backup, manifest
+
+    def generation(self, root, day, logs):
+        run_id = f"202610{day:02}T010000Z"
+        config, backup, _ = self.make_backup(root, run_id, logs[0])
+        archive = root / "repository/binlog/node/uuid"
+        (archive / "manifests").mkdir(parents=True, exist_ok=True)
+        entries = []
+        for name in logs:
+            path = archive / name
+            path.write_bytes(b"closed log")
+            entries.append({"name": name, "size": path.stat().st_size, "sha256": STORAGE.file_sha256(path)})
+        STORAGE.write_json_atomic(archive / "manifests" / f"{run_id}.json", {
+            "source_node": "node", "server_uuid": "uuid", "backup_run_id": run_id, "closed_binlogs": entries,
+        })
+        return config, backup, archive
+
+    def test_retention_preserves_shared_logs_other_sources_and_incomplete_copies(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            private, shared = "mysql-bin.000001", "mysql-bin.000002"
+            config, oldest, archive = self.generation(root, 1, [private, shared])
+            for day in range(2, 9):
+                _, latest, _ = self.generation(root, day, [shared])
+            partial = oldest.parent / "20261009T010000Z"
+            partial.mkdir()
+            foreign = oldest.parent.parent / "other" / oldest.name
+            foreign.mkdir(parents=True)
+            config["keep_generations"] = 7
+            STORAGE.prune_backups(config, "uuid", latest.name)
+            self.assertEqual(len(STORAGE.list_backups(config)), 7)
+            self.assertFalse(oldest.exists())
+            self.assertFalse((archive / "manifests" / f"{oldest.name}.json").exists())
+            self.assertFalse((archive / private).exists())
+            self.assertTrue(partial.exists() and foreign.exists())
+            self.assertEqual(STORAGE.pitr_binlogs(config, STORAGE.verify_backup(latest))[1], [str(archive / shared)])
+            STORAGE.prune_backups(config, "uuid", latest.name)
+
+    def test_retention_refuses_unsafe_or_unverified_generations_before_deletion(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config, oldest, archive = self.generation(root, 1, ["mysql-bin.000001"])
+            _, latest, _ = self.generation(root, 2, ["mysql-bin.000002"])
+            for value in (0, -1, True, "1"):
+                with self.assertRaises(RuntimeError):
+                    STORAGE.prune_backups(config | {"keep_generations": value}, "uuid", latest.name)
+            config["keep_generations"] = 1
+            with self.assertRaisesRegex(RuntimeError, "latest"):
+                STORAGE.prune_backups(config, "uuid", oldest.name)
+            for path in (latest / "ibdata1", archive / "mysql-bin.000002", oldest / "complete.json"):
+                original = path.read_bytes()
+                path.write_bytes(b"corrupt")
+                with self.assertRaises((RuntimeError, ValueError)):
+                    STORAGE.prune_backups(config, "uuid", latest.name)
+                path.write_bytes(original)
+            target = root / "other"
+            oldest.rename(target)
+            oldest.symlink_to(target)
+            with self.assertRaisesRegex(RuntimeError, "unsafe"):
+                STORAGE.prune_backups(config, "uuid", latest.name)
+            self.assertTrue((target / "ibdata1").exists())
+            self.assertTrue((archive / "mysql-bin.000001").exists())
 
     def test_store_and_select_only_complete_local_backups(self):
         with tempfile.TemporaryDirectory() as directory:
