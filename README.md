@@ -84,7 +84,7 @@ To find a [family recipe](inventories/default/recipes/), remove the trailing
 digits from the registered host name and replace hyphens with underscores.
 For example, `app01` and `app02` both use [app.py](inventories/default/recipes/app.py).
 The recipe lists machine settings and ordered [assignments](inventories/default/assignments/).
-Talos runs the same [host lifecycle](https://github.com/alflag-org/talos/blob/master/docs/recipes.md#host-lifecycle) for every family. Inspect `recipe_family`
+Talos runs the [host lifecycle](https://github.com/alflag-org/talos/blob/master/docs/recipes.md#host-lifecycle) for managed VMs. Inspect `recipe_family`
 and `recipe_components` with `inventories/default/hosts.py --host app01`.
 Read `recipe.apply` for each step's Ansible role or playbook in execution
 order. A `null` service means a shared step. The same output shows VM settings,
@@ -159,7 +159,9 @@ alongside the [family recipes](inventories/default/recipes/). Keep application s
 Use `host-ctl ACTION HOST` for a declared [Fedora host](docs/fedora.md).
 The Registry source and scope select the [provider](inventories/default/providers.py).
 The family recipe supplies assignments and initial membership.
-Use `image-ctl status` to inspect image placements and consumers. Mutating
+Use `image-ctl status` to inspect image placements and consumers. Publish a
+[shared LXC template](docs/fedora.md#shared-lxc-templates) with `image-ctl create IMAGE`
+before using `host-ctl create HOST` for a planned container. Mutating
 commands take effect immediately. Controller setup tests startup with
 `--help` and leaves guests and images unchanged.
 

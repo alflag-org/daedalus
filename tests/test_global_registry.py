@@ -304,6 +304,48 @@ class RegistryTests(TestCase):
             self.call("release")
         self.assertFalse(self.writes)
 
+    def test_container_requires_matching_reservation_and_recovers_a_partial_bind(self):
+        mac = "02:10:20:30:40:50"
+        self.guest.name = "runner03"
+        self.guest.platform = "lxc"
+        self.guest.mac = mac
+        self.guest.template.name = "image"
+        planned = Placement("runner03", self.guest.address, 111, "lxc", mac, scope="lab")
+        ct = SimpleNamespace(name=planned.name, address=planned.address + "/24", vmid=111,
+                             node="node", mac=mac, image="image")
+
+        def apply(action):
+            registry.container_policy({ct.name: self.guest}, action, ct)
+
+        with patch.object(registry, "PLANNED", (planned,)):
+            with self.assertRaisesRegex(OperationError, "missing container reservation"):
+                apply("resume")
+            self.records["interfaces"].append(dict(id=str(uuid4()), virtual_machine_id=None, mac_address=mac))
+            with self.assertRaisesRegex(OperationError, "MAC address already assigned"):
+                apply("reserve")
+            self.assertFalse(self.writes)
+            self.records["interfaces"].clear()
+            apply("reserve")
+            self.assertEqual(registry.read_inventory().placements, [])
+            self.assertEqual(registry.read_inventory(action="create", target=ct.name).placements, [planned])
+            self.lose_reply = ("POST", "interfaces")
+            with self.assertRaises(OperationError):
+                apply("bind")
+            self.assertEqual(registry.read_inventory().placements, [])
+            self.assertEqual(registry.read_inventory(action="create", target=ct.name).placements, [planned])
+            apply("resume")
+            apply("bind")
+            self.assertEqual(self.records["virtual-machines"][0]["source_id"], "lxc:111")
+            self.assertEqual(self.records["interfaces"][0]["mac_address"], mac)
+            self.assertEqual(registry.read_inventory().placements, [planned])
+            self.writes.clear()
+            apply("resume")
+            apply("bind")
+            self.records["interfaces"][0]["mac_address"] = "02:99:20:30:40:50"
+            with self.assertRaises(OperationError):
+                apply("resume")
+            self.assertFalse(self.writes)
+
 
 class TransportTests(TestCase):
     def test_duplicated_page_does_not_hide_a_conflict(self):

@@ -42,6 +42,35 @@ class FedoraLXC(Server):
     vmid: int
     mac: str
     release: int
+    cores: int = 2
+    memory_mib: int = 2048
+    disk_gib: int = 10
+    storage: str = "local-lvm"
+
+    @property
+    def template(self):
+        return self.provider.container_template(self.release)
+
+    def allocation(self, ips, key):
+        return container_allocation(self, ips, key, self.zone, self.release, self.name, self.mac)
+
+
+def container_allocation(guest, ips, key, zone, release, exclude, mac):
+    provider = guest.provider
+    if not provider.tagged:
+        raise ValueError("container requires a VLAN-aware bridge")
+    subnet = network(provider.zones, zone, guest.address)
+    settings = provider.zones[zone]
+    image = provider.container_template(release)
+    return Container(
+        name=guest.name, vmid=guest.vmid, node=image.node, storage=guest.storage,
+        template_storage=image.storage, image=image.name, mac=mac,
+        cores=guest.cores, memory_mib=guest.memory_mib, disk_gib=guest.disk_gib,
+        bridge=provider.bridge, vlan_id=settings["vlan_id"],
+        address=f"{guest.address}/{subnet.prefixlen}", gateway=settings["gateway"],
+        dns=tuple(ips[name] for name in provider.resolvers if name != exclude),
+        ssh_key=key,
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -80,13 +109,10 @@ class LXCReplacement:
     address: str
     vmid: int
     provider: Cluster
-    node: str
     storage: str
-    template_storage: str
     cores: int
     memory_mib: int
     disk_gib: int
-    archive_sha256: str = "7d9d5454e4bebc742f4f417c05b98869047eca9614fbaebf648c7855e387bddc"
 
     @property
     def name(self):
@@ -96,22 +122,9 @@ class LXCReplacement:
         source = next((s for s in servers if s.name == self.source), None)
         if not isinstance(source, Ubuntu) or not source.lxc:
             raise ValueError("expected an existing Ubuntu container")
-        if not self.provider.tagged:
-            raise ValueError("staging requires a VLAN-aware bridge")
-        zone = source.zone
-        subnet = network(self.provider.zones, zone, self.address)
-        settings = self.provider.zones[zone]
         if self.address in ips.values() or self.name in ips or self.name in GROUP_NAMES:
             raise ValueError("staging address or name already reserved")
-        return Container(
-            name=self.name, vmid=self.vmid, node=self.node, storage=self.storage,
-            template_storage=self.template_storage, cores=self.cores, memory_mib=self.memory_mib,
-            disk_gib=self.disk_gib, bridge=self.provider.bridge,
-            vlan_id=settings["vlan_id"],
-            address=f"{self.address}/{subnet.prefixlen}", gateway=settings["gateway"],
-            dns=tuple(ips[name] for name in self.provider.resolvers if name != self.source), ssh_key=key,
-            archive=f"/var/tmp/daedalus-fedora45-{self.archive_sha256[:12]}.tar.gz", sha256=self.archive_sha256,
-        )
+        return container_allocation(self, ips, key, source.zone, 45, self.source, None)
 
 
 def addresses(servers, devices):

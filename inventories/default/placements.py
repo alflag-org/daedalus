@@ -26,7 +26,7 @@ class Placement:
             raise ValueError(f"{self.name}: unknown provider scope") from None
 
 
-# Only explicit create can use a placement before the VM is registered.
+# Only explicit create can use a placement before the guest is registered.
 PLANNED: tuple[Placement, ...] = ()
 STAGING: tuple[LXCReplacement, ...] = ()
 
@@ -47,7 +47,7 @@ def vm(*, cores, memory_mib, disk_gib, cpu_model=None, controller=False,
 
 def container(host, provider):
     if host.kind != "lxc" or not host.vmid or not host.mac:
-        raise ValueError(f"{host.name}: expected a container with a registered MAC")
+        raise ValueError(f"{host.name}: expected a container with a reviewed MAC")
     return FedoraLXC(name=host.name, address=host.address, zone=host.zone, provider=provider,
                      vmid=host.vmid, mac=host.mac, release=45)
 
