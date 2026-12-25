@@ -315,7 +315,7 @@ class RegistryTests(TestCase):
                              node="node", mac=mac, image="image")
 
         def apply(action):
-            registry.container_policy({ct.name: self.guest}, action, ct)
+            return registry.container_policy({ct.name: self.guest}, action, ct)
 
         with patch.object(registry, "PLANNED", (planned,)):
             with self.assertRaisesRegex(OperationError, "missing container reservation"):
@@ -345,6 +345,23 @@ class RegistryTests(TestCase):
             with self.assertRaises(OperationError):
                 apply("resume")
             self.assertFalse(self.writes)
+
+        with self.assertRaises(OperationError):
+            apply("authorize")
+        self.records["interfaces"][0]["mac_address"] = mac
+        self.assertEqual(apply("authorize"), "bound")
+        self.assertEqual(apply("begin-delete"), "deleting")
+        self.assertFalse(registry.read_inventory().placements)
+        self.assertEqual(registry.read_inventory(action="delete", target=ct.name).placements, [planned])
+        with self.assertRaises(OperationError):
+            apply("resume")
+        self.lose_reply = ("DELETE", "virtual-machines")
+        with self.assertRaises(OperationError):
+            apply("release")
+        self.assertEqual(apply("authorize"), "deleting")
+        self.assertEqual(registry.read_inventory(action="delete", target=ct.name).placements, [planned])
+        self.assertEqual(apply("release"), "released")
+        self.assertEqual(self.records["ip-addresses"], [self.gateway])
 
 
 class TransportTests(TestCase):
