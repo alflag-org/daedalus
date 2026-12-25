@@ -79,6 +79,7 @@ def infrastructure(providers, members, key, *, devices, staging=()):
                 vlan_id=settings["vlan_id"] if provider.tagged else None,
                 gateway=settings["gateway"], dns=tuple(ips[name] for name in provider.resolvers),
                 ssh_key=operator_key, external_scsi1=server.external_scsi1, cpu_model=server.cpu_model,
+                boot_disk=provider.boot_disks.get(server.template.storage),
             )
             if not server.controller:
                 if recipe.allocation is not None:

@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
-from talos import ConfigurationError, OperationError, Route, Template
+from talos import BootDisk, ConfigurationError, OperationError, Route, Template
 
 from inventories.default import assignments, network
 from inventories.default.assignments import Assignment, OS_BASE
@@ -62,6 +62,7 @@ class SiteTests(TestCase):
         image = replace(self.image, node="node2", storage="west-store")
         west = Cluster(alias="second", cluster="west", url="https://west.example",
                        templates=(image,), location="west", bridge="vnet2", tagged=False,
+                       boot_disks={"west-store": BootDisk(discard=True), "fast": BootDisk(ssd=True)},
                        zones={"infra": {"cidr": "198.51.100.0/25", "gateway": "198.51.100.1", "vlan_id": 321}},
                        resolvers=network.RESOLVERS[::-1])
         east_host = Placement("worker01", "192.0.2.7", 111, scope="east")
@@ -73,6 +74,8 @@ class SiteTests(TestCase):
             west_vm = site.host(west_host.name)[1]
             self.assertEqual((east_vm.external_id, west_vm.external_id), ("east/node1/111", "west/node2/111"))
             self.assertEqual((east_vm.vm.bridge, east_vm.vm.vlan_id), ("lab", 123))
+            self.assertIsNone(east_vm.vm.boot_disk)
+            self.assertEqual(west_vm.vm.boot_disk, BootDisk(discard=True))
             self.assertEqual((west_vm.vm.bridge, west_vm.vm.vlan_id, west_vm.vm.template.storage),
                              ("vnet2", None, "west-store"))
             self.assertEqual((west_vm.vm.address, west_vm.vm.gateway), ("198.51.100.8/25", "198.51.100.1"))

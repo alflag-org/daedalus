@@ -75,6 +75,14 @@ Check availability first. Only `host-ctl create app02` can use this pending
 placement. Remove it after successful registration. A registered machine can
 be reconfigured without a plan.
 
+The [provider](../inventories/default/providers.py) selects the
+[boot disk settings](https://github.com/alflag-org/talos/blob/master/docs/recipes.md#host-recipes)
+by storage ID within its cluster. They apply to the OS drive of managed
+VMs. External data disks retain their own options. Before activating a
+changed policy, coordinate maintenance for existing guests and verify
+their current Proxmox settings after a clean shutdown and start. Pending
+changes block Talos operations.
+
 For a planned VM, select the VLAN by its lower-case name in `Placement.zone`
 (default `infra`). For a registered host, the assigned IP's prefix selects the
 VLAN. The controller resolves the provider's [resolver names](../inventories/default/network.py)
