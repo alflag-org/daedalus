@@ -3,13 +3,8 @@
 import gzip
 import hashlib
 import lzma
-from pathlib import Path
 import shutil
-import sys
 from tarfile import SYMTYPE, TarInfo
-
-# Linux Containers signed SHA256SUMS for fedora/45/amd64/default/20261218_20:33.
-ROOTFS_SHA256 = "66a03af8fdc15f3b21919b988fab8660a1ae0cd1f2de785b6943b74038e22d8a"
 
 UNIT = b"""[Unit]
 Description=Prepare key-only access to the new container
@@ -47,9 +42,9 @@ systemctl disable talos-first-boot.service
 """
 
 
-def prepare(source, destination):
+def prepare(source, destination, sha256):
     with source.open("rb") as base:
-        if hashlib.file_digest(base, "sha256").hexdigest() != ROOTFS_SHA256:
+        if hashlib.file_digest(base, "sha256").hexdigest() != sha256:
             raise ValueError("unexpected Fedora root filesystem")
         base.seek(0)
         # Prepend the bootstrap files without unpacking privileged rootfs metadata.
@@ -73,7 +68,3 @@ def prepare(source, destination):
             archive.write(link.tobuf())
             with lzma.open(base) as rootfs:
                 shutil.copyfileobj(rootfs, archive)
-
-
-if __name__ == "__main__":
-    prepare(Path(sys.argv[1]), Path(sys.argv[2]))

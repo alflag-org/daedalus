@@ -223,13 +223,18 @@ def registered(api, *, action=None, target=None):
             name = row["dns_name"]
             require(name not in pending, "conflicting pending allocations")
             scope, node, vmid, *uid = marker[2].split("/")
-            require(node and vmid.isdecimal() and len(uid) == (1 if marker[1] == "deleting" else 0),
-                    "invalid pending allocation")
-            if uid:
-                identifier(uid[0])
+            require(node and vmid.isdecimal(), "invalid pending allocation")
+            mac = None
+            if marker[1] == "deleting":
+                require(len(uid) == 1 and identifier(uid[0]), "invalid deletion")
+            elif uid:
+                require(len(uid) == 1 and re.fullmatch(r"lxc:[0-9a-f][26ae](?::[0-9a-f]{2}){5}", uid[0]),
+                        "invalid container reservation")
+                mac = uid[0].removeprefix("lxc:")
             location, zone = prefixes[row["prefix_id"]]
             require(location == PROVIDERS["proxmox", scope].location, "reservation outside provider location")
-            pending[name] = (marker[1], Placement(name, row["address"], int(vmid), scope=scope, zone=zone))
+            pending[name] = (marker[1], Placement(name, row["address"], int(vmid), scope=scope, zone=zone,
+                                                   kind="lxc" if mac else "qemu", mac=mac))
             continue
         if row["status"] != "assigned" or not row["interface_id"] or ip_address(row["address"]).version != 4:
             continue
@@ -256,7 +261,7 @@ def registered(api, *, action=None, target=None):
             if name in pending:
                 _, placement = pending[name]
                 require(source == "proxmox" and scope == placement.scope
-                        and row["source_id"] == f"qemu:{placement.vmid}" and not binding,
+                        and row["source_id"] == f"{placement.kind}:{placement.vmid}" and not binding,
                         "pending allocation conflicts with a registered host")
                 continue
             require(binding, "expected an assigned IPv4 address for a managed host")
@@ -281,10 +286,10 @@ def registered(api, *, action=None, target=None):
         existing = one(item for item in placements if item.name == target)
         if planned:
             if target in pending:
-                require(planned == pending[target][1], "planned VM differs from reservation")
-            require(planned.kind == "qemu" and ("proxmox", planned.scope) in PROVIDERS
+                require(planned == pending[target][1], "planned guest differs from reservation")
+            require(planned.kind in ("qemu", "lxc") and ("proxmox", planned.scope) in PROVIDERS
                     and (not existing or existing == planned),
-                    "planned VM differs from Registry")
+                    "planned guest differs from Registry")
             if not existing:
                 placements.append(planned)
     elif action == "delete" and target in pending:
@@ -333,9 +338,13 @@ class Allocation:
         self.api = api
         self.guest = guest
         self.slot = slot_for(guest)
+        self.container = getattr(guest, "platform", None) == "lxc"
+        kind, other = ("lxc", "qemu") if self.container else ("qemu", "lxc")
+        if self.container:
+            self.slot += f"/lxc:{guest.mac}"
         self.node_fields = dict(source="proxmox", source_scope=guest.provider.cluster,
                                 source_id=f"node:{guest.template.node}")
-        self.vm_fields = dict(source="proxmox", source_scope=guest.provider.cluster, source_id=f"qemu:{guest.vmid}")
+        self.vm_fields = dict(source="proxmox", source_scope=guest.provider.cluster, source_id=f"{kind}:{guest.vmid}")
         cidr = str(network(guest.provider.zones, guest.zone, guest.address))
         location = one(row for row in api.rows("locations") if row["slug"] == guest.provider.location)
         require(location, "missing provider location")
@@ -351,7 +360,12 @@ class Allocation:
         self.node = asset(api, "devices", guest.template.node, self.node_fields)
         if self.node:
             require(self.node["location_id"] == self.location, "node and prefix locations differ")
-        self.vm = asset(api, "virtual-machines", guest.name, self.vm_fields, conflict=f"lxc:{guest.vmid}")
+        self.vm = asset(api, "virtual-machines", guest.name, self.vm_fields, conflict=f"{other}:{guest.vmid}")
+        if self.container:
+            for nic in api.rows("interfaces"):
+                if (nic["mac_address"] or "").lower() == guest.mac:
+                    require(self.vm and self.vm["id"] == nic["virtual_machine_id"] and nic["name"] == "net0",
+                            "MAC address already assigned")
         self.ip = self.address_record()
         self.state, self.target = self.read_state()
 
@@ -365,6 +379,8 @@ class Allocation:
                 return False
             # Proxmox shares VMIDs across all nodes in the cluster.
             parts = marker[2].split("/")
+            if self.container and parts[-1] == f"lxc:{self.guest.mac}":
+                return True
             return len(parts) >= 3 and parts[0] == self.guest.provider.cluster and parts[2] == str(self.guest.vmid)
 
         return one(ip for ip in self.api.rows("ip-addresses") if matches(ip))
@@ -382,6 +398,9 @@ class Allocation:
         if state == "reserved":
             require(identity == self.slot and ip["status"] == "reserved" and ip["interface_id"] is None,
                     "conflicting reservation")
+        elif self.container:
+            require(state == "bound" and identity == self.slot and ip["status"] == "assigned",
+                    "conflicting container binding")
         else:
             slot, uid = identity.rsplit("/", 1)
             require(state in ("bound", "deleting") and slot == self.slot and identifier(uid)
@@ -415,7 +434,7 @@ class Allocation:
         interface = one(detail["interfaces"])
         attached = one(detail["ip_addresses"])
         nic = dict(virtual_machine_id=self.vm["id"], name="net0", description=marker,
-                   device_id=None, mac_address=None)
+                   device_id=None, mac_address=guest.mac if self.container else None)
         if interface is None:
             require(self.state == "reserved" and attached is None, "missing managed interface")
             interface = self.api.request("POST", "interfaces", fields=nic)
@@ -480,6 +499,29 @@ class Allocation:
             require(self.address_record() is None, "address release not confirmed")
             self.state = "released"
         return dict(target=self.target, address=self.guest.address, state=self.state)
+
+
+def container_policy(planned, action, ct):
+    """Check the exact allocation again after Proxmox has verified the running container."""
+    try:
+        guest = planned[ct.name]
+        require((ct.vmid, ct.node, ct.mac, ct.address.split("/")[0], ct.image)
+                == (guest.vmid, guest.template.node, guest.mac, guest.address, guest.template.name),
+                "container differs from plan")
+        with client() as session:
+            allocation = Allocation(Registry(session), guest)
+            if action == "reserve":
+                return allocation.reserve()
+            require(allocation.state in ("reserved", "bound"), "missing container reservation")
+            if action == "resume":
+                if allocation.state == "bound":
+                    require(allocation.node and allocation.vm, "incomplete container binding")
+                    allocation.machine(allocation.slot)
+                return
+            require(action == "bind", "unknown container action")
+            allocation.bind(allocation.slot)
+    except (httpx.HTTPError, httpx.InvalidURL, KeyError, ValueError, TypeError, AttributeError):
+        raise OperationError("Global Registry request or record invalid, check container allocation") from None
 
 
 def allocation_policy(guest, action, target, host, address, *, before_release=()):

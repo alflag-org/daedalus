@@ -21,6 +21,12 @@
         tasks_from: directories.yml
         public: true
 
+    - name: Install the signature verifier for container images
+      ansible.builtin.dnf5:
+        name: gnupg2
+        state: present
+      become: true
+
     - name: Inspect controller checkout locations
       ansible.builtin.stat:
         path: "{{ controller_source_dir }}/{{ item }}"

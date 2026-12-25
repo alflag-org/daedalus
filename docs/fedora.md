@@ -3,7 +3,7 @@
 Global Registry supplies registered machines, interfaces and addresses. The
 [recipe for each family](../inventories/default/recipes/) supplies construction
 settings and ordered assignments. [Talos](https://github.com/alflag-org/talos) creates individual
-QEMU guests and stages unprivileged LXC replacements through the Proxmox API.
+QEMU guests and unprivileged LXC containers through the Proxmox API.
 Daedalus configures the guest over SSH. Keep Proxmox nodes out of the managed guest group.
 
 ## Allocate capacity
@@ -22,6 +22,13 @@ Cloud checksum before adding a generation. Keep its name and placement stable.
 
 ## Image lifecycle
 
+Use `fedora-RELEASE-PLATFORM-amd64-YYYYMMDDHHMMSS` for new generations.
+Choose the UTC timestamp once when pinning a VM or LXC build. Reuse it on
+retries and choose a new one if the source or preparation changes. Existing VM
+names are part of their ownership markers and must stay unchanged.
+
+### QEMU templates
+
 Create a placement using the reviewed image factory and add it to the
 provider's `templates` tuple. A family can use the same image name on several
 clusters. Give that generation a local node, storage and VMID on each cluster.
@@ -32,7 +39,7 @@ After controller setup, run `image-ctl status` to inspect the declared
 placements and consumers. Talos verifies the target cluster, quorum and node
 availability during host and image operations.
 `image-ctl create fedora-45-1-4` prepares every placement of that generation.
-A host build prepares its own placement automatically.
+A VM build prepares its own placement automatically.
 
 For an upgrade, add a new generation and allocate new hosts against it. Keep
 existing hosts on their original pins. After retiring the old hosts, remove
@@ -41,16 +48,49 @@ until `image-ctl delete fedora-45-1-4` succeeds. Then remove the unused pins.
 See the [image contract](https://github.com/alflag-org/talos/blob/master/docs/recipes.md#image-recipes)
 for access requirements and recovery.
 
+### Shared LXC templates
+
+Run `image-ctl resolve fedora-45-lxc-amd64` to inspect the latest signed
+[Linux Containers build](https://images.linuxcontainers.org/) and propose a
+generation. Review and pin the four inputs in the
+[provider](../inventories/default/providers.py) before publishing. When keeping
+multiple generations for a release, select one with `container_generation`.
+Run `image-ctl create IMAGE` with the full pinned name from `image-ctl status`.
+
+The controller uses gpgv with the [Linux Containers public key](../scripts/linuxcontainers.asc)
+to verify SHA256SUMS. It checks the pinned root filesystem and preparation code,
+adds the first-boot service and publishes a shared archive. Preserve the
+`container-images` directory under the Atlas state directory. Talos uses those
+upload receipts to verify storage metadata on subsequent runs. If an upstream
+build has expired before publication, resolve and review a fresh generation.
+A published template can be reused without contacting the distribution.
+
+## Create a new LXC
+
+Choose a container family, an unused CTID, address and locally administered
+unicast MAC. For example, a pending entry in
+[`PLANNED`](../inventories/default/placements.py) might be
+`Placement("runner03", "10.10.21.23", 151, kind="lxc", mac="02:00:00:00:01:51", scope="kng01-pve")`.
+Check availability and review the family and network before using any values.
+
+After publishing the template, run `host-ctl create runner03`. The controller
+reserves the address, creates and starts the unprivileged guest with autostart
+enabled, then binds its CTID and MAC in Registry. On interruption, inspect
+the task and retry with the same placement. Remove the plan after binding.
+Normal inventory then supplies the container identity.
+
+Running status confirms the container has started. The first-boot service
+still needs network access to install OpenSSH and Python. Check
+`talos-first-boot.service` in the console and independently verify the SSH
+host key before using `provision`. Prepare any host-specific service credentials
+and monitoring enrollment before applying the family assignments.
+
 ## Stage an LXC replacement
 
 Add one `LXCReplacement` to `STAGING` in [placements](../inventories/default/placements.py).
 Use the current container name as the source. Select a target cluster with
-a VLAN-aware bridge and reserve a distinct CTID and temporary IP. Verify the signed SHA256SUMS for the [Linux Containers image](https://images.linuxcontainers.org/).
-Use `python -m scripts.fedora_lxc rootfs.tar.xz fedora-ssh.tar.gz` to prepare the
-archive with a first-boot SSH service. Pin its SHA-256 in the allocation and
-verify the copy at the corresponding controller path. Keep the original pin
-for an existing staging container. Run `host-ctl stage <source>-next` after
-updating the Daedalus checkout on the controller.
+a VLAN-aware bridge and reserve a distinct CTID and temporary IP. Publish the
+shared template and run `host-ctl stage <source>-next`.
 
 The replacement installs OpenSSH and authorizes the operator key for `ops`.
 Root login and password authentication are disabled.

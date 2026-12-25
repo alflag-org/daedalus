@@ -12,7 +12,7 @@ from inventories.default.assignments import Assignment, OS_BASE
 from inventories.default.hosts import describe, inventory
 from inventories.default.machines import FedoraLXC, Guest, LXCReplacement, Physical, Ubuntu
 from inventories.default.placements import Placement, container, physical, ubuntu, vm
-from inventories.default.providers import PROVIDERS, Cluster, Hardware, provider_index
+from inventories.default.providers import PROVIDERS, Cluster, Hardware, fedora45_lxc, provider_index
 from inventories.default.recipe import Recipe, assignment_targets
 from inventories.default.recipes import RECIPES, members
 from scripts.infrastructure import host_operations, infrastructure
@@ -24,6 +24,7 @@ class SiteTests(TestCase):
         self.key = Path(self.enterContext(TemporaryDirectory())) / "operator.pub"
         self.image = Template("image", 9000, "node1", "fast", "staging", 99, "1.1", "c" * 64)
         self.provider = Cluster(alias="lab", cluster="east", url="https://east.example",
+                                container_images=(fedora45_lxc(node="node1", storage="local"),),
                                 templates=(self.image,), bridge="lab", location="east",
                                 zones={"infra": {"cidr": "192.0.2.0/24", "gateway": "192.0.2.1", "vlan_id": 123}})
         self.enterContext(patch.dict(PROVIDERS, provider_index(self.provider), clear=True))
@@ -182,7 +183,7 @@ class SiteTests(TestCase):
         source, peer = (server for server, _ in self.resolvers)
         self.write_key()
         item = LXCReplacement(source=source.name, provider=self.provider, address="192.0.2.20",
-                              node="node1", storage="fast", template_storage="local",
+                              storage="fast",
                               vmid=112, cores=2, memory_mib=512, disk_gib=10)
         site = infrastructure((self.provider,), self.resolvers, self.key, staging=(item,), devices={})
         ct = site.containers[item.name][1]
@@ -317,3 +318,17 @@ class SiteTests(TestCase):
             replace(self.daemon, routes={"game": Route("traffic")})
         with self.assertRaises(ConfigurationError):
             infrastructure((), self.selected, self.key, devices={})
+
+    def test_planned_lxc_is_created_without_a_predecessor_and_only_while_planned(self):
+        self.write_key()
+        plan = Placement("runner03", "192.0.2.41", 119, "lxc", "02:34:56:78:90:ab", scope="east")
+        selected = (*self.resolvers, *members((plan,), PROVIDERS))
+        site = infrastructure((self.provider,), selected, self.key, devices={}, plans=(plan,))
+        guest = host_operations(site, selected).containers[plan.name][1]
+        self.assertEqual(guest.mac, plan.mac)
+        self.assertEqual(guest.image, self.provider.container_images[0].name)
+        self.assertEqual(guest.address, "192.0.2.41/24")
+        self.assertEqual(guest.dns, tuple(r.address for r, _ in self.resolvers))
+        self.assertFalse(infrastructure((self.provider,), selected, self.key, devices={}).containers)
+        with self.assertRaises(ConfigurationError):
+            infrastructure((self.provider,), selected, self.key, devices={}, plans=(replace(plan, vmid=120),))
