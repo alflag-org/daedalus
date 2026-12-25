@@ -57,7 +57,7 @@ PROVIDERS = provider_index(
     Cluster(
         alias="proxmox", cluster="kng01-pve", location="kng01", url="https://proxmox.access.internal:8006",
         tls_server_name="proxmox.alflag.org", bridge="vmbr0",
-        boot_disks={"local-lvm": BootDisk(discard=True)},
+        boot_disks={"local-lvm": BootDisk(discard=True, ssd=True, iothread=True)},
         templates=(fedora45(node="kng01-pve01", storage="local-lvm", import_storage="local", vmid=9002),),
     ),
     Hardware(alias="physical", source_scope="kng01-pve", location="kng01", hosts=()),
