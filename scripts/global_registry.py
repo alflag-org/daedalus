@@ -225,7 +225,7 @@ def registered(api, *, action=None, target=None):
             scope, node, vmid, *uid = marker[2].split("/")
             require(node and vmid.isdecimal(), "invalid pending allocation")
             mac = None
-            if marker[1] == "deleting":
+            if marker[1] == "deleting" and not (uid and uid[0].startswith("lxc:")):
                 require(len(uid) == 1 and identifier(uid[0]), "invalid deletion")
             elif uid:
                 require(len(uid) == 1 and re.fullmatch(r"lxc:[0-9a-f][26ae](?::[0-9a-f]{2}){5}", uid[0]),
@@ -399,7 +399,7 @@ class Allocation:
             require(identity == self.slot and ip["status"] == "reserved" and ip["interface_id"] is None,
                     "conflicting reservation")
         elif self.container:
-            require(state == "bound" and identity == self.slot and ip["status"] == "assigned",
+            require(state in ("bound", "deleting") and identity == self.slot and ip["status"] == "assigned",
                     "conflicting container binding")
         else:
             slot, uid = identity.rsplit("/", 1)
@@ -501,7 +501,7 @@ class Allocation:
         return dict(target=self.target, address=self.guest.address, state=self.state)
 
 
-def container_policy(planned, action, ct):
+def container_policy(planned, action, ct, *, cleanups=None):
     """Check the exact allocation again after Proxmox has verified the running container."""
     try:
         guest = planned[ct.name]
@@ -512,6 +512,10 @@ def container_policy(planned, action, ct):
             allocation = Allocation(Registry(session), guest)
             if action == "reserve":
                 return allocation.reserve()
+            if action in ("authorize", "begin-delete", "release"):
+                require(allocation.state in ("bound", "deleting"), "missing container ownership")
+                callbacks = cleanups[ct.name] if cleanups is not None else ()
+                return allocation.deletion(action, allocation.slot, callbacks)["state"]
             require(allocation.state in ("reserved", "bound"), "missing container reservation")
             if action == "resume":
                 if allocation.state == "bound":

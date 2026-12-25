@@ -18,6 +18,7 @@ class Cluster(ProxmoxProvider):
     resolvers: tuple[str, ...] = RESOLVERS
     boot_disks: dict[str, BootDisk] = field(default_factory=dict)
     container_generation: str | None = None
+    container_node: str | None = None
 
     def container_template(self, release):
         image, = (item for item in self.container_images if item.release == release
@@ -77,6 +78,7 @@ PROVIDERS = provider_index(
         tls_server_name="proxmox.alflag.org", bridge="vmbr0",
         boot_disks={"local-lvm": BootDisk(discard=True, ssd=True, iothread=True)},
         templates=(fedora45(node="kng01-pve01", storage="local-lvm", import_storage="local", vmid=9002, generation=None),),
+        container_node="kng01-pve01",
         container_images=(fedora45_lxc(node="kng01-pve01", storage="local"),),
     ),
     Hardware(alias="physical", source_scope="kng01-pve", location="kng01", hosts=()),

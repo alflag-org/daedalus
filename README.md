@@ -163,7 +163,9 @@ The Registry source and scope select the [provider](inventories/default/provider
 The family recipe supplies assignments and initial membership.
 Use `image-ctl status` to inspect image placements and consumers. Publish a
 [shared LXC template](docs/fedora.md#shared-lxc-templates) with `image-ctl create IMAGE`
-before using `host-ctl create HOST` for a planned container. Mutating
+before using `host-ctl create HOST` for a planned container. Inspect a
+[registered LXC](docs/fedora.md#operate-a-registered-lxc) with
+`host-ctl status HOST` before power operations or retirement. Mutating
 commands take effect immediately. Controller setup tests startup with
 `--help` and leaves guests and images unchanged.
 

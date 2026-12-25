@@ -144,15 +144,43 @@ in the normal Registry-backed inventory. Prepare service credentials and
 monitoring enrollment before running `provision HOST --dry-run`, then
 `provision HOST`. Verify the intended services and repeat the dry run.
 
-### Retire a disposable test container
+### Operate a registered LXC
 
-The VM power and deletion commands do not manage LXC. After confirming
-removal scope, verify the test CTID, ownership marker, MAC, Registry binding
-and exclusive root disk. Stop if snapshots, extra volumes or other references
-exist. Shut down the guest gracefully in Proxmox and remove only the verified
-test guest and its root volume. Confirm both are absent before removing the
-matching Registry guest, interface and address. Check the shared template
-still reports `ready`. Retain the template and its receipt for future builds.
+Use the registered host name after removing the construction plan.
+For example, inspect a container before deciding whether to change its state.
+
+```sh
+atlas run host-ctl status runner03
+```
+
+Compare the JSON result with the expected node, CTID, IP, MAC and root disk.
+Resolve pending changes or ownership conflicts in Proxmox first. Migrated
+Fedora containers can use these operations without their original archives.
+Keep the local node and storage placement in inventory accurate.
+
+Drain the service separately before `host-ctl stop HOST`. For example,
+wait for a runner to finish its current job. Shutdown is graceful and
+never falls back to a forced stop. Use `host-ctl start HOST` to start it.
+Repeating either command in the desired state leaves the guest unchanged.
+Check status and verify the application separately. Power operations do
+not run provisioning, change autostart or control traffic membership.
+
+### Retire a container created by Daedalus
+
+Obtain approval and preserve required backups before removal. Confirm that
+the registration is complete, remove the plan and retain the original
+creation settings through retirement. Stop the guest and verify its identity
+and stopped state. Run `host-ctl delete HOST` only for the intended guest.
+This permanently removes its dedicated root disk and releases its Registry
+allocation. Containers without a matching creation record, including imported
+guests, cannot be deleted through this command.
+
+Talos refuses snapshots, protection, extra disks and shared root volumes.
+If interrupted, inspect the provider task and Registry deletion marker before
+retrying with the same inputs. Preserve the reservation until disk removal
+and service cleanup are confirmed. Check the guest, disk, interface and
+address are absent, and verify the shared template remains ready with
+`image-ctl status`. Leave its upload receipt in place.
 
 ## Stage an LXC replacement
 

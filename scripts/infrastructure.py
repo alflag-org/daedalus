@@ -6,7 +6,7 @@ from pathlib import Path
 
 from atlas_core import get_paths
 from atlas_core.secrets import load_provider
-from talos import VM, ConfigurationError, Host, Infrastructure, Machine, public_key
+from talos import VM, ConfigurationError, Host, Infrastructure, Machine, RegisteredContainer, public_key
 
 from inventories.default.machines import ATLAS, FedoraLXC, Guest, Physical, Ubuntu, addresses
 from inventories.default.network import network
@@ -39,10 +39,51 @@ def build_host_operations(action, host):
     # Validate all reservations before excluding the controller from power operations.
     snapshot = read_inventory(action=action, target=host)
     plans = [p for p in PLANNED if action == "create" and p.kind == "lxc" and p.name == host]
+    for server, recipe in snapshot.members:
+        if server.name != host or not isinstance(server, FedoraLXC):
+            continue
+        if "deprecated" in host or host.startswith("workbench"):
+            raise ConfigurationError("excluded container")
+        if recipe.routes:
+            raise ConfigurationError("container has traffic bindings")
+        if action == "delete":
+            if any(p.name == host for p in PLANNED):
+                raise ConfigurationError("remove the construction plan before retirement")
+            plans = [p for p in snapshot.placements if p.name == host]
+        elif action in ("status", "start", "stop"):
+            site = power_target(server, snapshot)
+            if action != "status":
+                record("host-ctl", action, host)
+            return site
     site = host_operations(build(snapshot, plans=plans), snapshot.members)
     if any(server.name == host for server, _ in snapshot.members):
         record("host-ctl", action, host)
     return site
+
+
+def power_target(server, snapshot):
+    # Migrated guests have Registry identities but no Daedalus creation record.
+    # They remain eligible for power operations independently of current image pins.
+    host = server.name
+    provider = server.provider
+    if not provider.container_node or not provider.tagged:
+        raise ConfigurationError("declare a container node and VLAN-aware bridge")
+    addresses([s for s, _ in snapshot.members], snapshot.devices)
+    subnet = network(provider.zones, server.zone, server.address)
+    target = RegisteredContainer(
+        name=host, node=provider.container_node, vmid=server.vmid,
+        address=f"{server.address}/{subnet.prefixlen}", mac=server.mac,
+        storage=server.storage, bridge=provider.bridge, vlan_id=provider.zones[server.zone]["vlan_id"],
+    )
+
+    def confirm(action, ct):
+        live = read_inventory()
+        matches = [machine for machine, _ in live.members if machine.name == host]
+        if action != "power" or ct != target or matches != [server]:
+            raise ConfigurationError("container registration changed")
+
+    source = replace(provider, containers=(target,), container_allocation=confirm)
+    return Infrastructure([source], atlas=ATLAS, secrets=lambda names: load_provider().get_many(names))
 
 
 def host_operations(site, selected):
@@ -63,7 +104,7 @@ def infrastructure(providers, members, key, *, devices, staging=(), plans=()):
         if any(server.provider not in providers for server in servers):
             raise ConfigurationError("machine has no declared provider")
         ips = addresses(servers, devices)
-        # Existing containers and Ubuntu guests never enter Talos' list of power targets.
+        # Reserve all occupied IDs before selecting individual creation plans.
         occupied = {(s.provider.cluster, s.vmid) for s in servers if isinstance(s, (FedoraLXC, Ubuntu))}
         if any((item.provider.cluster, item.vmid) in occupied for item in staging) or any(
                 (provider.cluster, image.vmid) in occupied for provider in clusters for image in provider.templates):
@@ -98,6 +139,7 @@ def infrastructure(providers, members, key, *, devices, staging=(), plans=()):
             hosts[provider.alias].append(Host(vm, recipe))
         containers = {provider.alias: [] for provider in clusters}
         planned = {}
+        cleanups = {}
         for plan in plans:
             server, = (s for s in servers if s.name == plan.name)
             if (not isinstance(server, FedoraLXC) or plan.kind != "lxc" or server.name in planned
@@ -105,6 +147,9 @@ def infrastructure(providers, members, key, *, devices, staging=(), plans=()):
                     (plan.address, plan.scope, plan.zone, plan.mac, plan.vmid)):
                 raise ConfigurationError("container differs from plan")
             planned[server.name] = server
+            recipe = next(recipe for member, recipe in members if member == server)
+            cleanups[server.name] = tuple(partial(item.before_release, recipe)
+                                          for item in recipe.assignments if item.before_release)
             containers[server.provider.alias].append(server.allocation(ips, operator_key))
         for replacement in staging:
             if replacement.provider not in clusters:
@@ -114,7 +159,7 @@ def infrastructure(providers, members, key, *, devices, staging=(), plans=()):
         for provider in providers:
             if isinstance(provider, Cluster):
                 provider = replace(provider, containers=tuple(containers[provider.alias]),
-                                   container_allocation=partial(container_policy, planned))
+                                   container_allocation=partial(container_policy, planned, cleanups=cleanups))
             sites.append(replace(provider, hosts=tuple(hosts[provider.alias])))
         return Infrastructure(sites, atlas=ATLAS, secrets=lambda names: load_provider().get_many(names))
     except ConfigurationError:

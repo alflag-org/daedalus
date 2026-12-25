@@ -15,7 +15,8 @@ from inventories.default.placements import Placement, container, physical, ubunt
 from inventories.default.providers import PROVIDERS, Cluster, Hardware, fedora45_lxc, provider_index
 from inventories.default.recipe import Recipe, assignment_targets
 from inventories.default.recipes import RECIPES, members
-from scripts.infrastructure import host_operations, infrastructure
+from scripts.global_registry import Snapshot
+from scripts.infrastructure import build_host_operations, host_operations, infrastructure
 from scripts.target import select
 
 
@@ -332,3 +333,19 @@ class SiteTests(TestCase):
         self.assertFalse(infrastructure((self.provider,), selected, self.key, devices={}).containers)
         with self.assertRaises(ConfigurationError):
             infrastructure((self.provider,), selected, self.key, devices={}, plans=(replace(plan, vmid=120),))
+
+    def test_power_target_uses_registration_after_plan_removal_and_rechecks_mac(self):
+        provider = replace(self.provider, container_node="node1", container_images=())
+        plan = Placement("runner03", "192.0.2.41", 119, "lxc", "bc:24:11:78:90:ab", scope="east")
+        devices = {server.name: server.address for server, _ in self.resolvers}
+        snapshot = Snapshot([plan], {"east": provider.zones}, devices, {})
+        with patch.dict(PROVIDERS, provider_index(provider), clear=True), patch(
+                "scripts.infrastructure.read_inventory", return_value=snapshot) as read:
+            source, target = build_host_operations("status", plan.name).containers[plan.name]
+            self.assertEqual((target.vmid, target.mac), (119, plan.mac))
+            source.container_allocation("power", target)
+            read.return_value = replace(snapshot, placements=[replace(plan, mac="bc:24:11:78:90:ac")])
+            with self.assertRaises(ConfigurationError):
+                source.container_allocation("power", target)
+            with patch("scripts.infrastructure.PLANNED", (plan,)), self.assertRaises(ConfigurationError):
+                build_host_operations("delete", plan.name)
