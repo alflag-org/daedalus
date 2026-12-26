@@ -8,6 +8,7 @@
       - ansible_facts.virtualization_type not in ['lxc', 'docker', 'podman', 'container']
       - services_gameap_panel_version is match('^[0-9]+\.[0-9]+\.[0-9]+$')
       - services_gameap_panel_checksum is match('^sha256:[a-f0-9]{64}$')
+      - services_gameap_panel_binary_sha256 is match('^[a-f0-9]{64}$')
       - services_gameap_panel_grpc_external_host is match('^[a-zA-Z0-9.-]+$')
       - 0 < services_gameap_panel_http_port | int < 65536
       - 0 < services_gameap_panel_grpc_port | int < 65536
@@ -78,6 +79,7 @@
     owner: root
     group: root
     mode: "0755"
+  register: services_gameap_panel_helper
   when: not ansible_check_mode or services_gameap_panel_binary.stat.exists
 
 - name: Configure Panel service
@@ -94,8 +96,9 @@
     argv: [/usr/bin/python3, /usr/local/libexec/gameap-bootstrap.py, inspect]
   register: services_gameap_panel_seed
   changed_when: false
+  failed_when: services_gameap_panel_seed.rc != 0 or services_gameap_panel_seed.stdout not in ['initialized', 'uninitialized']
   check_mode: false
-  when: not ansible_check_mode or services_gameap_panel_binary.stat.exists
+  when: not ansible_check_mode or (services_gameap_panel_helper is not skipped and not services_gameap_panel_helper.changed)
 
 - name: Initialize Panel with provider-supplied administrator password
   ansible.builtin.command:
@@ -125,5 +128,4 @@
   ansible.builtin.command:
     argv: [/usr/bin/python3, /usr/local/libexec/gameap-bootstrap.py, verify]
   changed_when: false
-  check_mode: false
-  when: not ansible_check_mode or not services_gameap_panel_install_required
+  when: not ansible_check_mode
