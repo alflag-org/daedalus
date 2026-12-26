@@ -65,11 +65,12 @@ under `$ATLAS_HOME/packages`.
 
 ## New guests
 
-Choose a [host family](inventories/default/recipes/) and declare the new
-[VM placement](docs/fedora.md#vm-allocation) or
-[LXC placement](docs/fedora.md#create-a-new-lxc). Registry supplies existing
-hosts. For LXC, publish the template first and verify SSH access before
-applying the family recipe with `provision HOST`.
+Use `host-ctl create FAMILY` for a [new VM or container](docs/fedora.md#build-a-vm-or-container)
+after configuring the allocation pool and any required serial floor.
+[Name templates](docs/fedora.md#choose-hostnames) apply only to new allocations.
+Inspect a family with `host-ctl status --family FAMILY` and resume a guest with
+`host-ctl create --host HOST`. Use individual names for power and retirement. `image-ctl status` lists
+pinned images and their consumers. Controller setup only checks startup.
 
 ## Configure a service or one member
 
@@ -157,13 +158,6 @@ before running it. Removing a host from inventory does not destroy the machine.
 
 Review [network assignments in Global Registry](docs/fedora.md#global-registry)
 alongside the [family recipes](inventories/default/recipes/). Keep application settings in Ansible group and host variables.
-
-Use `host-ctl create FAMILY` for a [new VM or container](docs/fedora.md#build-a-vm-or-container)
-after configuring the allocation pool and any required serial floor.
-[Name templates](docs/fedora.md#choose-hostnames) apply only to new allocations.
-Inspect a family with `host-ctl status --family FAMILY` and resume a guest with
-`host-ctl create --host HOST`. Use individual names for power and retirement. `image-ctl status` lists
-pinned images and their consumers. Controller setup only checks startup.
 
 The [DNS guide](docs/dns.md) covers inventory-generated records, static records
 for unmanaged devices and services, optional reverse records, and DNS convergence.
