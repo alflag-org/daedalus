@@ -10,10 +10,11 @@
   register: services_dokuwiki_site
   failed_when: services_dokuwiki_site.stat.exists and not services_dokuwiki_site.stat.isdir
 
-- name: Install Apache and the PHP runtime for the wiki
+- name: Install Caddy and the PHP runtime for the wiki
   ansible.builtin.dnf5:
     name:
-      - httpd
+      - acl
+      - caddy
       - php-cli
       - php-fpm
       - php-gd
@@ -24,6 +25,7 @@
       - php-xml
       - tar
       - gzip
+    install_weak_deps: false
     state: present
 
 - name: Require the PHP version validated with this wiki before import
@@ -37,8 +39,14 @@
   ansible.builtin.include_tasks: restore.yml
   when: not services_dokuwiki_site.stat.exists
 
+- name: Check whether Caddy is already installed in check mode
+  ansible.builtin.stat:
+    path: /usr/bin/caddy
+  register: services_dokuwiki_caddy
+  when: ansible_check_mode
+
 - name: Configure the installed site
-  when: not ansible_check_mode or services_dokuwiki_site.stat.exists
+  when: not ansible_check_mode or (services_dokuwiki_site.stat.exists and services_dokuwiki_caddy.stat.exists)
   block:
     - name: Refuse to serve an incomplete wiki
       ansible.builtin.command:
@@ -65,36 +73,86 @@
         mode: "u=rwX,g=rX,o="
       loop: [plugins, tpl]
 
-    - name: Keep the default Apache listener on loopback for local acceptance
-      ansible.builtin.lineinfile:
-        path: /etc/httpd/conf/httpd.conf
-        regexp: '^Listen (?:127\.0\.0\.1:)?80$'
-        line: Listen 127.0.0.1:80
-      register: services_dokuwiki_listener
+    # Fedora's PHP-FPM worker owns the writable trees. Caddy only serves assets under lib.
+    - name: Let Caddy traverse the site and read current and future static assets
+      ansible.posix.acl:
+        path: "{{ item.path }}"
+        etype: user
+        entity: caddy
+        permissions: "{{ item.permissions }}"
+        recursive: "{{ item.recursive | default(false) }}"
+        default: "{{ item.default | default(false) }}"
+        state: present
+        follow: false
+      loop:
+        - {path: /srv/dokuwiki/site, permissions: x}
+        - {path: /srv/dokuwiki/site/lib, permissions: rX, recursive: true}
+        - {path: /srv/dokuwiki/site/lib, permissions: rX, recursive: true, default: true}
 
-    - name: Configure the wiki virtual host and URL rewriting
+    - name: Allow Caddy to connect to the PHP-FPM socket
+      ansible.builtin.lineinfile:
+        path: /etc/php-fpm.d/www.conf
+        regexp: '^listen\.acl_users\s*='
+        line: listen.acl_users = caddy
+      register: services_dokuwiki_pool
+
+    - name: Prepare the Caddy access log directory
+      ansible.builtin.file:
+        path: /var/log/caddy
+        state: directory
+        owner: caddy
+        group: caddy
+        mode: "0750"
+
+    - name: Configure the wiki listener and URL rewriting
       ansible.builtin.template:
-        src: dokuwiki.conf.j2
-        dest: /etc/httpd/conf.d/dokuwiki.conf
+        src: Caddyfile.j2
+        dest: /etc/caddy/Caddyfile
         owner: root
         group: root
         mode: "0644"
-      register: services_dokuwiki_vhost
+      register: services_dokuwiki_frontend
 
-    - name: Validate the complete service configurations before activation
+    - name: Validate both service configurations before switching the listener
       ansible.builtin.command: "{{ item }}"
-      loop: [php-fpm -t, httpd -t]
+      loop:
+        - php-fpm -t
+        - runuser -u caddy -- caddy validate --config /etc/caddy/Caddyfile
       changed_when: false
       when: not ansible_check_mode
 
-    - name: Start PHP-FPM
+    - name: Check for the previous Apache service on this dedicated host
+      ansible.builtin.stat:
+        path: /usr/lib/systemd/system/httpd.service
+      register: services_dokuwiki_httpd
+
+    - name: Release the wiki listener before activating Caddy
+      ansible.builtin.systemd_service:
+        name: httpd
+        state: stopped
+        enabled: false
+      when: services_dokuwiki_httpd.stat.exists
+
+    - name: Activate the PHP-FPM socket
       ansible.builtin.systemd_service:
         name: php-fpm
         enabled: true
-        state: started
+        state: "{{ 'restarted' if services_dokuwiki_pool.changed else 'started' }}"
 
-    - name: Activate the wiki virtual host
+    - name: Activate Caddy
       ansible.builtin.systemd_service:
-        name: httpd
+        name: caddy
         enabled: true
-        state: "{{ 'restarted' if services_dokuwiki_listener.changed or services_dokuwiki_vhost.changed else 'started' }}"
+        state: "{{ 'restarted' if services_dokuwiki_frontend.changed else 'started' }}"
+
+    - name: Retire the Apache server packages after switching to Caddy
+      ansible.builtin.dnf5:
+        name: [httpd, httpd-core, mod_http2, mod_lua]
+        state: absent
+        autoremove: false
+      when: services_dokuwiki_httpd.stat.exists
+
+    - name: Remove the former wiki virtual host
+      ansible.builtin.file:
+        path: /etc/httpd/conf.d/dokuwiki.conf
+        state: absent

@@ -66,11 +66,12 @@
       become: false
       changed_when: false
 
-    - name: Require the rendered wiki start page through Apache and PHP-FPM
+    - name: Require the rendered wiki start page through Caddy and PHP-FPM
       ansible.builtin.uri:
         url: http://127.0.0.1/start
         headers:
           Host: "{{ services_dokuwiki_hostname }}"
+          X-Forwarded-Proto: https
         use_proxy: false
         follow_redirects: none
         return_content: true

@@ -30,7 +30,12 @@ truncated over HTTP/1.0. A core upgrade can replace this file. Verify that
 PHP-FPM can download and extract a complete archive before switching releases.
 
 Build acceptance uses the wiki hostname against the guest's loopback listener.
-Apache also accepts requests for that hostname from the inventory's tunnel
+Caddy also accepts requests for that hostname from the inventory's tunnel
 connectors. Check the restored content and permissions through the connectors
 before pointing the public hostname at the tunnel. Verify the public hostname
 separately before retiring the source.
+
+Keep TLS termination at Cloudflare and use HTTP to the origin. Caddy serves
+static assets and forwards PHP requests to the local PHP-FPM socket. Fedora
+runs the PHP pool as `apache`, which owns the writable wiki directories.
+Keep that account when removing the Apache server packages.

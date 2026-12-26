@@ -26,9 +26,9 @@ RECIPE = Recipe(
         OPERATOR,
         ATLAS_HOST,
         SSH_SERVER,
-        VECTOR_AGENT,
-
         Assignment("dokuwiki", ("dokuwiki",)),
+        # The log reader grants access once Caddy has created its access log.
+        VECTOR_AGENT,
         ZABBIX_RESTORED_AGENT,
     ),
 )
