@@ -1,0 +1,3 @@
+---
+# Only the disk queue is mounted from /var/lib/vector on this collector.
+vector_data_dir: /var/log/central/.vector

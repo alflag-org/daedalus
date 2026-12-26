@@ -70,9 +70,11 @@ The retained log filesystem must match the registered Proxmox volume, serial
 and filesystem UUID. A missing log mount prevents startup. Ordinary convergence
 never formats a device.
 
-Keep Vector's disk buffer and checkpoints on the OS filesystem under
-`/var/lib/vector`. An active configuration with another data directory stops
-both convergence and sender changes. Before changing the directory, arrange
+New collectors keep Vector's disk buffer and checkpoints under
+`/var/lib/vector` on the OS filesystem. A collector with a separate queue
+mount keeps its existing checkpoints. Its queue must be a bind mount of
+`/var/lib/vector/buffer` and the service must depend on that mount.
+A mismatch stops both convergence and sender changes. Before changing the directory, arrange
 a maintenance window, drain pending events, stop Vector and preserve the
 complete state including checkpoints and ownership. Verify the destination
 filesystem and the new service write permissions before restarting. Do not
