@@ -1,5 +1,13 @@
 # GameAP enrollment and recovery
 
+For MCPlayNetwork, Atlas runs operational commands and Talos manages the VM
+lifecycle. Daedalus configures the operating system, GameAP and its middleware.
+Manage game servers through the GameAP Panel and run them through the enrolled
+Daemon. Velocity routes Minecraft players to the backend servers.
+
+Handle world maintenance, backups and proxy configuration separately. Evaluate
+the GameAP REST API and plugins before adding a custom management service.
+
 Preparation and enrollment are separate operations. Provisioning a node makes
 it ready for registration; it does not establish an authenticated connection
 to the Panel. Before enrollment, verify network reachability and the dedicated
