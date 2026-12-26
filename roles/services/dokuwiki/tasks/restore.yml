@@ -75,7 +75,7 @@
           pattern: '^(\$lang\[''notify_edit_minor''\] = ".*")$'
           replacement: '\1;'
 
-    - name: Allow PHP to update wiki data and configuration only
+    - name: Allow PHP to update the restored wiki data and configuration
       ansible.builtin.file:
         path: "{{ services_dokuwiki_stage.path }}/site/{{ item }}"
         state: directory
