@@ -3,6 +3,7 @@
   ansible.builtin.assert:
     that:
       - groups['svc_mysql'] | length == 2
+      - mysql_replicaset_action in ['converge', 'status', 'switchover', 'failover']
       - mysql_replicaset_initial_primary in groups['svc_mysql']
       - groups['svc_mysql'] | map('extract', hostvars, 'mysql_server_id') | map('int') | unique | length == 2
       - groups['svc_mysql'] | map('extract', hostvars, 'network_primary_fqdn') | unique | length == 2
@@ -11,19 +12,54 @@
       - mysql_replicaset_replication_allowed_host is string
       - mysql_replicaset_replication_allowed_host | length > 0
       - lookup('ansible.builtin.vars', mysql_replicaset_admin_password_var, default='') | string | length > 0
+      - mysql_replicaset_status_host is not defined or mysql_replicaset_action == 'status'
+      - mysql_replicaset_action not in ['switchover', 'failover'] or mysql_target_primary in groups['svc_mysql']
     fail_msg: >-
       The ReplicaSet requires exactly two members with unique server IDs and FQDNs,
       an initial seed, an allowed replication subnet, and its administrator secret.
   no_log: true
 
-- name: Install the ReplicaSet administration program
-  ansible.builtin.copy:
-    src: mysql-replicaset.py
-    dest: "{{ mysql_replicaset_script_path }}"
-    owner: root
-    group: root
-    mode: "0755"
+- name: Select the connection host for this operation
+  ansible.builtin.set_fact:
+    mysql_replicaset_operation_host: >-
+      {{ mysql_target_primary if mysql_replicaset_action == 'failover'
+         else mysql_replicaset_status_host | default(mysql_replicaset_initial_primary) }}
 
-- name: Run the ReplicaSet convergence or check operation
+- name: Require a declared operation host and the exact promotion authorization
+  ansible.builtin.assert:
+    that:
+      - mysql_replicaset_operation_host in groups['svc_mysql']
+      - mysql_replicaset_operation_host in ansible_play_hosts
+      - >-
+        mysql_replicaset_action != 'failover' or
+        (inventory_hostname == mysql_target_primary and
+         mysql_failover_confirmation | default('') == 'force:' ~ mysql_target_primary and
+         mysql_failover_fenced_primary | default('') in groups['svc_mysql'] | difference([mysql_target_primary]))
+      - >-
+        mysql_replicaset_action not in ['switchover', 'failover'] or
+        ansible_check_mode or mysql_topology_lock_start_attempted | default(false) | bool
+
+- name: Prepare both members during convergence and planned maintenance
+  when: mysql_replicaset_action in ['converge', 'switchover'] or inventory_hostname == mysql_replicaset_operation_host
+  block:
+    - name: Install the common Themis library  # noqa role-name[path]
+      ansible.builtin.include_role:
+        name: components/themis
+        apply:
+          check_mode: "{{ ansible_check_mode or mysql_replicaset_action == 'status' }}"
+      vars:
+        themis_module: mysql/replicaset
+
+    - name: Install the ReplicaSet administration program
+      ansible.builtin.copy:
+        src: mysql-replicaset.py
+        dest: "{{ mysql_replicaset_script_path }}"
+        owner: root
+        group: root
+        mode: "0755"
+      check_mode: "{{ ansible_check_mode or mysql_replicaset_action == 'status' }}"
+      register: mysql_replicaset_install
+
+- name: Run the ReplicaSet operation
   ansible.builtin.include_tasks:
     file: run.yml

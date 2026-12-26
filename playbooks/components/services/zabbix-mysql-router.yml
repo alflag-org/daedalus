@@ -1,0 +1,10 @@
+---
+- name: Manage the optional SQL probe on enrolled Router clients
+  hosts: mysql_router_clients:&svc_zabbix_agent
+  serial: 1
+  gather_facts: false
+  tasks:
+    - name: Configure the existing agent without changing Router enrollment
+      ansible.builtin.include_role:
+        name: components/mysql_router  # noqa role-name[path]
+        tasks_from: monitoring.yml

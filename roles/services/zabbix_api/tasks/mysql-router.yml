@@ -54,3 +54,35 @@
         nodata(/{{ zabbix_target }}/net.tcp.listen[{{ hostvars[zabbix_target].mysql_router_split_port }}],5m)=1
       severity: warning
       manual_close: false
+
+- name: Follow the client policy for authenticated Router checks
+  vars:
+    zabbix_mysql_router_sql_status: "{{ 'enabled' if hostvars[zabbix_target].mysql_router_zabbix_sql | bool else 'disabled' }}"
+  block:
+    - name: Collect the local read-only SQL probe when enabled
+      community.zabbix.zabbix_item:
+        host_name: "{{ zabbix_target }}"
+        name: MySQL Router authenticated routes
+        params:
+          key: mysql.router.sql
+          type: zabbix_agent_active
+          value_type: numeric_unsigned
+          interval: 60s
+          history: 30d
+          trends: 365d
+          status: "{{ zabbix_mysql_router_sql_status }}"
+
+    - name: Alert on sustained SQL failures or missing probe results
+      community.zabbix.zabbix_trigger:
+        host_name: "{{ zabbix_target }}"
+        name: MySQL Router authenticated routes are unavailable
+        params:
+          expression: >-
+            (count(/{{ zabbix_target }}/mysql.router.sql,3m)>=3 and max(/{{ zabbix_target }}/mysql.router.sql,3m)=0)
+            or nodata(/{{ zabbix_target }}/mysql.router.sql,5m)=1
+          severity: high
+          manual_close: false
+          status: "{{ zabbix_mysql_router_sql_status }}"
+        dependencies:
+          - host_name: "{{ zabbix_target }}"
+            name: "Service {{ zabbix_service_units_by_group.mysql_router_clients | first }} is inactive"

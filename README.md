@@ -1,18 +1,22 @@
 # Daedalus
 
-Daedalus provides three Atlas commands. `provision` applies a service recipe
+Daedalus provides Atlas commands for infrastructure operations.
+`provision` applies a service recipe
 to existing hosts. `host-ctl` and `image-ctl` use the [Talos library](https://github.com/alflag-org/talos)
-to manage hosts and images. All three use [Global Registry](docs/fedora.md#global-registry) for host
+to manage hosts and images. `mysql-ctl` uses [Themis](https://github.com/alflag-org/themis)
+for [ReplicaSet operations](docs/mysql-platform.md#change-the-primary).
+All commands use [Global Registry](docs/fedora.md#global-registry) for host
 membership and network data. The [Python inventory](inventories/default/)
 selects the recipe for each member.
 
 ## Set up
 
-Start in the Daedalus repository. Setup imports Talos directly from the
-sibling `../talos` checkout. Skip the clone if it already exists.
+Start in the Daedalus repository. Setup imports Talos and Themis from
+sibling checkouts. Skip any clones that already exist.
 
 ```bash
 git clone https://github.com/alflag-org/talos.git ../talos
+git clone https://github.com/alflag-org/themis.git ../themis
 mise install
 mise run setup
 mise run check
@@ -30,7 +34,7 @@ work offline.
 
 Run [controller setup](playbooks/operations/deploy-controller.yml) from a
 separate operator host for the initial install or to migrate an archive-based
-controller. The operator needs Git read access to Daedalus, Talos and Atlas.
+controller. The operator needs Git read access to Daedalus, Talos, Themis and Atlas.
 Finish active operations first.
 
 ```sh
@@ -41,7 +45,7 @@ Setup clones missing repositories, installs dependencies and checks the
 inventory and commands before activating the Atlas registration. It leaves
 existing checkouts at their current revisions and requires clean `master`
 branches tracking `origin/master`. Atlas runs Daedalus directly from its
-checkout and imports Talos through the editable installation.
+checkout and imports Talos and Themis through editable installations.
 
 For routine changes, log in as the operator on `control01` and update each
 affected repository between operations. Pull compatible changes together
@@ -49,11 +53,12 @@ before starting another command.
 
 ```sh
 cd /opt/talos && git pull &&
+cd /opt/themis && git pull &&
 cd /opt/daedalus && git pull
 ```
 
 The next command reads the updated sources. Each checkout allows only
-fast-forward pulls. If either pull fails, resolve the checkout state before
+fast-forward pulls. If any pull fails, resolve the checkout state before
 resuming operations. Use `git rev-parse HEAD` in each directory to identify
 the running revisions.
 

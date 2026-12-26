@@ -1,0 +1,3 @@
+---
+required_secrets:
+  mysql_replicaset_admin_password: mysql.replication.password

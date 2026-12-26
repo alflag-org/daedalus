@@ -1,0 +1,42 @@
+---
+- name: Enable the authenticated local Router health check
+  when: mysql_router_zabbix_sql | bool
+  block:
+    - name: Verify existing agent enrollment
+      ansible.builtin.stat:
+        path: /etc/zabbix/zabbix_agent2.conf
+      register: mysql_router_agent_config
+      failed_when: not (mysql_router_agent_config.stat.isreg | default(false))
+
+    - name: Prepare the existing Router for monitoring
+      ansible.builtin.import_tasks: prepare.yml
+
+    - name: Permit only the fixed Router health metric
+      ansible.builtin.copy:
+        dest: /etc/sudoers.d/zabbix-mysql-router
+        content: |
+          zabbix ALL=(root) NOPASSWD: NOSETENV: /usr/bin/python3 -I -B /usr/local/libexec/mysql-router-status monitor
+        owner: root
+        group: root
+        mode: "0440"
+        validate: /usr/sbin/visudo -cf %s
+
+    - name: Report a single authenticated health bit to the active agent
+      ansible.builtin.copy:
+        dest: /etc/zabbix/zabbix_agent2.d/provisioning-mysql-router.conf
+        content: |
+          UserParameter=mysql.router.sql,/usr/bin/sudo -n /usr/bin/python3 -I -B /usr/local/libexec/mysql-router-status monitor
+        owner: root
+        group: zabbix
+        mode: "0640"
+      notify: Restart Router monitoring agent
+
+- name: Withdraw only the optional Router health check
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/sudoers.d/zabbix-mysql-router
+    - /etc/zabbix/zabbix_agent2.d/provisioning-mysql-router.conf
+  when: not mysql_router_zabbix_sql | bool
+  notify: Restart Router monitoring agent

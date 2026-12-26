@@ -190,8 +190,17 @@ Observe existing MySQL Router clients with the
 [Router API operation](../playbooks/operations/zabbix-mysql-router.yml), its
 administrator secret declaration and the `monitor02` limit. It uses the existing
 agents to read service and kernel listening-socket state from inventory-selected
-clients. These observations preserve Router processes and configuration;
-authenticated routing requires separate SQL credential acceptance.
+clients. The default policy keeps authenticated SQL collection disabled.
+
+To opt in, provision the client-local Router monitoring credential and set
+`mysql_router_zabbix_sql` for that enrolled client. Apply the
+[agent operation](../playbooks/components/services/zabbix-mysql-router.yml)
+with the `none.yml` declaration before running the Router API operation.
+To withdraw collection, disable it in inventory and apply the API operation
+first. The active agent receives a single health bit from a fixed read-only
+Themis check of the three SQL routes. It has no topology administration
+credential or promotion command. Use [mysql-ctl](mysql-platform.md#change-the-primary)
+for operator-authorized changes.
 
 For MySQL, enroll both ReplicaSet members as agents, then assign both to
 `svc_zabbix_mysql`. Run the dedicated `zabbix-mysql.yml` playbook with that group

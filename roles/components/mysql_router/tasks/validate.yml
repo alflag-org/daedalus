@@ -3,6 +3,7 @@
   ansible.builtin.slurp:
     path: "{{ mysql_router_bootstrap_config_path }}"
   register: mysql_router_validation_bootstrap
+  no_log: true
   ignore_unreachable: true
 
 - name: Require Router access before validation
@@ -12,63 +13,37 @@
       - mysql_router_validation_bootstrap.content is defined
     fail_msg: Router validation host is unreachable or its bootstrap configuration is absent.
 
-- name: Resolve the Router dynamic state path for validation
-  ansible.builtin.set_fact:
-    mysql_router_validation_dynamic_state_path: >-
-      {{
-        (
-          mysql_router_validation_bootstrap.content
-          | b64decode
-          | regex_search('(?m)^dynamic_state\s*=\s*([^\r\n]+)$', '\1')
-        )[0]
-      }}
-
-- name: Query Router service, metadata cache, and synthetic endpoints
+- name: Wait for all three Router routes to match the live ReplicaSet
   ansible.builtin.command:
-    argv:
-      - "{{ mysql_router_status_program_path }}"
-      - --defaults-file
-      - "{{ mysql_router_monitor_config_path }}"
-      - --state-file
-      - "{{ mysql_router_validation_dynamic_state_path }}"
-      - --rw-port
-      - "{{ mysql_router_rw_port | string }}"
-      - --ro-port
-      - "{{ mysql_router_ro_port | string }}"
-      - --split-port
-      - "{{ mysql_router_split_port | string }}"
-      - json
+    argv: >-
+      {{ [
+        '/usr/bin/python3', '-I', '-B', mysql_router_status_program_path, 'verify',
+        '--state-file', mysql_router_validation_state,
+        '--primary', mysql_router_expected_primary,
+        '--secondary', mysql_router_expected_secondary
+      ] + ([] if mysql_router_require_secondary | bool else ['--allow-fallback']) }}
+  vars:
+    mysql_router_validation_state: >-
+      {{ (mysql_router_validation_bootstrap.content | b64decode | regex_search('(?m)^dynamic_state\s*=\s*([^\r\n]+)$', '\1'))[0] }}
+    mysql_router_expected_primary: >-
+      {{ hostvars[mysql_replicaset_runtime_primary].hostname | default(mysql_replicaset_runtime_primary) }}
+    mysql_router_expected_secondary: >-
+      {{ hostvars[mysql_replicaset_runtime_secondary].hostname | default(mysql_replicaset_runtime_secondary)
+         if mysql_replicaset_runtime_secondary | default('', true) else '' }}
   register: mysql_router_health_validation
   changed_when: false
-  no_log: true
   retries: 30
   delay: 2
-  vars:
-    mysql_router_health: "{{ mysql_router_health_validation.stdout | from_json }}"
-  until:
-    - mysql_router_health_validation.rc == 0
-    - mysql_router_health.service | bool
-    - mysql_router_health.metadata_cache | bool
-    - mysql_router_health.rw.reachable | bool
-    - mysql_router_health.ro.reachable | bool
-    - mysql_router_health.split.reachable | bool
+  until: mysql_router_health_validation.rc | default(-1) == 0
+  ignore_unreachable: true
+  when: not ansible_check_mode
 
-- name: Require correct Router backend roles
+# Convert a lost delegated connection into an ordinary task failure so the
+# caller's always block can still release the topology locks on the DB hosts.
+- name: Require a completed probe from the delegated Router
   ansible.builtin.assert:
     that:
-      - mysql_router_health.rw.backend.read_only | int == 0
-      - not mysql_router_require_secondary | bool or mysql_router_health.ro.backend.read_only | int == 1
-    fail_msg: MySQL Router endpoints selected unexpected backend roles.
-  vars:
-    mysql_router_health: "{{ mysql_router_health_validation.stdout | from_json }}"
-
-- name: Report sanitized Router validation state
-  ansible.builtin.debug:
-    msg:
-      host: "{{ mysql_router_validation_host | default(inventory_hostname) }}"
-      rw_backend: "{{ mysql_router_health.rw.backend.hostname }}"
-      ro_backend: "{{ mysql_router_health.ro.backend.hostname }}"
-      split_reachable: "{{ mysql_router_health.split.reachable }}"
-      metadata_cache: "{{ mysql_router_health.metadata_cache }}"
-  vars:
-    mysql_router_health: "{{ mysql_router_health_validation.stdout | from_json }}"
+      - not (mysql_router_health_validation.unreachable | default(false))
+      - mysql_router_health_validation.rc | default(-1) == 0
+    fail_msg: "Could not verify Router on {{ mysql_router_validation_host | default(inventory_hostname) }}."
+  when: not ansible_check_mode

@@ -1,0 +1,11 @@
+---
+- name: Stage the current DNS updater and Themis on both authoritative servers  # noqa role-name[path]
+  ansible.builtin.include_role:
+    name: dns_authoritative
+    tasks_from: runtime-updater.yml
+    apply:
+      delegate_to: "{{ mysql_role_dns_peer }}"
+  loop: "{{ groups['svc_dns_authoritative'] }}"
+  loop_control:
+    loop_var: mysql_role_dns_peer
+  run_once: true

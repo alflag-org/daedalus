@@ -1,5 +1,5 @@
 ---
-- name: Configure MySQL Router service and listener observations
+- name: Configure MySQL Router service, listener and optional authenticated observations
   hosts: svc_zabbix_server
   gather_facts: false
   become: false

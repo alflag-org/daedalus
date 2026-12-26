@@ -43,13 +43,8 @@
     mode: "0640"
     force: false
 
-- name: Install the atomic MySQL role DNS updater
-  ansible.builtin.copy:
-    src: update-mysql-role-dns.py
-    dest: "{{ dns_authoritative_runtime_update_program_path }}"
-    owner: root
-    group: root
-    mode: "0750"
+- name: Install support for runtime DNS updates
+  ansible.builtin.import_tasks: runtime-updater.yml
 
 - name: Require externally managed authoritative DNS zone files
   ansible.builtin.stat:

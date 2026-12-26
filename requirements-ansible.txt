@@ -2,3 +2,4 @@ ansible-core==2.22.1
 dnspython==2.8.0
 httpx==0.28.1
 -e ../talos
+-e ../themis

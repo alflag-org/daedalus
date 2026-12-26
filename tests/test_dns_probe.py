@@ -3,6 +3,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from talos import ConfigurationError, OperationError, VerifiedHost
+from themis.dns.probe import ProbeError
 
 from inventories.default.assignments import Assignment
 from inventories.default.assignments.dns import dns_assignment
@@ -17,39 +18,11 @@ class DirectAnswerTest(TestCase):
         with self.assertRaisesRegex(ValueError, "SOA probe"):
             Recipe(machine=physical, assignments=(Assignment("resolver", ("dns-recursive",)),))
 
-    def test_direct_response(self):
-        for result in ("valid", "servfail", "wrong-zone", "missing-ra"):
-            with self.subTest(result=result):
-                self.check_answer(result)
-
-    def check_answer(self, result):
-        import dns.flags
-        import dns.message
-        import dns.query
-        import dns.rcode
-        import dns.rrset
-
-        def response(query, server, timeout):
-            assert server == "192.0.2.24" and query.flags & dns.flags.RD
-            reply = dns.message.make_response(
-                query, recursion_available=result != "missing-ra"
-            )
-            if result == "servfail":
-                reply.set_rcode(dns.rcode.SERVFAIL)
-            owner = "wrong.test." if result == "wrong-zone" else "example.test."
-            reply.answer.append(
-                dns.rrset.from_text(
-                    owner, 60, "IN", "SOA", "ns.test. hostmaster.test. 1 2 3 4 5"
-                )
-            )
-            return reply, False
-
+    def test_assignment_probes_selected_member_and_rejects_failed_admission(self):
         resolver = dns_assignment(recursive=True, probe_zone="example.test.")
         recipe = Recipe(machine=physical, assignments=(replace(resolver, name="resolver"),))
         host = VerifiedHost("worker", "192.0.2.24", "test", "lab/test")
-        with patch.object(dns.query, "udp_with_fallback", response):
-            if result == "valid":
+        with patch("inventories.default.assignments.dns.probe_soa", side_effect=ProbeError("bad SOA")) as probe:
+            with self.assertRaisesRegex(OperationError, "bad SOA"):
                 recipe.verify(host)
-            else:
-                with self.assertRaises(OperationError):
-                    recipe.verify(host)
+        probe.assert_called_once_with(host.address, "example.test.", recursive=True)

@@ -7,3 +7,19 @@ mysql_role_dns_update_program_path: /usr/local/sbin/update-mysql-role-dns
 mysql_role_dns_ttl: 45
 mysql_role_dns_service_name: nsd
 mysql_role_dns_secondary: ""
+mysql_role_dns_verify: false
+mysql_role_dns_reload_timeout: 15
+# The recursive minimum TTL is 60s and negative answers can be cached for 300s.
+mysql_role_dns_cache_timeout: 330
+mysql_role_dns_authorities: "{{ groups['svc_dns_authoritative'] | map('extract', hostvars, 'ansible_host') | list }}"
+mysql_role_dns_resolvers: "{{ groups['svc_dns_recursive'] | map('extract', hostvars, 'ansible_host') | list }}"
+mysql_role_dns_command:
+  - "{{ mysql_role_dns_update_program_path }}"
+  - --zone-name
+  - "{{ mysql_role_dns_zone_name }}"
+  - --zone-file
+  - "{{ mysql_role_dns_zone_path }}"
+  - --record-file
+  - "{{ mysql_role_dns_record_path }}"
+  - --applied-state-file
+  - "{{ mysql_role_dns_applied_state_path }}"

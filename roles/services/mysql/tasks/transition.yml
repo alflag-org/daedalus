@@ -1,0 +1,64 @@
+---
+- name: Require a complete inventory for the primary change
+  ansible.builtin.assert:
+    that:
+      - groups['svc_mysql'] | length == 2
+      - groups['mysql_router_clients'] | length > 0
+      - mysql_replicaset_action in ['switchover', 'failover']
+
+- name: Prepare both authoritative servers before promotion  # noqa role-name[path]
+  ansible.builtin.include_role:
+    name: components/mysql_role_dns
+    tasks_from: prepare.yml
+  run_once: true
+
+- name: Prepare the verification program on every Router client  # noqa role-name[path]
+  ansible.builtin.include_role:
+    name: components/mysql_router
+    tasks_from: prepare.yml
+    apply:
+      delegate_to: "{{ mysql_router_validation_host }}"
+  loop: "{{ groups['mysql_router_clients'] }}"
+  loop_control:
+    loop_var: mysql_router_validation_host
+  run_once: true
+
+- name: Hold the shared locks through promotion and verification
+  block:
+    - name: Acquire the topology operation locks  # noqa role-name[path]
+      ansible.builtin.include_role:
+        name: components/mysql_backup
+        tasks_from: acquire_topology_lock.yml
+
+    - name: Change the primary under the selected policy  # noqa role-name[path]
+      ansible.builtin.include_role:
+        name: components/mysql_replicaset
+
+    - name: Synchronize and verify the live role aliases  # noqa role-name[path]
+      ansible.builtin.include_role:
+        name: components/mysql_role_dns
+      vars:
+        mysql_role_dns_verify: true
+        mysql_role_dns_primary: "{{ mysql_replicaset_runtime_primary }}"
+        mysql_role_dns_secondary: "{{ mysql_replicaset_runtime_secondary | default('', true) }}"
+      when: not ansible_check_mode
+      run_once: true
+
+    - name: Validate every Router against the verified primary  # noqa role-name[path]
+      ansible.builtin.include_role:
+        name: components/mysql_router
+        tasks_from: validate.yml
+        apply:
+          delegate_to: "{{ mysql_router_validation_host }}"
+      vars:
+        mysql_router_require_secondary: "{{ mysql_replicaset_action == 'switchover' }}"
+      loop: "{{ groups['mysql_router_clients'] }}"
+      loop_control:
+        loop_var: mysql_router_validation_host
+      when: not ansible_check_mode
+      run_once: true
+  always:
+    - name: Release the topology operation locks  # noqa role-name[path]
+      ansible.builtin.include_role:
+        name: components/mysql_backup
+        tasks_from: release_topology_lock.yml
