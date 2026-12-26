@@ -94,17 +94,18 @@ host-ctl status check-lxc
 ```
 
 Keep one site writer for shared services such as Vector. Deploy the Registry
-build migration and API first, then update Talos, Daedalus and their Python
+migrations through `0004_build_names.sql` and the matching API first, then
+update Talos, Daedalus and their Python
 dependencies together. Keep existing agents, SSH pins and image receipts.
 Complete older pending operations before switching writers. Do not run a
 controller that predates build visibility rules against active builds.
 
 Select an approved, inclusive address range for each scope and zone in
 [build policy](../inventories/default/builds.py). Exclude fixed addresses,
-DHCP and staging networks. Set the family floor to the highest issued suffix
-including retired guests. Zero is appropriate only for a new namespace.
-An empty pool or unknown floor disables creation. For example, a test site
-with an isolated lab network could use:
+DHCP and staging networks. For a numbered template, set `minimum_serial` to
+the highest number already issued in that scope, including retired guests.
+Use zero for a new sequence. A template without a serial needs only the pool.
+An isolated lab network could use the following policy.
 
 ```python
 POOLS = {("lab", "infra"): ("192.0.2.80", "192.0.2.99")}
@@ -126,10 +127,51 @@ checking enabled. The controller pins the management channel's Ed25519
 public key to that build. Investigate a missing or conflicting key before
 retrying. Keep the operator key at `~/.ssh/infra` and its public half stable.
 
+### Choose hostnames
+
+Set `name_template` and `serial_scope` on the [recipe](../inventories/default/recipe.py).
+The defaults are `{family}{serial:02d}` and `global`. Registry keeps the issued
+hostname and family when a recipe changes. Existing guests keep their names,
+including during recovery.
+
+| Template | Example result |
+| --- | --- |
+| `{family}{serial}` | `app1` |
+| `{location}-web-{serial:03d}` | `kng01-web-001` |
+| `{provider}-{zone}-{platform}-{serial:04d}` | `kng01-pve-infra-lxc-0001` |
+| `job-{timestamp}-{random:6}` | `job-20261226163000-a8f3k2` |
+| `{family}` or a literal such as `gateway` | One fixed name |
+
+A number's width is a minimum. A timestamp uses UTC, and random fields use
+lowercase letters and digits. The complete name must fit in 63 characters,
+start with a lowercase letter and contain only lowercase letters, digits
+and interior hyphens. Keep inventory group names and names with unrelated
+host-specific variables out of the template.
+
+Each family can share a sequence across all sites (`global`) or count per
+location (`location`) or Proxmox cluster (`provider`). Include the corresponding
+field in the name to allow the same number at different sites. Registry skips
+occupied names and keeps retired names reserved. Omitting `{serial}` and its
+padded forms consumes no number.
+
+A bare recipe key selects the family for `create` and `status`. Use `--host`
+for the exact guest if its name also identifies a family. For example, with
+`name_template="{family}"` on the `check-vm` recipe, use the following commands.
+
+```sh
+host-ctl create check-vm
+host-ctl status --host check-vm
+host-ctl status --family check-vm
+```
+
+Repeated creation of a fixed name resumes the same build or verifies the ready
+guest. Retiring it permanently reserves the name. Choose a different name for
+a replacement.
+
 ### Progress and recovery
 
-The controller records the request before sending it to Registry. Reserve
-names monotonically across providers. VMIDs and CTIDs share a cluster-wide
+The controller records the request before sending it to Registry.
+VMIDs and CTIDs share a cluster-wide
 namespace. Until READY, a bound guest is visible only to the current build
 and its required integrations. READY records successful service, log and
 monitoring checks at creation. Check the individual host for current health.
@@ -141,13 +183,13 @@ same controller reuses the outstanding request ID. Once you know the guest
 name, use it to resume, for example:
 
 ```sh
-host-ctl status check-lxc01
-host-ctl create check-lxc01
+host-ctl status --host check-lxc01
+host-ctl create --host check-lxc01
 ```
 
-The numbered form is restricted to an existing build. On a completed
-guest it only verifies the deployment. Use `provision HOST` for changes.
-Another family request after success creates another guest. Never clear
+The `--host` form requires an existing build. On a completed guest it only
+verifies the deployment. Use `provision HOST` for changes. A family request
+with a variable name can allocate a new guest after success. Never clear
 request files or reuse a slot to bypass an unresolved provider operation.
 Wait for an abandoned execution lease to expire, keep the original recipe
 and image pin available and reconcile uncertain external enrollments first.
@@ -241,7 +283,10 @@ Use the existing device, VM, interface and IP address records. Set
 `qemu:VMID` or `lxc:CTID` as the source ID. Physical machines use `smbios`,
 their configured hardware scope and their UUID. Attach one assigned IPv4
 address to the managed interface.
-For a Fedora container, record its MAC on that interface. Only names with a numeric suffix and a matching family are selected. Incomplete or ambiguous addresses on managed machines stop
+For a Fedora container, record its MAC on that interface. Managed builds select
+the family stored in Registry. Imported guests without a build record still
+require a numeric suffix and a matching family. Incomplete or ambiguous
+addresses on managed machines stop
 inventory resolution. Each `provision` run uses the same resolved hosts and
 networks for preflight and every Ansible component.
 
@@ -268,8 +313,8 @@ guest without recorded deletion intent requires investigation.
 ## Define a family recipe
 
 Define one `RECIPE` per [family module](../inventories/default/recipes/).
-Drop the trailing digits from the host name and replace hyphens with underscores.
-For example, `game-node01` uses [game_node.py](../inventories/default/recipes/game_node.py).
+Replace hyphens in the family key with underscores for the module name.
+For example, the `game-node` family uses [game_node.py](../inventories/default/recipes/game_node.py).
 Include the module in the [rollout order](../inventories/default/recipes/__init__.py).
 List [assignments](../inventories/default/assignments/) in apply order.
 Declare the host roles each family needs, including any prerequisites for
@@ -343,7 +388,7 @@ The command does not create or check backups. It verifies the Registry allocatio
 against the live VM before draining services, stops the VM and records deletion
 intent. It removes the guest, confirms absence, unregisters monitoring and
 releases the Registry records, with the IP address last.
-A later family request receives a new name. Restore application data separately.
+Restore application data separately.
 
 ## Preinstalled physical machines
 

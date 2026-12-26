@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from talos import OperationError, VerifiedHost
 
+from inventories.default.hosts import host_entry
 from inventories.default.placements import Placement
 from inventories.default.providers import PROVIDERS
 from inventories.default.recipes import RECIPES, build_recipe
@@ -33,14 +34,15 @@ class BuildTests(TestCase):
         self.key.write_text(host_key(b"x"))
 
     def test_both_drivers_use_the_same_reserved_machine_on_resume(self):
-        for key, kind in (("check-vm", "qemu"), ("check-lxc", "lxc"), ("log", "qemu")):
-            with self.subTest(family=key):
+        for key, kind, name in (("check-vm", "qemu", "app100"), ("check-lxc", "lxc", "ci-west"),
+                                ("log", "qemu", "vector"), ("log", "qemu", "central-storage-west-100")):
+            with self.subTest(family=key, name=name):
                 provider = self.provider
                 planned = Placement(key + "01", "192.0.2.12", 111, kind, "02:01:02:03:04:05",
                                     scope=provider.cluster, build={"disks": []})
                 recipe = build_recipe(RECIPES[key])
                 base = recipe.machine(planned, provider)
-                actual = replace(planned, name=key + "100")
+                actual = replace(planned, name=name)
                 uid = str(uuid4()) if kind == "qemu" else "lxc:" + planned.mac
                 root = "local-lvm:vm-111-disk-0"
                 volumes = [("rootfs" if kind == "lxc" else "scsi0", root)]
@@ -49,13 +51,15 @@ class BuildTests(TestCase):
                 slot = builds.slot_for(base)
                 host = VerifiedHost(actual.name, actual.address, uid if kind == "qemu" else None, slot,
                                     actual.mac if kind == "lxc" else None, tuple(volumes))
-                row = dict(name=actual.name, address=actual.address, id=str(uuid4()),
+                row = dict(family=key, name=actual.name, address=actual.address, id=str(uuid4()),
                            scope=provider.cluster, node=base.template.node, vmid=actual.vmid, mac=actual.mac,
                            identity=slot + "/" + uid, spec=builds.spec(base, recipe), state="FAILED",
                            disks=disks.evidence(recipe.machine(actual, provider), host))
                 actual = replace(actual, build=row)
                 from inventories.default.recipes import members
                 selected = members([actual], {("proxmox", provider.cluster): provider})
+                _, variables = host_entry(*selected[0])
+                self.assertEqual(variables["recipe_family"], key)
                 op = builds.Operation(None, row, "owner", "create")
                 site = infrastructure([provider], selected, self.key, devices={"dns-recursive01": "192.0.2.2",
                                       "dns-recursive02": "192.0.2.3"}, plans=[actual] if kind == "lxc" else [],
@@ -71,6 +75,7 @@ class BuildTests(TestCase):
                     if key == "log":
                         self.assertEqual(guest.data_disks[0].volume_id, volumes[1][1])
                         self.assertTrue(guest.data_disks[0].retain)
+                        self.assertEqual(guest.data_disks[0].serial, variables["vector_disk_serial"])
                 self.assertEqual(guest.expected_root_volume, root)
                 op.check_identity(host)
                 with self.assertRaisesRegex(OperationError, "volumes changed"):
@@ -102,7 +107,7 @@ class BuildTests(TestCase):
 
     def test_numbers_use_global_history_and_only_local_slots(self):
         used = dict(names={"check-vm03", "check-vm99"}, ids={100}, macs=set())
-        rows = [dict(scope="other", vmid=101, name="check-vm100", mac="02:00:00:00:00:01")]
+        rows = [dict(scope="other", vmid=101, family="check-vm", serial=100, name="different-name", mac="02:00:00:00:00:01")]
         floor, vmid, mac = builds.choose(used, rows, self.provider, "check-vm", 7)
         self.assertEqual((floor, vmid), (100, 101))
         self.assertNotEqual(mac, rows[0]["mac"])

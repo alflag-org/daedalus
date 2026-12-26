@@ -1,4 +1,4 @@
-"""Select a recipe by removing the numeric suffix of a registered host name."""
+"""Select by the registered family. Imported guests still use their original numbered names."""
 
 from dataclasses import replace
 import re
@@ -37,7 +37,7 @@ GROUP_ORDER = {
 }
 
 
-def family(name):
+def legacy_family(name):
     match = re.fullmatch(r"(.+?)[0-9]+", name)
     return match[1] if match else None
 
@@ -45,7 +45,7 @@ def family(name):
 def members(placements, providers):
     by_family = {key: [] for key in RECIPES}
     for host in placements:
-        key = family(host.name)
+        key = host.build["family"] if host.build else legacy_family(host.name)
         if key not in by_family:
             raise ValueError("no recipe for the requested host family")
         by_family[key].append(host)
@@ -57,7 +57,7 @@ def members(placements, providers):
             server = recipe.machine(host, host.provider(providers))
             if host.build:
                 root = "scsi0" if host.kind == "qemu" else "rootfs"
-                server = replace(server, build_id=host.build["id"],
+                server = replace(server, build_id=host.build["id"], build_family=key,
                                  root_volume=next((d["volume"] for d in host.build["disks"] if d["slot"] == root), None))
             recipe.check_placement(server)
             result.append((server, recipe))

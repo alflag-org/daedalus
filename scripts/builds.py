@@ -4,6 +4,7 @@ from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from hashlib import sha256
 from ipaddress import IPv4Address
+from pathlib import Path
 import json
 import os
 import re
@@ -14,11 +15,13 @@ from atlas_core import get_paths
 from atlas_core.secrets import load_provider
 import talos
 
+from inventories.default import naming
 from inventories.default.builds import FAMILIES, POOLS
-from inventories.default.machines import Guest
+from inventories.default.machines import GROUP_NAMES, Guest
 from inventories.default.network import network
 from inventories.default.placements import Placement, STAGING
-from inventories.default.recipes import RECIPES, build_recipe, family
+from inventories.default.providers import PROVIDERS
+from inventories.default.recipes import RECIPES, build_recipe, legacy_family
 from scripts import acceptance
 from scripts.global_registry import CURRENT_BUILD, ReservationConflict, identifier, one, read_inventory, require, slot_for
 from scripts.infrastructure import build, host_operations, OPERATOR_KEY
@@ -34,7 +37,7 @@ def spec(server, recipe):
         for name in ("uuid", "volume_id"):
             definition.pop(name, None)
         if vm:
-            definition["serial"] = disk.serial.replace(server.name, "{host}")
+            definition["serial"] = definition.pop("serial_template") or disk.serial
         disks.append(definition)
     boot = (server.boot_disk or server.provider.boot_disks.get(server.storage)) if vm else None
     settings = dict(components=recipe.components, groups=recipe.extra_groups, disks=disks,
@@ -46,18 +49,23 @@ def spec(server, recipe):
                 disk_gib=server.disk_gib, digest=sha256(json.dumps(settings, sort_keys=True).encode()).hexdigest())
 
 
-def choose(used, rows, provider, key, floor):
+def choose(used, rows, provider, key, floor, serial_scope="global"):
     vmids = used["ids"] | {i.vmid for i in provider.templates}
     names, macs = used["names"].copy(), used["macs"].copy()
     for item in rows:
-        names.add(item["name"])
+        # Registry owns serials. A custom hostname can resemble another family's legacy name.
+        names.discard(item["name"])
+        if item["family"] == key and item["serial"] is not None and (
+                serial_scope == "global" or (serial_scope == "location" and item["location"] == provider.location)
+                or (serial_scope == "provider" and item["scope"] == provider.cluster)):
+            floor = max(floor, item["serial"])
         macs.add(item["mac"])
         if item["scope"] == provider.cluster:
             vmids.add(item["vmid"])
     for item in STAGING:
         if item.provider.cluster == provider.cluster:
             vmids.add(item.vmid)
-    number = max([floor] + [int(name[len(key):]) for name in names if family(name) == key])
+    number = max([floor] + [int(name[len(key):]) for name in names if legacy_family(name) == key])
     vmid = next(i for i in range(100, 1_000_000_000) if i not in vmids)
     while True:
         mac = (b"\x02" + token_bytes(5)).hex(":")
@@ -65,16 +73,23 @@ def choose(used, rows, provider, key, floor):
             return number, vmid, mac
 
 
-def proposal(api, key):
-    policy = FAMILIES.get(key)
-    if policy is None or key not in RECIPES or not re.fullmatch("[a-z](?:[a-z0-9-]*[a-z])?", key):
-        raise talos.ConfigurationError("family is not enabled for creation")
+def sample(key, policy, recipe):
+    provider = PROVIDERS["proxmox", policy.scope]
+    try:
+        return naming.expand(recipe.name_template, family=key, location=provider.location,
+                             scope=policy.scope, zone=policy.zone, kind=policy.kind,
+                             serial=(policy.minimum_serial or 0) + 1)
+    except ValueError as error:
+        raise talos.ConfigurationError(str(error)) from None
+
+
+def proposal(api, key, policy, recipe, preview):
+    numbered = "{serial" in recipe.name_template
+    if (numbered and policy.minimum_serial is None) or (policy.scope, policy.zone) not in POOLS:
+        raise talos.ConfigurationError("review the automatic address pool and any serial floor in builds.py")
     snapshot = read_inventory()
     provider = snapshot.providers["proxmox", policy.scope]
-    recipe = build_recipe(RECIPES[key])
     acceptance.preflight(recipe, snapshot, location=provider.location)
-    if policy.minimum_serial is None or (policy.scope, policy.zone) not in POOLS:
-        raise talos.ConfigurationError("review the family serial floor and automatic address pool in builds.py")
     start, end = POOLS[policy.scope, policy.zone]
     prefix = network(provider.zones, policy.zone, start)
     require(prefix == network(provider.zones, policy.zone, end) and IPv4Address(start) <= IPv4Address(end),
@@ -83,7 +98,7 @@ def proposal(api, key):
     require(prefix_row, "missing prefix")
     talos.public_key(OPERATOR_KEY.read_text().strip())
     # The preview resolves requirements only. Registry exclusively owns final numbering.
-    placement = Placement(key + "01", start, 100, policy.kind, "02:00:00:00:00:01",
+    placement = Placement(preview, start, 100, policy.kind, "02:00:00:00:00:01",
                           scope=policy.scope, zone=policy.zone, build={"disks": []})
     server = recipe.machine(placement, provider)
     recipe.check_placement(server)
@@ -113,9 +128,14 @@ def proposal(api, key):
     blocked = (used["addresses"] | {item.address for item in STAGING}) - registered
     require(not any(IPv4Address(start) <= IPv4Address(ip) <= IPv4Address(end) for ip in blocked),
             "register conflicting fixed addresses before using the pool")
-    floor, vmid, mac = choose(used, api.rows("builds"), provider, key, policy.minimum_serial)
+    floor, vmid, mac = choose(used, api.rows("builds"), provider, key, policy.minimum_serial or 0, recipe.serial_scope)
+    # Never inherit host-specific settings from a retired or independently managed guest.
+    host_vars = Path(__file__).resolve().parents[1] / "inventories/default/host_vars"
+    excluded = GROUP_NAMES | used["names"] | {p.name for p in STAGING} | {p.stem for p in host_vars.iterdir()}
     return dict(request_id=str(uuid4()), lease_id=str(uuid4()), family=key, scope=policy.scope, node=image.node,
-                kind=policy.kind, vmid=vmid, mac=mac, minimum_serial=floor, prefix_id=prefix_row["id"],
+                name_template=recipe.name_template, serial_scope=recipe.serial_scope, location=provider.location,
+                excluded_names=sorted(name for name in excluded if naming.HOSTNAME.fullmatch(name)),
+                kind=policy.kind, vmid=vmid, mac=mac, minimum_serial=floor if numbered else 0, prefix_id=prefix_row["id"],
                 pool_start=start, pool_end=end, spec=spec(server, recipe))
 
 
@@ -126,10 +146,25 @@ def reserve(api, key):
         fields = json.loads(path.read_text())
         require(fields["family"] == key, "wrong pending request")
     else:
+        policy = FAMILIES.get(key)
+        if policy is None or key not in RECIPES:
+            raise talos.ConfigurationError("family is not enabled for creation")
+        recipe = build_recipe(RECIPES[key])
+        preview = sample(key, policy, recipe)
+        if naming.fixed(recipe.name_template):
+            existing = one(api.rows("builds", name=preview, include_deleted=1))
+            if existing:
+                require(existing["name"] == preview and existing["family"] == key
+                        and existing["scope"] == policy.scope and existing["kind"] == policy.kind
+                        and existing["location"] == PROVIDERS["proxmox", policy.scope].location
+                        and existing["spec"]["zone"] == policy.zone and existing["serial"] is None
+                        and naming.fixed(existing["name_template"]), "fixed name belongs to a different allocation")
+                require(existing["state"] != "DELETED", "fixed name has been retired")
+                return existing, str(uuid4())
         for item in api.rows("builds", family=key):
             if item["state"] != "READY":
-                raise talos.OperationError(f"{item['name']} {item['state']}: inspect with host-ctl status {item['name']}")
-        fields = proposal(api, key)
+                raise talos.OperationError(f"{item['name']} {item['state']}: inspect with host-ctl status --host {item['name']}")
+        fields = proposal(api, key, policy, recipe, preview)
         with path.open("x", encoding="utf-8") as out:
             json.dump(fields, out)
             out.flush()
@@ -143,7 +178,15 @@ def reserve(api, key):
             if not row:
                 path.unlink()
                 raise
-    require(all(row[k] == v for k, v in fields.items() if k != "lease_id"), "unexpected reservation")
+    require(all(row[k] == v for k, v in fields.items() if k not in ("lease_id", "excluded_names"))
+            and row["name"] not in fields.get("excluded_names", ()), "unexpected reservation")
+    if "name_template" in fields:
+        try:
+            naming.expand(fields["name_template"], family=key, location=row["location"], scope=row["scope"],
+                          zone=row["spec"]["zone"], kind=row["kind"], serial=row["serial"],
+                          created_at=row["created_at"], assigned=row["name"])
+        except ValueError:
+            raise talos.OperationError("hostname differs from the issued reservation, inspect before retry") from None
     print(f"Allocated {row['name']} {row['address']} {row['scope']}/{row['node']}/{row['vmid']}", flush=True)
     path.unlink()
     require(row["state"] == "RESERVED" and row["lease_id"] == fields["lease_id"],
@@ -172,7 +215,8 @@ class Operation:
         self.row = row
 
     def attach(self, server, recipe, cleanup):
-        require(slot_for(server) == self.slot and server.mac == self.row["mac"]
+        require(server.name == self.name and server.build_family == self.row["family"]
+                and slot_for(server) == self.slot and server.mac == self.row["mac"]
                 and server.address == self.row["address"], "build allocation changed")
         if not self.readonly or (self.action == "delete" and self.row["identity"]):
             require(self.row["spec"] == spec(server, recipe), "build settings changed, inspect the original recipe")

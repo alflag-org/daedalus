@@ -1,6 +1,7 @@
 """Combine Registry identities with the construction settings of a host family."""
 
 from dataclasses import dataclass, field, replace
+from hashlib import sha256
 from pathlib import PurePosixPath
 from uuid import UUID
 
@@ -64,13 +65,18 @@ class Disk:
     ssd: bool = False
     volume_id: str | None = None
     uuid: str | None = None
+    serial_template: str | None = None
 
     def resolve(self, host, index):
         from talos import MountPoint
 
         MountPoint(storage=self.storage, size_gib=self.size_gib, path=self.path, retain=self.retain)
         evidence = disk_record(host, f"scsi{index}")
-        return replace(self, serial=self.serial.format(host=host.name),
+        serial = self.serial.replace("{host}", host.name)
+        # Proxmox SCSI serials are limited to 20 characters. Keep all existing short serials.
+        if len(serial) > 20 and "{host}" in self.serial:
+            serial = "d-" + sha256(serial.encode()).hexdigest()[:18]
+        return replace(self, serial=serial, serial_template=self.serial,
                        volume_id=evidence.get("volume", self.volume_id), uuid=evidence.get("uuid", self.uuid))
 
     def device(self):

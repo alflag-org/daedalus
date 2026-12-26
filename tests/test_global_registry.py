@@ -364,7 +364,7 @@ class RegistryTests(TestCase):
 
     def test_new_build_registration_is_private_until_ready_and_deletion_hides_it(self):
         uid, guest, nic, ip, node = (str(uuid4()) for _ in range(5))
-        row = dict(id=uid, name="check-lxc01", family="check-lxc", scope="lab", node="pve",
+        row = dict(id=uid, name="ci-west", family="check-lxc", scope="lab", node="pve",
                    identity="lab/pve/110/lxc:02:01:02:03:04:05", address="192.0.2.44", kind="lxc",
                    mac="02:01:02:03:04:05", vmid=110, spec={"zone": "infra"}, ip_id=ip,
                    vm_id=guest, host_device_id=node, interface_id=nic, state="CONFIGURING")

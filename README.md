@@ -82,9 +82,9 @@ provision --service dns-recursive --dry-run
 provision --service dns-recursive
 ```
 
-To find a [family recipe](inventories/default/recipes/), remove the trailing
-digits from the registered host name and replace hyphens with underscores.
-For example, `app01` and `app02` both use [app.py](inventories/default/recipes/app.py).
+Registry records the [recipe family](inventories/default/recipes/) for each new
+guest. Imported names such as `app01` still select [app.py](inventories/default/recipes/app.py)
+by their numeric suffix.
 The recipe lists machine settings and ordered [assignments](inventories/default/assignments/).
 Talos runs the [host lifecycle](https://github.com/alflag-org/talos/blob/master/docs/recipes.md#host-lifecycle) for managed VMs. Inspect `recipe_family`
 and `recipe_components` with `inventories/default/hosts.py --host app01`.
@@ -159,9 +159,10 @@ Review [network assignments in Global Registry](docs/fedora.md#global-registry)
 alongside the [family recipes](inventories/default/recipes/). Keep application settings in Ansible group and host variables.
 
 Use `host-ctl create FAMILY` for a [new VM or container](docs/fedora.md#build-a-vm-or-container)
-after configuring the allocation pool and family floor. Inspect the latest
-allocation with `host-ctl status FAMILY`. Resume with `host-ctl create HOST`.
-Use individual names for power and retirement. `image-ctl status` lists
+after configuring the allocation pool and any required serial floor.
+[Name templates](docs/fedora.md#choose-hostnames) apply only to new allocations.
+Inspect a family with `host-ctl status --family FAMILY` and resume a guest with
+`host-ctl create --host HOST`. Use individual names for power and retirement. `image-ctl status` lists
 pinned images and their consumers. Controller setup only checks startup.
 
 The [DNS guide](docs/dns.md) covers inventory-generated records, static records

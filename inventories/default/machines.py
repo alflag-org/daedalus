@@ -30,6 +30,7 @@ class Server:
     zone: str
     provider: Cluster | Hardware
     build_id: str | None = None
+    build_family: str | None = None
     root_volume: str | None = None
 
     def __post_init__(self):

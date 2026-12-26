@@ -16,7 +16,7 @@ from inventories.default.machines import GROUP_NAMES, REGISTRY_URL
 from inventories.default.network import ROUTED_ZONES, network
 from inventories.default.placements import STAGING, Placement
 from inventories.default.providers import PROVIDERS
-from inventories.default.recipes import RECIPES, family, members
+from inventories.default.recipes import RECIPES, legacy_family, members
 
 
 CURRENT_BUILD = ContextVar("current_build", default=None)
@@ -242,7 +242,7 @@ def registered(api, *, action=None, target=None):
             ip = build_ips.pop(row["id"], None)
             require(ip and row["ip_id"] == ip["id"] and row["address"] == ip["address"]
                     and row["name"] == ip["dns_name"] and row["name"] not in builds
-                    and family(row["name"]) == row["family"] and row["family"] in RECIPES
+                    and row["family"] in RECIPES and row["name"] not in GROUP_NAMES
                     and prefixes[ip["prefix_id"]] == (PROVIDERS["proxmox", row["scope"]].location,
                                                      row["spec"]["zone"]), "build differs from allocation")
             builds[row["name"]] = row
@@ -285,8 +285,10 @@ def registered(api, *, action=None, target=None):
         for row in rows:
             require(row["source"] == source and row["source_scope"] == scope, "asset outside requested scope")
             name = row["name"]
-            if family(name) not in RECIPES:
-                continue
+            if name not in builds:
+                require(not (row.get("description") or "").startswith("daedalus build "), "missing build record")
+                if legacy_family(name) not in RECIPES:
+                    continue
             require(name not in names, "ambiguous managed host")
             names.add(name)
             binding = one(addresses.get((source, row["id"]), ()))
@@ -300,7 +302,6 @@ def registered(api, *, action=None, target=None):
                         "guest differs from build")
                 bound.add(name)
                 continue
-            require(not (row.get("description") or "").startswith("daedalus build "), "missing build record")
             if name in pending:
                 _, placement = pending[name]
                 require(source == "proxmox" and scope == placement.scope

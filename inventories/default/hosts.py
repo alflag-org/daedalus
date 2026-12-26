@@ -13,7 +13,7 @@ from inventories.default.assignments.zabbix import AGENT_CHILDREN
 from inventories.default.components import COMPONENTS
 from inventories.default.machines import ATLAS, FedoraLXC, Guest, Ubuntu, addresses
 from inventories.default.network import RESOLVERS
-from inventories.default.recipes import GROUP_ORDER, family
+from inventories.default.recipes import GROUP_ORDER, legacy_family
 from scripts.global_registry import Snapshot, read_inventory
 
 SNAPSHOT = "DAEDALUS_INVENTORY"
@@ -60,7 +60,7 @@ def host_entry(server, recipe):
         "registry_location": server.provider.location,
         "network_zone": server.zone,
         "network_zones": server.provider.zones,
-        "recipe_family": family(server.name),
+        "recipe_family": server.build_family or legacy_family(server.name),
         "recipe_components": list(recipe.components),
         "recipe_host_roles": recipe.host_roles,
     }
@@ -76,6 +76,7 @@ def host_entry(server, recipe):
     if "vector-aggregator" in recipe.components:
         disk, = (item for item in server.disks if item.path == "/var/log/central")
         attrs["vector_volume"] = disk.volume_id
+        attrs["vector_disk_serial"] = disk.serial
         if disk.uuid:
             attrs["vector_filesystem_uuid"] = disk.uuid
     groups = [server.zone, *recipe.groups(server)]
@@ -122,7 +123,7 @@ def inventory(members, devices, aliases):
 
     for group, order in GROUP_ORDER.items():
         priority = {key: index for index, key in enumerate(order)}
-        groups.get(group, []).sort(key=lambda name: priority.get(family(name), len(order)))
+        groups.get(group, []).sort(key=lambda name: priority.get(variables[name]["recipe_family"], len(order)))
 
     result = {group: {"hosts": members} for group, members in groups.items()}
     result["svc_zabbix_agent"]["children"] = AGENT_CHILDREN

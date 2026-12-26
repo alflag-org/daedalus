@@ -23,7 +23,7 @@
     executable: /usr/bin/bash
   environment:
     LOG_UUID: "{{ vector_filesystem_uuid }}"
-    LOG_SERIAL: "vector-{{ inventory_hostname }}"
+    LOG_SERIAL: "{{ vector_disk_serial }}"
   changed_when: false
   check_mode: false
 
