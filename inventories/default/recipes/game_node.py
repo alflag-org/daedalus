@@ -2,6 +2,7 @@ from inventories.default.assignments import (
     ATLAS_HOST,
     AUTOMATIC_UPDATES,
     GAMEAP_DAEMON,
+    MYSQL_ROUTER_GROUP,
     OPERATOR,
     OS_BASE,
     QEMU_GUEST_AGENT,
@@ -21,7 +22,7 @@ def game_node(host, provider):
         volume_id="local-lvm:vm-132-disk-1", uuid="74b86e7d-47d7-445f-8c96-b842d3556ef5",
         discard=True, iothread=True, ssd=True, retain=True,
     )
-    return vm(cores=4, memory_mib=8192, disk_gib=20, disks=(disk,))(host, provider)
+    return vm(cores=4, memory_mib=8192, disk_gib=20, cpu_model="x86-64-v3", disks=(disk,))(host, provider)
 
 
 RECIPE = Recipe(
@@ -34,6 +35,7 @@ RECIPE = Recipe(
         ATLAS_HOST,
         SSH_SERVER,
         VECTOR_AGENT,
+        MYSQL_ROUTER_GROUP,
         GAMEAP_DAEMON,
         ZABBIX_RESTORED_AGENT,
     ),

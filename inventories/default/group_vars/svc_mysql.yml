@@ -20,7 +20,13 @@ mysql_backup_randomized_delay_seconds: 1800
 
 mysql_router_monitor_user: mysql_router_monitor
 
-mysql_server_databases: []
+mysql_server_databases:
+  - name: minecraft
+    encoding: utf8mb4
+    collation: utf8mb4_general_ci
+  - name: kitsunebi
+    encoding: utf8mb4
+    collation: utf8mb4_0900_ai_ci
 mysql_server_users: []
 
 # Remove all host variants through the current writable ReplicaSet member.
