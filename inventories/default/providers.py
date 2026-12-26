@@ -1,6 +1,6 @@
 """Map Registry sources to reviewed Talos providers and their local networks."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from atlas_core import get_paths
 from talos import BootDisk, ContainerTemplate, ManagedProvider, ProxmoxProvider, Template, image_name
@@ -20,9 +20,9 @@ class Cluster(ProxmoxProvider):
     container_generation: str | None = None
     container_node: str | None = None
 
-    def container_template(self, release):
+    def container_template(self, release, generation=None):
         image, = (item for item in self.container_images if item.release == release
-                  and self.container_generation in (None, item.generation))
+                  and (generation or self.container_generation) in (None, item.generation))
         return image
 
     def image(self, name):
@@ -72,6 +72,10 @@ def fedora45_lxc(*, node, storage):
     )
 
 
+NEW_CONTAINER = "20261226065513"
+LXC45 = fedora45_lxc(node="kng01-pve01", storage="local")
+
+
 PROVIDERS = provider_index(
     Cluster(
         alias="proxmox", cluster="kng01-pve", location="kng01", url="https://proxmox.access.internal:8006",
@@ -79,7 +83,9 @@ PROVIDERS = provider_index(
         boot_disks={"local-lvm": BootDisk(discard=True, ssd=True, iothread=True)},
         templates=(fedora45(node="kng01-pve01", storage="local-lvm", import_storage="local", vmid=9002, generation=None),),
         container_node="kng01-pve01",
-        container_images=(fedora45_lxc(node="kng01-pve01", storage="local"),),
+        container_generation=LXC45.generation,
+        container_images=(LXC45, replace(LXC45, generation=NEW_CONTAINER,
+                                         recipe_sha256="ad97fe21a9e45adc1a3d354d464a7e038469bf68d7f8211c06736f06ca15b1ad")),
     ),
     Hardware(alias="physical", source_scope="kng01-pve", location="kng01", hosts=()),
 )

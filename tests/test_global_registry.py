@@ -125,14 +125,14 @@ class RegistryTests(TestCase):
             self.call("reserve")
         self.assertFalse(self.writes)
 
-    def test_planned_vm_is_visible_only_to_create_until_binding_then_only_to_delete_during_cleanup(self):
+    def test_legacy_reservation_is_visible_only_to_create_until_binding_then_only_to_delete_during_cleanup(self):
         self.guest.name = "worker01"
         planned = Placement("worker01", self.guest.address, self.guest.vmid, scope="lab")
-        with patch.dict(registry.RECIPES, {"worker": object()}), patch.object(registry, "PLANNED", (planned,)):
+        with patch.dict(registry.RECIPES, {"worker": object()}):
             self.assertEqual(registry.read_inventory().placements, [])
             self.assertEqual(registry.read_inventory(action="create", target="worker02").placements, [])
             self.assertEqual(registry.read_inventory(action="in", target="worker01").placements, [])
-            self.assertEqual(registry.read_inventory(action="create", target="worker01").placements, [planned])
+            self.assertEqual(registry.read_inventory(action="create", target="worker01").placements, [])
             self.call("reserve")
             self.lose_reply = ("POST", "interfaces")
             with self.assertRaises(OperationError):
@@ -170,6 +170,8 @@ class RegistryTests(TestCase):
             self.assertEqual(registry.read_inventory().placements, [
                 Placement("edge-dns02", ip["address"], 128, "lxc", nic["mac_address"], scope="lab", zone="dmz"),
             ])
+            with self.assertRaisesRegex(OperationError, "missing container creation identity"):
+                registry.read_inventory(action="delete", target=guest["name"])
             self.records["ip-addresses"].append(dict(ip, id=str(uuid4()), address="192.0.2.43"))
             with self.assertRaises(OperationError):
                 registry.read_inventory()
@@ -207,12 +209,11 @@ class RegistryTests(TestCase):
         second = Cluster(alias="second", cluster="west", location="lab", url="https://west.example", bridge="vmbr1")
         self.guest.name = "worker01"
         self.call("reserve")
-        planned = Placement(self.guest.name, self.guest.address, self.guest.vmid, scope="west")
         with patch.dict(registry.PROVIDERS, provider_index(second)), patch.dict(
             registry.RECIPES, {"worker": object()}
-        ), patch.object(registry, "PLANNED", (planned,)):
-            with self.assertRaisesRegex(OperationError, "differs from reservation"):
-                registry.read_inventory(action="create", target=self.guest.name)
+        ):
+            selected, = registry.read_inventory(action="create", target=self.guest.name).placements
+            self.assertEqual(selected.scope, "lab")
             self.records["virtual-machines"].append(dict(id=str(uuid4()), name=self.guest.name, source="proxmox",
                                                          source_scope="west", source_id="qemu:111"))
             with self.assertRaisesRegex(OperationError, "pending allocation conflicts"):
@@ -317,35 +318,33 @@ class RegistryTests(TestCase):
         def apply(action):
             return registry.container_policy({ct.name: self.guest}, action, ct)
 
-        with patch.object(registry, "PLANNED", (planned,)):
-            with self.assertRaisesRegex(OperationError, "missing container reservation"):
-                apply("resume")
-            self.records["interfaces"].append(dict(id=str(uuid4()), virtual_machine_id=None, mac_address=mac))
-            with self.assertRaisesRegex(OperationError, "MAC address already assigned"):
-                apply("reserve")
-            self.assertFalse(self.writes)
-            self.records["interfaces"].clear()
+        with self.assertRaisesRegex(OperationError, "missing container reservation"):
+            apply("resume")
+        self.records["interfaces"].append(dict(id=str(uuid4()), virtual_machine_id=None, mac_address=mac))
+        with self.assertRaisesRegex(OperationError, "MAC address already assigned"):
             apply("reserve")
-            self.assertEqual(registry.read_inventory().placements, [])
-            self.assertEqual(registry.read_inventory(action="create", target=ct.name).placements, [planned])
-            self.lose_reply = ("POST", "interfaces")
-            with self.assertRaises(OperationError):
-                apply("bind")
-            self.assertEqual(registry.read_inventory().placements, [])
-            self.assertEqual(registry.read_inventory(action="create", target=ct.name).placements, [planned])
-            apply("resume")
+        self.assertFalse(self.writes)
+        self.records["interfaces"].clear()
+        apply("reserve")
+        self.assertEqual(registry.read_inventory().placements, [])
+        self.assertEqual(registry.read_inventory(action="create", target=ct.name).placements, [planned])
+        self.lose_reply = ("POST", "interfaces")
+        with self.assertRaises(OperationError):
             apply("bind")
-            self.assertEqual(self.records["virtual-machines"][0]["source_id"], "lxc:111")
-            self.assertEqual(self.records["interfaces"][0]["mac_address"], mac)
-            self.assertEqual(registry.read_inventory().placements, [planned])
-            self.writes.clear()
+        self.assertEqual(registry.read_inventory().placements, [])
+        self.assertEqual(registry.read_inventory(action="create", target=ct.name).placements, [planned])
+        apply("resume")
+        apply("bind")
+        self.assertEqual(self.records["virtual-machines"][0]["source_id"], "lxc:111")
+        self.assertEqual(self.records["interfaces"][0]["mac_address"], mac)
+        self.assertEqual(registry.read_inventory().placements, [planned])
+        self.writes.clear()
+        apply("resume")
+        apply("bind")
+        self.records["interfaces"][0]["mac_address"] = "02:99:20:30:40:50"
+        with self.assertRaises(OperationError):
             apply("resume")
-            apply("bind")
-            self.records["interfaces"][0]["mac_address"] = "02:99:20:30:40:50"
-            with self.assertRaises(OperationError):
-                apply("resume")
-            self.assertFalse(self.writes)
-
+        self.assertFalse(self.writes)
         with self.assertRaises(OperationError):
             apply("authorize")
         self.records["interfaces"][0]["mac_address"] = mac
@@ -362,6 +361,33 @@ class RegistryTests(TestCase):
         self.assertEqual(registry.read_inventory(action="delete", target=ct.name).placements, [planned])
         self.assertEqual(apply("release"), "released")
         self.assertEqual(self.records["ip-addresses"], [self.gateway])
+
+    def test_new_build_registration_is_private_until_ready_and_deletion_hides_it(self):
+        uid, guest, nic, ip, node = (str(uuid4()) for _ in range(5))
+        row = dict(id=uid, name="check-lxc01", family="check-lxc", scope="lab", node="pve",
+                   identity="lab/pve/110/lxc:02:01:02:03:04:05", address="192.0.2.44", kind="lxc",
+                   mac="02:01:02:03:04:05", vmid=110, spec={"zone": "infra"}, ip_id=ip,
+                   vm_id=guest, host_device_id=node, interface_id=nic, state="CONFIGURING")
+        self.records["builds"] = [row]
+        self.records["virtual-machines"].append(dict(id=guest, name=row["name"], host_device_id=node,
+                                                     source="proxmox", source_scope="lab", source_id="lxc:110"))
+        self.records["interfaces"].append(dict(id=nic, virtual_machine_id=guest, device_id=None, mac_address=row["mac"]))
+        self.records["ip-addresses"].append(dict(id=ip, prefix_id=self.prefix, status="assigned",
+                                                  interface_id=nic, address=row["address"], dns_name=row["name"],
+                                                  description=f"daedalus build {uid}"))
+        self.assertFalse(registry.read_inventory().placements)
+        token = registry.CURRENT_BUILD.set(uid)
+        try:
+            self.assertEqual(registry.read_inventory().placements[0].name, row["name"])
+        finally:
+            registry.CURRENT_BUILD.reset(token)
+        row["state"] = "READY"
+        self.assertEqual(registry.read_inventory().placements[0].build["id"], uid)
+        row["state"] = "DELETING"
+        self.assertFalse(registry.read_inventory().placements)
+        self.records["interfaces"][0]["mac_address"] = "02:00:11:22:33:44"
+        with self.assertRaisesRegex(OperationError, "differs from build"):
+            registry.read_inventory()
 
 
 class TransportTests(TestCase):

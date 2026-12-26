@@ -1,5 +1,6 @@
 """Resolve site networks and membership and independently verify VM ownership."""
 
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass, replace
 from functools import cached_property
 from ipaddress import IPv4Address, IPv4Network, ip_address, ip_network
@@ -13,9 +14,12 @@ from talos import AuthenticationError, OperationError
 
 from inventories.default.machines import GROUP_NAMES, REGISTRY_URL
 from inventories.default.network import ROUTED_ZONES, network
-from inventories.default.placements import PLANNED, STAGING, Placement
+from inventories.default.placements import STAGING, Placement
 from inventories.default.providers import PROVIDERS
 from inventories.default.recipes import RECIPES, family, members
+
+
+CURRENT_BUILD = ContextVar("current_build", default=None)
 
 
 def require(condition, message):
@@ -53,6 +57,10 @@ def client():
     )
 
 
+class ReservationConflict(OperationError):
+    """The reservation was rejected before any resource was assigned."""
+
+
 class Registry:
     def __init__(self, session):
         self.session = session
@@ -62,6 +70,9 @@ class Registry:
         response = self.session.request(method, path, params=params, json=fields)
         if response.status_code in (401, 403) or response.is_redirect:
             raise AuthenticationError("Global Registry access denied or redirected")
+        if (method == "POST" and resource == "builds" and response.status_code in (400, 409)
+                and response.json().get("code") in ("reservation_conflict", "validation_error", "conflict")):
+            raise ReservationConflict("reservation rejected, check family policy and resource availability")
         expected = {"GET": 200, "POST": 201, "PATCH": 200, "DELETE": 204}[method]
         require(response.status_code == expected, f"{method} {resource} failed (HTTP {response.status_code})")
         if method == "DELETE":
@@ -71,7 +82,8 @@ class Registry:
         if fields is not None or key is not None:
             row_id = identifier(result["id"])
             require(key is None or key == row_id, "response identity changed")
-            require(all(result[k] == v for k, v in (fields or {}).items()), "write not confirmed")
+            if resource != "builds":
+                require(all(result[k] == v for k, v in (fields or {}).items()), "write not confirmed")
         return result
 
     def rows(self, resource, **filters):
@@ -216,6 +228,26 @@ def registered(api, *, action=None, target=None):
     monitored, aliases = network_devices(devices, interfaces, ips, locations, prefixes)
     addresses = {}
     pending = {}
+    builds = {}
+    build_ips = {}
+    for ip in ips:
+        marker = (ip["description"] or "").split()
+        if marker[:2] == ["daedalus", "build"] and ip["prefix_id"] in prefixes:
+            require(len(marker) == 3, "invalid build marker")
+            build_ips[identifier(marker[2])] = ip
+    if build_ips or action == "images" or CURRENT_BUILD.get():
+        for row in api.rows("builds"):
+            if ("proxmox", row["scope"]) not in PROVIDERS:
+                continue
+            ip = build_ips.pop(row["id"], None)
+            require(ip and row["ip_id"] == ip["id"] and row["address"] == ip["address"]
+                    and row["name"] == ip["dns_name"] and row["name"] not in builds
+                    and family(row["name"]) == row["family"] and row["family"] in RECIPES
+                    and prefixes[ip["prefix_id"]] == (PROVIDERS["proxmox", row["scope"]].location,
+                                                     row["spec"]["zone"]), "build differs from allocation")
+            builds[row["name"]] = row
+        require(not build_ips, "unidentified build address")
+    bound = set()
     for row in ips:
         marker = (row["description"] or "").split()
         if (len(marker) == 3 and marker[0] == "daedalus"
@@ -258,6 +290,17 @@ def registered(api, *, action=None, target=None):
             require(name not in names, "ambiguous managed host")
             names.add(name)
             binding = one(addresses.get((source, row["id"]), ()))
+            if name in builds:
+                build = builds[name]
+                require(source == "proxmox" and build["scope"] == scope and build["identity"]
+                        and row["source_id"] == f"{build['kind']}:{build['vmid']}"
+                        and binding and binding[0]["id"] == build["ip_id"] and binding[1] == build["mac"]
+                        and row["id"] == build["vm_id"] and binding[0]["interface_id"] == build["interface_id"]
+                        and row["host_device_id"] == build["host_device_id"],
+                        "guest differs from build")
+                bound.add(name)
+                continue
+            require(not (row.get("description") or "").startswith("daedalus build "), "missing build record")
             if name in pending:
                 _, placement = pending[name]
                 require(source == "proxmox" and scope == placement.scope
@@ -276,22 +319,24 @@ def registered(api, *, action=None, target=None):
             match = re.fullmatch(r"(qemu|lxc):([1-9][0-9]*)", row["source_id"])
             require(match, "invalid Proxmox source ID")
             kind, vmid = match.groups()
+            if name == target and action == "delete" and kind == "lxc":
+                node = provider.container_node
+                require(node and mac and ip["description"] == f"daedalus bound {scope}/{node}/{vmid}/lxc:{mac}",
+                        "missing container creation identity")
             placements.append(Placement(name, address, int(vmid), kind, mac if kind == "lxc" else None,
                                         scope=scope, zone=zone))
 
-    if action == "create":
-        if target in pending:
-            require(pending[target][0] == "reserved", "finish pending deletion before creation")
-        planned = one(item for item in PLANNED if item.name == target)
-        existing = one(item for item in placements if item.name == target)
-        if planned:
-            if target in pending:
-                require(planned == pending[target][1], "planned guest differs from reservation")
-            require(planned.kind in ("qemu", "lxc") and ("proxmox", planned.scope) in PROVIDERS
-                    and (not existing or existing == planned),
-                    "planned guest differs from Registry")
-            if not existing:
-                placements.append(planned)
+    for name, row in builds.items():
+        require(bool(row["identity"]) == (name in bound) and name not in pending, "incomplete build binding")
+        if (row["state"] == "READY" or action == "images" or
+                (row["id"] == CURRENT_BUILD.get() and row["state"] != "DELETING") or
+                (name == target and action in ("status", "delete", "stop"))):
+            placements.append(Placement(name, row["address"], row["vmid"], row["kind"], row["mac"],
+                                        scope=row["scope"], zone=row["spec"]["zone"], build=row))
+    if action == "create" and target in pending:
+        state, placement = pending[target]
+        require(state == "reserved", "finish pending deletion before creation")
+        placements.append(placement)
     elif action == "delete" and target in pending:
         # A lost response to VM deletion can leave only the detached IP as evidence.
         state, placement = pending[target]

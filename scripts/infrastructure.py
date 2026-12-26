@@ -10,7 +10,7 @@ from talos import VM, ConfigurationError, Host, Infrastructure, Machine, Registe
 
 from inventories.default.machines import ATLAS, FedoraLXC, Guest, Physical, Ubuntu, addresses
 from inventories.default.network import network
-from inventories.default.placements import PLANNED, STAGING
+from inventories.default.placements import STAGING
 from inventories.default.providers import Cluster
 from scripts.global_registry import allocation_policy, container_policy, read_inventory
 from scripts.operation_log import record
@@ -21,24 +21,22 @@ OPERATOR_KEY = Path.home() / ".ssh/infra.pub"
 
 def build_images():
     # Include consumers that are still invisible to normal configuration runs.
-    snapshot = read_inventory()
-    plans = [p for p in PLANNED if p.kind == "lxc"]
-    missing = [p for p in plans if p not in snapshot.placements]
-    return build(replace(snapshot, placements=snapshot.placements + missing), plans=plans)
+    snapshot = read_inventory(action="images")
+    return build(snapshot, plans=[p for p in snapshot.placements if p.build and p.kind == "lxc"])
 
 
-def build(snapshot=None, *, plans=()):
+def build(snapshot=None, *, plans=(), operation=None):
     if snapshot is None:
         snapshot = read_inventory()
     staging = [replace(item, provider=snapshot.providers["proxmox", item.provider.cluster]) for item in STAGING]
     return infrastructure(snapshot.providers.values(), snapshot.members, OPERATOR_KEY,
-                          devices=snapshot.devices, staging=staging, plans=plans)
+                          devices=snapshot.devices, staging=staging, plans=plans, operation=operation)
 
 
 def build_host_operations(action, host):
     # Validate all reservations before excluding the controller from power operations.
     snapshot = read_inventory(action=action, target=host)
-    plans = [p for p in PLANNED if action == "create" and p.kind == "lxc" and p.name == host]
+    plans = []
     for server, recipe in snapshot.members:
         if server.name != host or not isinstance(server, FedoraLXC):
             continue
@@ -47,8 +45,8 @@ def build_host_operations(action, host):
         if recipe.routes:
             raise ConfigurationError("container has traffic bindings")
         if action == "delete":
-            if any(p.name == host for p in PLANNED):
-                raise ConfigurationError("remove the construction plan before retirement")
+            if not server.provider.container_images:
+                raise ConfigurationError("missing original container image definition")
             plans = [p for p in snapshot.placements if p.name == host]
         elif action in ("status", "start", "stop"):
             site = power_target(server, snapshot)
@@ -56,7 +54,7 @@ def build_host_operations(action, host):
                 record("host-ctl", action, host)
             return site
     site = host_operations(build(snapshot, plans=plans), snapshot.members)
-    if any(server.name == host for server, _ in snapshot.members):
+    if action != "status" and any(server.name == host for server, _ in snapshot.members):
         record("host-ctl", action, host)
     return site
 
@@ -74,6 +72,7 @@ def power_target(server, snapshot):
         name=host, node=provider.container_node, vmid=server.vmid,
         address=f"{server.address}/{subnet.prefixlen}", mac=server.mac,
         storage=server.storage, bridge=provider.bridge, vlan_id=provider.zones[server.zone]["vlan_id"],
+        expected_root_volume=server.root_volume, mounts=server.mounts,
     )
 
     def confirm(action, ct):
@@ -95,7 +94,7 @@ def host_operations(site, selected):
     return Infrastructure(providers, atlas=site.atlas, secrets=site.secrets)
 
 
-def infrastructure(providers, members, key, *, devices, staging=(), plans=()):
+def infrastructure(providers, members, key, *, devices, staging=(), plans=(), operation=None):
     try:
         clusters = [provider for provider in providers if isinstance(provider, Cluster)]
         if any(p.hosts for p in providers) or any(p.containers for p in clusters):
@@ -122,24 +121,34 @@ def infrastructure(providers, members, key, *, devices, staging=(), plans=()):
                 continue
             subnet = network(provider.zones, server.zone, server.address)
             settings = provider.zones[server.zone]
+            legacy = server.disks and not server.build_id
+            if legacy and (len(server.disks) != 1 or not server.disks[0].volume_id):
+                raise ConfigurationError("imported VM requires its exact existing data volume")
             vm = VM(
                 name=server.name, template=server.template, vmid=server.vmid,
                 cores=server.cores, memory_mib=server.memory_mib, disk_gib=server.disk_gib,
                 bridge=provider.bridge, address=f"{server.address}/{subnet.prefixlen}",
                 vlan_id=settings["vlan_id"] if provider.tagged else None,
                 gateway=settings["gateway"], dns=tuple(ips[name] for name in provider.resolvers),
-                ssh_key=operator_key, external_scsi1=server.external_scsi1, cpu_model=server.cpu_model,
-                boot_disk=provider.boot_disks.get(server.template.storage),
+                ssh_key=operator_key, cpu_model=server.cpu_model, mac=server.mac, expected_root_volume=server.root_volume,
+                expected_machine_id=server.machine_id, external_scsi1=server.disks[0].volume_id if legacy else None,
+                data_disks=tuple(d.device() for d in server.disks),
+                root_storage=server.root_storage, boot_disk=server.boot_disk or provider.boot_disks.get(server.storage),
             )
             if not server.controller:
                 if recipe.allocation is not None:
                     raise ConfigurationError("VM allocation is managed by Global Registry")
                 cleanup = tuple(partial(item.before_release, recipe) for item in recipe.assignments if item.before_release)
-                recipe = replace(recipe, allocation=partial(allocation_policy, server, before_release=cleanup))
+                if operation and server.name == operation.name:
+                    recipe = operation.attach(server, recipe, cleanup)
+                    recipe = replace(recipe, allocation=operation.vm_allocation)
+                else:
+                    recipe = replace(recipe, allocation=partial(allocation_policy, server, before_release=cleanup))
             hosts[provider.alias].append(Host(vm, recipe))
         containers = {provider.alias: [] for provider in clusters}
         planned = {}
         cleanups = {}
+        recipes = {}
         for plan in plans:
             server, = (s for s in servers if s.name == plan.name)
             if (not isinstance(server, FedoraLXC) or plan.kind != "lxc" or server.name in planned
@@ -150,6 +159,8 @@ def infrastructure(providers, members, key, *, devices, staging=(), plans=()):
             recipe = next(recipe for member, recipe in members if member == server)
             cleanups[server.name] = tuple(partial(item.before_release, recipe)
                                           for item in recipe.assignments if item.before_release)
+            if operation and server.name == operation.name:
+                recipes[server.name] = operation.attach(server, recipe, cleanups[server.name])
             containers[server.provider.alias].append(server.allocation(ips, operator_key))
         for replacement in staging:
             if replacement.provider not in clusters:
@@ -158,8 +169,11 @@ def infrastructure(providers, members, key, *, devices, staging=(), plans=()):
         sites = []
         for provider in providers:
             if isinstance(provider, Cluster):
-                provider = replace(provider, containers=tuple(containers[provider.alias]),
-                                   container_allocation=partial(container_policy, planned, cleanups=cleanups))
+                targets = tuple(containers[provider.alias])
+                scoped = {ct.name: recipes[ct.name] for ct in targets if ct.name in recipes}
+                provider = replace(provider, containers=targets, container_recipes=scoped,
+                                   container_allocation=operation.ct_allocation if scoped else
+                                   partial(container_policy, planned, cleanups=cleanups))
             sites.append(replace(provider, hosts=tuple(hosts[provider.alias])))
         return Infrastructure(sites, atlas=ATLAS, secrets=lambda names: load_provider().get_many(names))
     except ConfigurationError:

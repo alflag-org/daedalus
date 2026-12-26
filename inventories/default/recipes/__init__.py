@@ -1,9 +1,12 @@
 """Select a recipe by removing the numeric suffix of a registered host name."""
 
+from dataclasses import replace
 import re
 
+from inventories.default import assignments
+
 from . import (
-    app, connector, control, dns_authoritative, dns_recursive, game_control,
+    app, check, connector, control, dns_authoritative, dns_recursive, game_control,
     game_node, log, monitor, mysql_shared, runner, workbench,
 )
 
@@ -15,6 +18,16 @@ RECIPES = {
         mysql_shared, app, game_control, game_node, monitor, log,
     )
 }
+
+RECIPES.update({"check-vm": check.VM, "check-lxc": check.LXC})
+
+
+def build_recipe(recipe):
+    return replace(recipe, assignments=tuple(
+        assignments.ZABBIX_BUILD_AGENT if item is assignments.ZABBIX_RESTORED_AGENT else item
+        for item in recipe.assignments
+    ))
+
 
 # Keep Ansible batch order independent of membership. Unlisted families follow in inventory order.
 GROUP_ORDER = {
@@ -39,9 +52,13 @@ def members(placements, providers):
 
     result = []
     for key, hosts in by_family.items():
-        recipe = RECIPES[key]
         for host in sorted(hosts, key=lambda item: item.name):
+            recipe = build_recipe(RECIPES[key]) if host.build else RECIPES[key]
             server = recipe.machine(host, host.provider(providers))
+            if host.build:
+                root = "scsi0" if host.kind == "qemu" else "rootfs"
+                server = replace(server, build_id=host.build["id"],
+                                 root_volume=next((d["volume"] for d in host.build["disks"] if d["slot"] == root), None))
             recipe.check_placement(server)
             result.append((server, recipe))
     return result

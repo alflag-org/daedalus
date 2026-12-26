@@ -17,6 +17,7 @@ from inventories.default.providers import Cluster, Hardware
 class Recipe(TalosRecipe):
     machine: Callable[[Placement, Cluster | Hardware], Server]
     assignments: tuple[Assignment, ...]
+    operation: object | None = field(default=None, compare=False, repr=False)
     routes: dict[str, Route | HAProxyBinding] = field(default_factory=dict)
 
     @property
@@ -66,6 +67,8 @@ class Recipe(TalosRecipe):
         # Reuse the manual convergence path under the caller's lifecycle lock.
         from commands.provision import converge
 
+        if self.operation:
+            self.operation.configuring(host)
         if converge(host.name, verified=host):
             raise OperationError("host configuration failed")
         for item in self.assignments:
@@ -73,9 +76,14 @@ class Recipe(TalosRecipe):
                 item.after_configure(host)
 
     def verify(self, host: VerifiedHost):
+        if self.operation:
+            self.operation.verifying(host)
         for item in self.assignments:
             if item.verify:
                 item.verify(host)
+        if self.operation:
+            from scripts.acceptance import verify
+            verify(host, self, readonly=self.operation.readonly)
 
     def check_placement(self, server):
         if isinstance(server, Ubuntu) and server.lxc and {"vm-swap", "qemu-guest-agent"}.intersection(self.components):

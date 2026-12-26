@@ -8,15 +8,24 @@ from inventories.default.assignments import (
     SSH_SERVER,
     VECTOR_AGGREGATOR,
 )
-from inventories.default.placements import vm
+from inventories.default.placements import Disk, vm
 from inventories.default.recipe import Recipe
 
 
-VOLUMES = {"log01": "hdd-01:147/vm-147-disk-0.raw"}
+LOG_DISK = Disk(storage="hdd-01", size_gib=100, path="/var/log/central", serial="vector-{host}",
+                discard=True, iothread=True, retain=True)
 
 
 def collector(host, provider):
-    return vm(cores=2, memory_mib=2048, disk_gib=30, external_scsi1=VOLUMES.get(host.name))(host, provider)
+    disk = LOG_DISK
+    if not host.build:
+        # Imported volumes remain tied to their original guest, never to a new allocation.
+        from dataclasses import replace
+        if host.name != "log01":
+            raise ValueError("unregistered log volume")
+        disk = replace(disk, volume_id="hdd-01:147/vm-147-disk-0.raw",
+                       uuid="fee0a60b-a55d-42db-99a3-9f3fa2489f08")
+    return vm(cores=2, memory_mib=2048, disk_gib=30, root_storage="local-lvm", disks=(disk,))(host, provider)
 
 
 RECIPE = Recipe(

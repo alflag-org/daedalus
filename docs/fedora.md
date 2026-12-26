@@ -42,8 +42,8 @@ availability during host and image operations.
 A VM build prepares its own placement automatically.
 
 For an upgrade, add a new generation and allocate new hosts against it. Keep
-existing hosts on their original pins. After retiring the old hosts, remove
-their plans, confirm Registry membership and update the controller checkout. Keep the old image placements
+existing hosts on their original pins. Confirm Registry membership before
+removing a retired generation. Keep the old image placements
 until `image-ctl delete fedora-45-1-4` succeeds. Then remove the unused pins.
 See the [image contract](https://github.com/alflag-org/talos/blob/master/docs/recipes.md#image-recipes)
 for access requirements and recovery.
@@ -82,71 +82,79 @@ The receipt identifies the uploaded gzip bytes. Compression libraries can
 produce different gzip streams for the same tar content. Keep the original
 receipt and investigate mismatches before making any storage changes.
 
-## Create a new LXC
+## Build a VM or container
 
-Choose a container family, an unused CTID, address and locally administered
-unicast MAC. For example, a pending entry in
-[`PLANNED`](../inventories/default/placements.py) might be
-`Placement("runner03", "10.10.21.23", 151, kind="lxc", mac="02:00:00:00:01:51", scope="kng01-pve")`.
-Check the cluster for ID, name, disk, IP and MAC conflicts, including
-pending configurations. Check Registry reservations and the target network
-for other address users. Review the family and VLAN before publishing the plan.
-For a template acceptance test, use a separate inventory with a container
-family that has no service assignments. Keep it outside normal rollout groups.
-
-After updating the controller and publishing the template, run the command
-with the planned host name.
+Use the family name for a new instance. Once the family is enabled, there is
+no per-host inventory edit. Run the commands on the controller.
 
 ```sh
-atlas run --timeout 1800 host-ctl create runner03
+host-ctl create check-vm
+host-ctl create check-lxc
+host-ctl status check-lxc
 ```
 
-The controller reserves the address, starts an unprivileged guest with
-autostart enabled and binds the CTID and MAC in Registry. Compare the live
-guest's root volume, address, VLAN and MAC with the plan and the assigned
-Registry interface. Keep the exact plan during verification. After an
-interruption, inspect the Proxmox task and retry the same command if
-ownership matches. A retry can start a stopped LXC. A running LXC should
-resume without another allocation or root disk.
+Keep one site writer for shared services such as Vector. Deploy the Registry
+build migration and API first, then update Talos, Daedalus and their Python
+dependencies together. Keep existing agents, SSH pins and image receipts.
+Complete older pending operations before switching writers. Do not run a
+controller that predates build visibility rules against active builds.
 
-### Verify access before provisioning
+Select an approved, inclusive address range for each scope and zone in
+[build policy](../inventories/default/builds.py). Exclude fixed addresses,
+DHCP and staging networks. Set the family floor to the highest issued suffix
+including retired guests. Zero is appropriate only for a new namespace.
+An empty pool or unknown floor disables creation. For example, a test site
+with an isolated lab network could use:
 
-`READY` confirms that the container is running and registered. The first
-boot still needs DNS and outbound package access to install OpenSSH and
-Python. Use a trusted guest console to inspect bootstrap and read the host
-key fingerprint.
+```python
+POOLS = {("lab", "infra"): ("192.0.2.80", "192.0.2.99")}
+FAMILIES = {"check-vm": Policy("qemu", scope="lab", minimum_serial=0)}
+```
+
+A policy needs a matching family recipe, provider, registered hypervisor
+(`node:NODE`), VLAN, prefix, gateway and existing management services.
+Automatic creation requires an acceptance check and safe enrollment for
+each workload. A second collector in one location or a duplicate Discord
+bot is refused. CI runners, GameAP, replicated databases, controllers and
+monitoring servers require their own enrollment or recovery procedures.
+
+The controller prepares the pinned image on demand. A VM needs a working
+guest agent at first boot and permission to read its public host key.
+A new container uses the console-enabled generation with VM.Console access
+and a non-shell console. Keep HTTPS certificate validation and SSH host key
+checking enabled. The controller pins the management channel's Ed25519
+public key to that build. Investigate a missing or conflicting key before
+retrying. Keep the operator key at `~/.ssh/infra` and its public half stable.
+
+### Progress and recovery
+
+The controller records the request before sending it to Registry. Reserve
+names monotonically across providers. VMIDs and CTIDs share a cluster-wide
+namespace. Until READY, a bound guest is visible only to the current build
+and its required integrations. READY records successful service, log and
+monitoring checks at creation. Check the individual host for current health.
+Traffic admission uses the recipe's explicit policy.
+
+If a command is interrupted, inspect `host-ctl status FAMILY` and the
+Proxmox task first. When the request had no response, repeating it on the
+same controller reuses the outstanding request ID. Once you know the guest
+name, use it to resume, for example:
 
 ```sh
-test -f /var/lib/talos-ssh-ready
-systemctl is-active sshd
-ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub -E sha256
+host-ctl status check-lxc01
+host-ctl create check-lxc01
 ```
 
-A passwordless bootstrap can leave the default console at a login prompt.
-Arrange authenticated console access before handoff. The Proxmox shell
-console grants guest shell access to console operators. Restrict it to the
-intended guest and approved window. Check both current and pending settings
-before connecting and restore the original console mode afterwards.
-A pending setting may require a coordinated shutdown and start.
+The numbered form is restricted to an existing build. On a completed
+guest it only verifies the deployment. Use `provision HOST` for changes.
+Another family request after success creates another guest. Never clear
+request files or reuse a slot to bypass an unresolved provider operation.
+Wait for an abandoned execution lease to expire, keep the original recipe
+and image pin available and reconcile uncertain external enrollments first.
 
-If the marker is absent, inspect `journalctl -u talos-first-boot.service`
-before retrying setup. Match the ED25519 fingerprint independently before
-recording the key against the inventory IP in the operator's `known_hosts`.
-Stop on a mismatch. Check key-only login, guest identity and sudo access.
+## Operate a registered LXC
 
-```sh
-ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -i ~/.ssh/infra ops@ADDRESS \
-  'hostname && cat /etc/fedora-release && python3 --version && sudo -n true'
-```
-
-Remove the plan after verification and confirm the same identity appears
-in the normal Registry-backed inventory. Prepare service credentials and
-monitoring enrollment before running `provision HOST --dry-run`, then
-`provision HOST`. Verify the intended services and repeat the dry run.
-
-### Operate a registered LXC
-
-Use the registered host name after removing the construction plan.
+Use the registered host name.
 For example, inspect a container before deciding whether to change its state.
 
 ```sh
@@ -168,7 +176,7 @@ not run provisioning, change autostart or control traffic membership.
 ### Retire a container created by Daedalus
 
 Obtain approval and preserve required backups before removal. Confirm that
-the registration is complete, remove the plan and retain the original
+the registration is complete, retain the original
 creation settings through retirement. Stop the guest and verify its identity
 and stopped state. Run `host-ctl delete HOST` only for the intended guest.
 This permanently removes its dedicated root disk and releases its Registry
@@ -202,30 +210,22 @@ staging entry. Update the registered container's CTID, assigned address and MAC,
 and select the Fedora container profile for its family. Keep the original
 agent PSK for a previously enrolled container.
 
-## VM allocation
+## Disk placement
 
-Set the VM profile once in the [family recipe](../inventories/default/recipes/).
-Select a pending VM's name, address, VMID and cluster scope in
-[`PLANNED`](../inventories/default/placements.py). For example,
-`Placement("app02", "10.10.21.22", 150, scope="kng01-pve")` would select the `app` recipe.
-Check availability first. Only `host-ctl create app02` can use this pending
-placement. Remove it after successful registration. A registered machine can
-be reconfigured without a plan.
+Choose `root_storage` independently of the VM template or keep the template's
+storage by default. The provider supplies boot disk settings for the chosen
+store. A VM profile can override `boot_disk` and supply an ordered tuple of additional
+[`Disk` definitions](../inventories/default/placements.py). See the
+[collector](../inventories/default/recipes/log.py) for an OS volume and a
+retained ext4 filesystem on a separate storage tier. Container profiles
+accept Proxmox-managed `MountPoint` entries through `container(..., mounts=...)`.
 
-The [provider](../inventories/default/providers.py) selects the
-[boot disk settings](https://github.com/alflag-org/talos/blob/master/docs/recipes.md#host-recipes)
-by storage ID within its cluster. They apply to the OS drive of managed
-VMs. External data disks retain their own options. Before activating a
-changed policy, coordinate maintenance for existing guests and verify
-their current Proxmox settings after a clean shutdown and start. Pending
-changes block Talos operations.
-
-For a planned VM, select the VLAN by its lower-case name in `Placement.zone`
-(default `infra`). For a registered host, the assigned IP's prefix selects the
-VLAN. The controller resolves the provider's [resolver names](../inventories/default/network.py)
-to registered addresses. Keep
-the operator's Cloud-Init key at `~/.ssh/infra.pub` stable. Review DNS
-publication and cluster membership before applying shared roles.
+A build records the Proxmox volume IDs and pins device identities before use.
+For a new VM data disk the controller records the intended filesystem UUID
+before formatting. If the write is interrupted, verify the volume and UUID
+before proceeding. Resuming never retries formatting a recorded filesystem.
+Existing, shared or retained volumes require separate retirement decisions.
+A recipe edit does not move data or resize an existing filesystem.
 
 ## Global Registry
 
@@ -254,13 +254,13 @@ The controller rejects missing or ambiguous gateways without guessing an
 address. Ansible and Talos use the same prefix, gateway and VLAN ID.
 
 Register the exact network prefix in the correct location before creating a VM.
-The [allocation adapter](../scripts/global_registry.py) reserves its IP before
-cloning and binds the verified UUID before configuration. Reconcile imported
+The [controller](../scripts/builds.py) reserves the IP before cloning and
+binds the verified VM UUID or container MAC before configuration. Reconcile imported
 assets before enabling VM lifecycle operations. A recipe match alone cannot
 authorize removal.
 
-The adapter uses descriptions on its IP, VM and interface records to track
-ownership and deletion. Leave them intact. After an interrupted write, inspect
+Keep the Registry build record and its inventory markers intact. Older
+allocations use [description markers](../scripts/global_registry.py) for ownership and deletion. After an interrupted write, inspect
 the audit log and the live guest before retrying. A pending deletion can resume
 from the detached IP when the VM record has already been removed. A missing
 guest without recorded deletion intent requires investigation.
@@ -289,7 +289,7 @@ the [cleanup operation](../playbooks/operations/resource-cleanup.yml).
 Routine recipe runs skip that operation.
 
 [The Talos lifecycle](https://github.com/alflag-org/talos/blob/master/docs/recipes.md#host-lifecycle)
-applies to managed VMs. Assign traffic bindings in `routes`. The `create`
+applies to managed VMs and new containers. Assign traffic bindings in `routes`. The `create`
 operation calls the same configuration path as a full host run, then verifies
 the assignments before monitoring and any initial admission. Running `provision`
 alone leaves traffic membership and power state unchanged.
@@ -303,31 +303,6 @@ with an existing agent identity, restore the original PSK before convergence and
 on a standby guest. See the
 [Talos adapter contract](https://github.com/alflag-org/talos/blob/master/docs/recipes.md)
 for ownership and recovery rules. Daedalus supplies the VM allocation hook.
-
-## Build and verify a VM
-
-[Update the controller checkouts](../README.md#set-up-and-update-the-controller)
-after changing recipes or inventory definitions. Inspect a registered host with
-`inventories/default/hosts.py --host app01`. For a new guest, review its
-[planned placement](#vm-allocation) before starting the build.
-
-```sh
-host-ctl create app02
-```
-
-Actions take effect immediately. Talos prepares a missing template, creates
-the guest and invokes the site configuration hook. Keep SSH host key verification
-enabled. If trust is missing, verify the key through the console, record it
-for the inventory address and repeat the same command. The
-[target guard](../playbooks/operations/recipe.yml) verifies host, address,
-machine UUID, Fedora release and component assignment before applying roles.
-A DNS member must answer the expected SOA query directly. Adding a resolver
-leaves the published client list unchanged.
-
-Check a second convergence, enforcing SELinux, updates, service behavior and
-recovery before transferring production traffic. Use a standby recipe for
-manual acceptance. For a host with traffic bindings, use `host-ctl in HOST` when ready. Ordinary Ansible
-convergence never changes service membership.
 
 ## Reapply configuration
 
@@ -368,15 +343,14 @@ The command does not create or check backups. It verifies the Registry allocatio
 against the live VM before draining services, stops the VM and records deletion
 intent. It removes the guest, confirms absence, unregisters monitoring and
 releases the Registry records, with the IP address last.
-A later `create` requires a new planned placement and creates a fresh VM. Restore application data separately.
+A later family request receives a new name. Restore application data separately.
 
 ## Preinstalled physical machines
 
 Register a device in the cluster scope with source `smbios` and the verified
 SMBIOS UUID as source ID. Select the physical machine profile in its recipe. Require the
-same operator and verified SSH key. Only `create`, `in` and `out` are available.
-Automatic admission requires a routing adapter that can distinguish a new
-member from one taken out for maintenance.
+same operator and verified SSH key. Use `provision HOST` for configuration. Hosts with traffic bindings support
+`host-ctl in HOST` and `host-ctl out HOST`.
 
 ## Replace a service
 

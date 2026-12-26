@@ -42,6 +42,34 @@ systemctl disable talos-first-boot.service
 """
 
 
+ANNOUNCE = b"""[Unit]
+Description=Present this container's public host key to the management console
+After=talos-first-boot.service
+ConditionPathExists=!/var/lib/talos-ssh-enrolled
+
+[Service]
+ExecStart=/usr/bin/bash /usr/local/sbin/talos-announce-key
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+"""
+
+PUBLIC_KEY = b"""set -euo pipefail
+test -f /var/lib/talos-ssh-ready
+read -r kind encoded _ < /etc/ssh/ssh_host_ed25519_key.pub
+while ! test -e /var/lib/talos-ssh-enrolled; do
+    for console in /dev/tty1 /dev/console; do
+        if test -c "$console"; then
+            printf '\\nTALOS-HOST-KEY %s %s\\n' "$kind" "$encoded" > "$console" || :
+        fi
+    done
+    sleep 3
+done
+"""
+
+
 def prepare(source, destination, sha256):
     with source.open("rb") as base:
         if hashlib.file_digest(base, "sha256").hexdigest() != sha256:
@@ -53,18 +81,21 @@ def prepare(source, destination, sha256):
         ) as archive:
             for path, data, mode in (
                 ("usr/local/sbin/talos-first-boot", BOOTSTRAP, 0o755),
+                ("usr/local/sbin/talos-announce-key", PUBLIC_KEY, 0o755),
+                ("etc/systemd/system/talos-announce-key.service", ANNOUNCE, 0o644),
                 ("etc/systemd/system/talos-first-boot.service", UNIT, 0o644),
                 # Fedora runs preset-all after the archive is unpacked.
-                ("etc/systemd/system-preset/00-daedalus.preset", b"enable talos-first-boot.service\n", 0o644),
+                ("etc/systemd/system-preset/00-daedalus.preset", b"enable talos-first-boot.service\nenable talos-announce-key.service\n", 0o644),
             ):
                 entry = TarInfo("./" + path)
                 entry.mode = mode
                 entry.size = len(data)
                 archive.write(entry.tobuf())
                 archive.write(data + bytes(-entry.size % 512))
-            link = TarInfo("./etc/systemd/system/multi-user.target.wants/talos-first-boot.service")
-            link.type = SYMTYPE
-            link.linkname = "../talos-first-boot.service"
-            archive.write(link.tobuf())
+            for name in ("talos-first-boot", "talos-announce-key"):
+                link = TarInfo(f"./etc/systemd/system/multi-user.target.wants/{name}.service")
+                link.type = SYMTYPE
+                link.linkname = f"../{name}.service"
+                archive.write(link.tobuf())
             with lzma.open(base) as rootfs:
                 shutil.copyfileobj(rootfs, archive)

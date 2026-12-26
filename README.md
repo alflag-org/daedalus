@@ -158,16 +158,11 @@ before running it. Removing a host from inventory does not destroy the machine.
 Review [network assignments in Global Registry](docs/fedora.md#global-registry)
 alongside the [family recipes](inventories/default/recipes/). Keep application settings in Ansible group and host variables.
 
-Use `host-ctl ACTION HOST` for a declared [Fedora host](docs/fedora.md).
-The Registry source and scope select the [provider](inventories/default/providers.py).
-The family recipe supplies assignments and initial membership.
-Use `image-ctl status` to inspect image placements and consumers. Publish a
-[shared LXC template](docs/fedora.md#shared-lxc-templates) with `image-ctl create IMAGE`
-before using `host-ctl create HOST` for a planned container. Inspect a
-[registered LXC](docs/fedora.md#operate-a-registered-lxc) with
-`host-ctl status HOST` before power operations or retirement. Mutating
-commands take effect immediately. Controller setup tests startup with
-`--help` and leaves guests and images unchanged.
+Use `host-ctl create FAMILY` for a [new VM or container](docs/fedora.md#build-a-vm-or-container)
+after configuring the allocation pool and family floor. Inspect the latest
+allocation with `host-ctl status FAMILY`. Resume with `host-ctl create HOST`.
+Use individual names for power and retirement. `image-ctl status` lists
+pinned images and their consumers. Controller setup only checks startup.
 
 The [DNS guide](docs/dns.md) covers inventory-generated records, static records
 for unmanaged devices and services, optional reverse records, and DNS convergence.
