@@ -1,0 +1,24 @@
+---
+- name: Retain monitoring history without reserving a retired guest's address
+  hosts: svc_zabbix_server
+  gather_facts: true
+  any_errors_fatal: true
+  tasks:
+    - name: Require the sole verified monitor and a withdrawn guest
+      ansible.builtin.assert:
+        that:
+          - groups['svc_zabbix_server'] == [recipe_host]
+          - ansible_facts.product_uuid | lower == recipe_monitor_uuid
+          - retired_host not in groups['all']
+          - retired_address not in (groups['all'] | map('extract', hostvars, 'ansible_host') | list)
+          - recipe_slot is string and recipe_slot | length > 0
+
+    - name: Close the guest's access to the active listener
+      ansible.builtin.include_role:
+        name: services/zabbix_server  # noqa role-name[path]
+        tasks_from: ingress
+
+    - name: Disable the build's checks and release its interface address
+      ansible.builtin.include_role:
+        name: services/zabbix_api  # noqa role-name[path]
+        tasks_from: retire-build

@@ -64,15 +64,19 @@ signing key separately. If the issuer is lost, recover the same CA before
 reapplying agents. Each host keeps its own key. Convergence renews certificates
 inside the renewal window. Reapply before the expiry alert becomes an outage.
 
-Use the [VM creation workflow](fedora.md#build-and-verify-a-vm) with the
-[log recipe](../inventories/default/recipes/log.py). Start with an unassigned
-data volume. After the first boot, verify SSH identity and attach a newly
-allocated disk as `scsi1` with serial `vector-HOST`. Confirm VM ownership,
-size, identity and absence of partitions, signatures, mounts and other users
-before creating an ext4 filesystem on the new device. Record its UUID as
-`vector_filesystem_uuid` in host variables and its exact Proxmox volume ID
-in the recipe. Repeat `host-ctl create HOST`. Convergence never formats
-a device. A missing log mount prevents startup.
+Use the [Fedora workflow](fedora.md) and the
+[log recipe](../inventories/default/recipes/log.py) for a new receiver.
+The retained log filesystem must match the registered Proxmox volume, serial
+and filesystem UUID. A missing log mount prevents startup. Ordinary convergence
+never formats a device.
+
+Keep Vector's disk buffer and checkpoints on the OS filesystem under
+`/var/lib/vector`. An active configuration with another data directory stops
+both convergence and sender changes. Before changing the directory, arrange
+a maintenance window, drain pending events, stop Vector and preserve the
+complete state including checkpoints and ownership. Verify the destination
+filesystem and the new service write permissions before restarting. Do not
+discard an existing queue to resolve a failed enrollment.
 
 Creation enrolls the collector with its own local Zabbix PSK. Preserve that
 credential for recovery. If registration is interrupted, inspect the host,
@@ -106,12 +110,13 @@ the receiver has the local probe and its parent items. Repeat the checks
 for the same selection when changing archive policy. A partial selection
 leaves other senders alone. The monitoring server calls its own API locally.
 
-For a forwarding VM, `host-ctl create` refreshes the local receiver and
-enables that sender's checks on it. Enroll the sender's own agent separately
-before applying its host checks. During `host-ctl delete`, Daedalus withdraws
-the mapping and disables the sender's checks on the receiver before releasing
+For a new VM or LXC build, `host-ctl create` refreshes the local receiver,
+enables that sender's checks and enrolls the guest's own agent. Acceptance
+requires a unique journal event in the guest's JSONL records. A read-only
+recheck looks for a recent heartbeat. During `host-ctl delete`, Daedalus
+withdraws the mapping and disables the sender's checks before releasing
 the IP. Both operations require access to the receiver and monitoring server
-and the Zabbix service-check credential. If cleanup fails after VM removal,
+and the Zabbix service-check credential. If cleanup fails after guest removal,
 restore access and repeat the same delete operation. Leave the reservation
 intact. Historical logs and check IDs remain under the original name.
 

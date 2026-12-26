@@ -7,3 +7,4 @@
     zabbix_agent_psks: "{{ zabbix_agent_psks_json | from_json }}"
   roles:
     - role: services/zabbix_agent  # noqa role-name[path]
+      when: "'build-agent' not in recipe_components and 'collector-monitoring' not in recipe_components"

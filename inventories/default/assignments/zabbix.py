@@ -1,8 +1,11 @@
 """Zabbix server isolation and existing agent identity."""
 
+from scripts.acceptance import retire_agent
+
 from .base import Assignment
 
 
+ZABBIX_BUILD_AGENT = Assignment(components=("build-agent",), before_release=retire_agent)
 ZABBIX_RESTORED_AGENT = Assignment(components=("restored-agent",))
 ZABBIX_MANAGED_AGENT = Assignment(components=("monitoring",))
 ZABBIX_SERVER = Assignment("zabbix-server", ("zabbix-server",))
@@ -12,6 +15,9 @@ AGENT_CHILDREN = ["svc_zabbix_server", "svc_zabbix_mysql", "svc_zabbix_restored"
 
 def check_assignment(recipe):
     steps = recipe.components
+    other_agents = {"monitoring", "restored-agent", "collector-monitoring"}
+    if "build-agent" in steps and (recipe.monitoring or other_agents.intersection(steps)):
+        raise ValueError("only the build can enroll the new guest agent")
     if "restored-agent" in steps and ("monitoring" in steps or recipe.monitoring or recipe.on_create != "standby"):
         raise ValueError("restore an agent in standby without enrollment")
 
