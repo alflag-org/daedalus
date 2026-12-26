@@ -23,6 +23,7 @@ Listen {{ ansible_host }}:80
         RewriteRule ^_export/([^/]+)/(.*)$ doku.php?do=export_$1&id=$2 [B,QSA,END]
         RewriteRule ^$ doku.php [END]
         RewriteRule ^(?:(?:index|doku|feed)|lib/exe/[a-z]+|lib/plugins/captcha/(?:img|wav))\.php$ - [END]
+        RewriteRule ^lib/tpl/bootstrap3/(?:css|iconify)\.php$ - [END]
         RewriteRule ^lib/.+\.(?:css|js|png|gif|jpe?g|webp|ico|svg|woff2?|ttf|eot)$ - [END]
         RewriteCond %{REQUEST_FILENAME} -f
         RewriteRule ^ - [F]
