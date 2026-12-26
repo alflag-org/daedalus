@@ -1,0 +1,27 @@
+---
+- name: Require two distinct DNS servers per role before changing the primary
+  ansible.builtin.assert:
+    that:
+      - mysql_role_dns_authorities | length == 2
+      - mysql_role_dns_resolvers | length == 2
+      - (mysql_role_dns_authorities + mysql_role_dns_resolvers) | unique | length == 4
+      - 30 <= mysql_role_dns_ttl | int <= 60
+      - mysql_role_dns_reload_timeout | int > 0
+      - mysql_role_dns_cache_timeout | int > 0
+      - "'mysql_role_dns_verify_answers' is filter"
+  run_once: true
+
+- name: Prepare authoritative servers before changing the primary
+  ansible.builtin.import_tasks: install.yml
+
+# In check mode the newly staged updater may not exist on the peer yet.
+- name: Validate the current zone and the installed updater on each authoritative server
+  ansible.builtin.command:
+    argv: >-
+      {{ ['/usr/sbin/nsd-checkzone', mysql_role_dns_zone_name, mysql_role_dns_zone_path]
+         if ansible_check_mode else mysql_role_dns_command + ['--validate'] }}
+  loop: "{{ groups['svc_dns_authoritative'] }}"
+  delegate_to: "{{ item }}"
+  changed_when: false
+  check_mode: false
+  run_once: true

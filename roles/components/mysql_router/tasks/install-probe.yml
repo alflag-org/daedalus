@@ -1,0 +1,35 @@
+---
+- name: Require the fixed local Router probe bindings
+  ansible.builtin.assert:
+    that:
+      - mysql_router_status_program_path == '/usr/local/libexec/mysql-router-status'
+      - mysql_router_monitor_config_path == '/etc/mysqlrouter/monitor.cnf'
+      - mysql_router_monitor_user == 'mysql_router_monitor'
+      - mysql_router_bind_address == '127.0.0.1'
+      - mysql_router_rw_port | int == 6446
+      - mysql_router_ro_port | int == 6447
+      - mysql_router_split_port | int == 6450
+    fail_msg: Router probe paths, account and local ports must match the installed reader.
+
+- name: Install the common probe library  # noqa role-name[path]
+  ansible.builtin.import_role:
+    name: components/themis
+  vars:
+    themis_module: mysql/router
+
+- name: Protect the Router probe directory
+  ansible.builtin.file:
+    path: "{{ mysql_router_status_program_path | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the Router health program
+  ansible.builtin.copy:
+    src: mysql-router-status.py
+    dest: "{{ mysql_router_status_program_path }}"
+    owner: root
+    group: root
+    mode: "0644"
+  register: mysql_router_probe_install

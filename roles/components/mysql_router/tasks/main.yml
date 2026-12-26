@@ -3,13 +3,12 @@
   ansible.builtin.assert:
     that:
       - inventory_hostname in groups['mysql_router_clients']
-      - mysql_router_bind_address == '127.0.0.1'
-      - mysql_router_rw_port | int == 6446
-      - mysql_router_ro_port | int == 6447
-      - mysql_router_split_port | int == 6450
       - lookup('ansible.builtin.vars', mysql_router_bootstrap_password_var, default='') | length > 0
       - lookup('ansible.builtin.vars', mysql_router_monitor_password_var, default='') | length > 0
   no_log: true
+
+- name: Install the Router health program and its library
+  ansible.builtin.import_tasks: install-probe.yml
 
 - name: Check MySQL platform compatibility  # noqa role-name[path]
   ansible.builtin.include_role:
@@ -166,6 +165,7 @@
   ansible.builtin.slurp:
     path: "{{ mysql_router_bootstrap_config_path }}"
   register: mysql_router_generated_config
+  no_log: true
   when: mysql_router_bootstrap_config_after.stat.exists
 
 - name: Extract the Router metadata registration and keyring paths
@@ -239,14 +239,6 @@
     group: root
     mode: "0640"
   no_log: true
-
-- name: Install the Router health program
-  ansible.builtin.copy:
-    src: mysql-router-status.py
-    dest: "{{ mysql_router_status_program_path }}"
-    owner: root
-    group: root
-    mode: "0755"
 
 - name: Enable and start MySQL Router
   ansible.builtin.systemd_service:

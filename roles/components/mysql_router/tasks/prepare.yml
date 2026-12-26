@@ -1,0 +1,45 @@
+---
+- name: Inspect the existing Router monitoring credential
+  ansible.builtin.stat:
+    path: "{{ mysql_router_monitor_config_path }}"
+    follow: false
+    get_checksum: false
+    get_mime: false
+  register: mysql_router_probe_credential
+  ignore_unreachable: true
+
+- name: Require a reachable Router with a protected monitoring credential
+  ansible.builtin.assert:
+    that:
+      - not (mysql_router_probe_credential.unreachable | default(false))
+      - mysql_router_probe_credential.stat.isreg | default(false)
+      - mysql_router_probe_credential.stat.uid == 0
+      - mysql_router_probe_credential.stat.gid == 0
+      - mysql_router_probe_credential.stat.mode in ['0600', '0640']
+    fail_msg: Prepare the Router and its monitoring credential before applying this operation.
+
+- name: Check Router prerequisites without contacting the current primary
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    get_checksum: false
+    follow: true
+  loop:
+    - "{{ mysql_router_bootstrap_config_path }}"
+    - /usr/bin/mysql
+  register: mysql_router_probe_prerequisite
+  failed_when: not (mysql_router_probe_prerequisite.stat.isreg | default(false))
+
+- name: Refresh the probe without repeating Router registration
+  ansible.builtin.import_tasks: install-probe.yml
+
+- name: Verify the installed Router probe imports before changing topology
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/python3
+      - -I
+      - -B
+      - "{{ mysql_router_status_program_path }}"
+      - --help
+  changed_when: false
+  check_mode: false
+  when: not ansible_check_mode or not (themis_install.changed or mysql_router_probe_install.changed)

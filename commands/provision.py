@@ -221,7 +221,7 @@ def run(playbook, required, arguments, *, provider=None, transient=None, snapsho
             del values, resolved
             env = environment(snapshot)
             env["ANSIBLE_LOCAL_TEMP"] = str(Path(directory) / "ansible")
-            if "recipe_host" in transient:
+            if {"recipe_host", "mysql_target_primary", "mysql_replicaset_status_host"} & transient.keys():
                 env["ANSIBLE_HOST_PATTERN_MISMATCH"] = "error"
                 env["ANSIBLE_HOST_KEY_CHECKING"] = "True"
             binaries = bin_dir()

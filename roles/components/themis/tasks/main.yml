@@ -1,0 +1,31 @@
+---
+# Both mysqlsh and the system Python load these modules. Copy sources only,
+# leaving the controller's interpreter, caches and credentials behind.
+- name: Require a supported local Themis module
+  ansible.builtin.assert:
+    that: themis_module in ['mysql/replicaset', 'mysql/router', 'dns/nsd']
+
+- name: Create the root-owned Themis package directories
+  ansible.builtin.file:
+    path: "/usr/local/lib/alflag/{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - ""
+    - themis
+    - "themis/{{ themis_module | dirname }}"
+
+- name: Stage the Themis modules for local execution
+  ansible.builtin.copy:
+    src: "{{ role_path }}/../../../../themis/src/themis/{{ item }}"
+    dest: "/usr/local/lib/alflag/themis/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - __init__.py
+    - "{{ themis_module | dirname }}/__init__.py"
+    - "{{ themis_module }}.py"
+  register: themis_install

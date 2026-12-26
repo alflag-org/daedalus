@@ -8,6 +8,7 @@ vector_proxmox_zone: mgmt
 controller_repositories:
   daedalus: https://github.com/alflag-org/daedalus.git
   talos: https://github.com/alflag-org/talos.git
+  themis: https://github.com/alflag-org/themis.git
 
 atlas_role: control
 atlas_operator_profile: "{{ atlas_operator_home }}/.bash_profile"

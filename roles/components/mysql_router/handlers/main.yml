@@ -5,3 +5,9 @@
     state: restarted
     enabled: true
   when: not ansible_check_mode
+
+- name: Restart Router monitoring agent
+  ansible.builtin.systemd_service:
+    name: zabbix-agent2
+    state: restarted
+  when: not ansible_check_mode

@@ -9,3 +9,5 @@ mysql_router_ro_socket: /run/mysqlrouter/mysql-ro.sock
 mysql_router_split_socket: /run/mysqlrouter/mysql-rw-split.sock
 mysql_router_wait_for_my_writes: true
 mysql_router_wait_for_my_writes_timeout: 1
+# Opt in per enrolled client after provisioning its local monitoring credential.
+mysql_router_zabbix_sql: false

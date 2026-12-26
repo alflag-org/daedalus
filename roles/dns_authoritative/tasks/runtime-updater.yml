@@ -1,0 +1,14 @@
+---
+- name: Install Themis for the local NSD updater  # noqa role-name[path]
+  ansible.builtin.import_role:
+    name: components/themis
+  vars:
+    themis_module: dns/nsd
+
+- name: Install the atomic MySQL role DNS updater
+  ansible.builtin.copy:
+    src: update-mysql-role-dns.py
+    dest: "{{ dns_authoritative_runtime_update_program_path }}"
+    owner: root
+    group: root
+    mode: "0750"

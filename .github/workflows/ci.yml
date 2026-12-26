@@ -26,6 +26,9 @@ jobs:
       - name: Check out the sibling Talos library
         run: git clone https://github.com/alflag-org/talos.git ../talos
 
+      - name: Check out the sibling Themis library
+        run: git clone https://github.com/alflag-org/themis.git ../themis
+
       - name: Install tools from mise.toml
         uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
 

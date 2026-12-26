@@ -1,6 +1,8 @@
 import importlib.util
-from pathlib import Path
+import json
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
 
 PATH = Path(__file__).resolve().parents[1] / 'roles/components/mysql_replicaset/files/mysql-replicaset.py'
 SPEC = importlib.util.spec_from_file_location('mysql_replicaset', PATH)
@@ -8,48 +10,35 @@ MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
 
 
-class ReplicaSetPolicyTests(unittest.TestCase):
-    def test_unreachable_primary_is_not_reported_as_writable(self):
-        instances = [{'name': 'one', 'host': 'one.test'}, {'name': 'two', 'host': 'two.test'}]
-        status = {'replicaSet': {'topology': {
-            'one.test:3306': {'instanceRole': 'PRIMARY', 'status': 'UNREACHABLE'},
-            'two.test:3306': {'instanceRole': 'SECONDARY', 'status': 'CONNECTING'},
-        }}}
-        state = MODULE.normalize_status(status, instances)
-        self.assertIsNone(state['primary'])
-        self.assertIsNone(state['secondary'])
-        MODULE.validate_failover_candidate(state, 'two')
-        with self.assertRaises(RuntimeError):
-            MODULE.validate_online_pair(state, instances)
-
-    def test_failover_refuses_online_primary_and_invalid_targets(self):
-        for primary, role, status in (
-            ('one', 'SECONDARY', 'ONLINE'),
-            (None, 'PRIMARY', 'ONLINE'),
-            (None, 'SECONDARY', 'UNREACHABLE'),
-            (None, 'SECONDARY', 'INVALIDATED'),
-            (None, 'SECONDARY', 'ERROR'),
-        ):
-            with self.subTest(primary=primary, role=role, status=status):
-                state = {'primary': primary, 'members': [{'name': 'two', 'role': role, 'status': status}]}
-                with self.assertRaises(RuntimeError):
-                    MODULE.validate_failover_candidate(state, 'two')
-        with self.assertRaises(RuntimeError):
-            MODULE.validate_failover_candidate({'primary': None, 'members': []}, 'missing')
-
-    def test_writable_secondary_is_rejected(self):
-        instances = [{'name': 'one'}, {'name': 'two'}]
-        state = {'primary': 'one', 'members': [
-            {'name': 'one', 'role': 'PRIMARY', 'status': 'ONLINE'},
-            {'name': 'two', 'role': 'SECONDARY', 'status': 'ONLINE'},
-        ], 'serverVariables': {
-            'one': {'reachable': True, 'readOnly': 0, 'superReadOnly': 0},
-            'two': {'reachable': True, 'readOnly': 1, 'superReadOnly': 0},
-        }}
-        with self.assertRaises(RuntimeError):
-            MODULE.validate_writable_topology(state, instances)
-        state['serverVariables']['two']['superReadOnly'] = 1
-        MODULE.validate_writable_topology(state, instances)
+class EmergencyAuthorizationTests(unittest.TestCase):
+    def test_confirmation_and_target_must_match_the_operation_host(self):
+        instances = [
+            {'name': 'one', 'host': 'one.test', 'port': 3306, 'server_id': 1},
+            {'name': 'two', 'host': 'two.test', 'port': 3306, 'server_id': 2},
+        ]
+        for target, confirmation in [('two', 'force:one'), ('one', 'force:two')]:
+            connections = []
+            manager = MODULE.ReplicaSetManager(
+                SimpleNamespace(options=SimpleNamespace(), connect=connections.append),
+                SimpleNamespace(get_replica_set=lambda: None), None,
+                {
+                    'MYSQL_REPLICASET_ACTION': 'failover',
+                    'MYSQL_REPLICASET_DRY_RUN_ONLY': 'false',
+                    'MYSQL_REPLICASET_NAME': 'test',
+                    'MYSQL_REPLICASET_INSTANCES': json.dumps(instances),
+                    'MYSQL_REPLICASET_ADMIN_USER': 'admin',
+                    'MYSQL_REPLICASET_ADMIN_PASSWORD': 'example',
+                    'MYSQL_REPLICASET_ALLOWED_HOST': '192.0.2.0/24',
+                    'MYSQL_REPLICASET_OPERATION_HOST': 'two',
+                    'MYSQL_REPLICASET_FENCED_PRIMARY': 'one',
+                    'MYSQL_REPLICASET_CONFIRMATION': confirmation,
+                    'MYSQL_REPLICASET_TARGET': target,
+                    'MYSQL_REPLICASET_TIMEOUT': '20',
+                },
+            )
+            with self.subTest(target=target), self.assertRaises(ValueError):
+                manager.run()
+            self.assertEqual([item['host'] for item in connections], ['two.test'])
 
 
 class ReplicationAllowedHostTests(unittest.TestCase):
@@ -95,7 +84,7 @@ class ReplicationAllowedHostTests(unittest.TestCase):
         replicaset = self.ReplicaSet()
         accounts = [('one', 'replica_one', replicaset.host, True, False)]
         for options in [[], [{'option': 'replicationAllowedHost', 'value': '%'}] * 2]:
-            replicaset.options = lambda: {'replicaSet': {'globalOptions': options}}
+            replicaset.options = lambda options=options: {'replicaSet': {'globalOptions': options}}
             with self.assertRaises(RuntimeError):
                 MODULE.converge_replication_allowed_host(
                     replicaset, '198.51.100.0/24', accounts, dry_run=False,

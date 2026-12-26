@@ -1,11 +1,10 @@
 import importlib.util
-import json
-from pathlib import Path
-from types import SimpleNamespace
-import tempfile
+import io
+import sys
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
 from unittest import mock
-
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULE_PATH = ROOT / "roles/components/mysql_router/files/mysql-router-status.py"
@@ -15,65 +14,30 @@ SPEC.loader.exec_module(MODULE)
 
 
 class MySQLRouterStatusTests(unittest.TestCase):
-    def test_metadata_and_synthetic_endpoints_are_separate_health_signals(self):
-        with tempfile.TemporaryDirectory() as directory:
-            state = Path(directory) / "state.json"
-            state.write_text(
-                json.dumps(
-                    {
-                        "metadata-cache": {
-                            "cluster-metadata-servers": ["mysql://mysql-shared01:3306"]
-                        },
-                        "version": "1.0.0",
-                    }
-                ),
-                encoding="utf-8",
-            )
-            service = SimpleNamespace(stdout="active\n", stderr="", returncode=0)
-            endpoint = {"reachable": True, "backend": {"hostname": "db", "read_only": 0}}
-            with mock.patch.object(MODULE.subprocess, "run", return_value=service), mock.patch.object(
-                MODULE, "query", return_value=endpoint
-            ):
-                result = MODULE.status(
-                    "/secret.cnf",
-                    state,
-                    {"rw": 6446, "ro": 6447, "split": 6450},
-                )
-        self.assertTrue(result["service"])
-        self.assertTrue(result["metadata_cache"])
-        self.assertEqual(MODULE.metric(result, "rw"), 1)
-        self.assertEqual(MODULE.metric(result, "ro"), 1)
-        self.assertEqual(MODULE.metric(result, "split"), 1)
-
-    def test_nonempty_unrelated_state_is_not_healthy_metadata(self):
-        with tempfile.TemporaryDirectory() as directory:
-            state = Path(directory) / "state.json"
-            state.write_text('{"version":"1.0.0"}', encoding="utf-8")
-            service = SimpleNamespace(stdout="active\n", stderr="", returncode=0)
-            endpoint = {"reachable": False, "error": "unavailable"}
-            with mock.patch.object(MODULE.subprocess, "run", return_value=service), mock.patch.object(
-                MODULE, "query", return_value=endpoint
-            ):
-                result = MODULE.status(
-                    "/secret.cnf",
-                    state,
-                    {"rw": 6446, "ro": 6447, "split": 6450},
-                )
-        self.assertFalse(result["metadata_cache"])
-
-    def test_successful_metadata_route_does_not_require_private_state_access(self):
-        service = SimpleNamespace(stdout="active\n", stderr="", returncode=0)
-        endpoint = {"reachable": True, "backend": {"hostname": "db", "read_only": 0}}
-        with mock.patch.object(MODULE.subprocess, "run", return_value=service), mock.patch.object(
-            MODULE, "query", return_value=endpoint
+    def test_monitor_emits_only_one_health_bit(self):
+        with (
+            mock.patch("themis.mysql.router.Router") as router,
+            mock.patch.object(sys, "path", sys.path.copy()),
+            mock.patch.object(sys, "argv", ["probe", "monitor"]),
+            redirect_stdout(io.StringIO()) as output,
+            redirect_stderr(io.StringIO()) as error,
         ):
-            result = MODULE.status(
-                "/secret.cnf",
-                Path("/unreadable/bootstrap/state.json"),
-                {"rw": 6446, "ro": 6447, "split": 6450},
-            )
-        self.assertTrue(result["metadata_cache"])
+            router.return_value.status.side_effect = [
+                mock.Mock(healthy=True),
+                RuntimeError("private diagnostic"),
+            ]
+            MODULE.main()
+            MODULE.main()
+        self.assertEqual(output.getvalue(), "1\n0\n")
+        self.assertEqual(error.getvalue(), "")
 
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_monitor_refuses_extra_arguments_before_querying(self):
+        with (
+            mock.patch("themis.mysql.router.Router") as router,
+            mock.patch.object(sys, "path", sys.path.copy()),
+            mock.patch.object(sys, "argv", ["probe", "monitor", "--user", "root"]),
+            redirect_stderr(io.StringIO()),
+            self.assertRaises(SystemExit),
+        ):
+            MODULE.main()
+        router.assert_not_called()

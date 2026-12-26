@@ -34,6 +34,57 @@ registration even when the database addresses are reused. Preserve the old
 registration with its keyring for rollback and inspect partial registrations
 before attempting another bootstrap.
 
+## Change the primary
+
+The [site policy](../inventories/default/assignments/mysql.py) selects the
+members and required checks. [Themis](https://github.com/alflag-org/themis)
+executes health probes and AdminAPI operations. Zabbix alerts never trigger a
+promotion. Before the first use or after updating Themis, deploy the matching
+database program and library on both members through the shared service
+playbook. Prepare Router clients and both DNS services before maintenance.
+The [topology secret mapping](../inventories/default/secret-requirements/mysql-topology.yml)
+requires only the ReplicaSet administrator password.
+
+`mysql-ctl status` checks that the pair is healthy. Supply a member to verify
+that it is the current writable primary even when the other member is down.
+Status and dry runs refuse stale database code. Secret-bearing Ansible
+output stays suppressed. Check the exit status of each invocation.
+
+For planned maintenance, choose an inventory member and inspect the plan
+before moving writes. A dry run checks lock availability and asks AdminAPI
+to validate the operation. It cannot predict subsequent DNS or Router behavior.
+
+```sh
+mysql-ctl status
+mysql-ctl switchover mysql-shared02 --dry-run
+mysql-ctl switchover mysql-shared02
+mysql-ctl status mysql-shared02
+```
+
+For emergency recovery, first fence the former primary independently so it
+cannot accept writes or restart. Confirm the survivor, assess replication loss
+and obtain authorization for possible data loss. A network timeout cannot
+establish fencing. `--fenced` records an operator assertion and does not isolate
+a host. In the following example the operator has isolated `mysql-shared01`.
+
+```sh
+mysql-ctl failover mysql-shared02 --fenced mysql-shared01 --confirm force:mysql-shared02 --dry-run
+mysql-ctl failover mysql-shared02 --fenced mysql-shared01 --confirm force:mysql-shared02
+```
+
+Keep the old writer isolated until its data has been reconciled and it can
+safely rejoin as a protected replica. The replica alias is withdrawn while
+no secondary is verified. Read traffic may fall back to the new writer.
+
+A nonzero exit after dispatch can mean that promotion succeeded and a later
+check failed. Verify the writer with `mysql-ctl status HOST` and investigate
+the failed dependency. If the intended writer is already active, retry the
+same operation with the same target and fencing conditions. It rechecks
+the topology, repairs the role aliases on both authorities and verifies
+the recursive caches and authenticated Router routes without promoting again.
+Allow for cached negative DNS responses when a replica returns. Never reverse
+a primary change solely because verification timed out.
+
 ## Backup and recovery
 
 A scheduled backup runs on a healthy replica. Taking one on the primary requires
