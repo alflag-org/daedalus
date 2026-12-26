@@ -1,5 +1,5 @@
 ---
-# GameAP 4.4.2 starts the Panel when invoked with "version".
+# Some installed releases start the Panel when invoked with "version".
 - name: Identify the installed Panel without starting it
   ansible.builtin.stat:
     path: /usr/bin/gameap

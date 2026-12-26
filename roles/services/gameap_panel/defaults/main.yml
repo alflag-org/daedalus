@@ -1,8 +1,7 @@
 ---
-# Kitsunebi checks this API version and the matching upstream OpenAPI digest.
-services_gameap_panel_version: "4.4.2"
-services_gameap_panel_checksum: "sha256:bdd06fb0aeeee60753889a27bd8abe33d1c81bd2c6c43a0402622ff906eb2d98"
-services_gameap_panel_binary_sha256: "eeb5db9f22fc0a182f89c4aa4567b2d2fb9262dbc077ac9585b5d857adb01819"
+services_gameap_panel_version: "4.5.6"
+services_gameap_panel_checksum: "sha256:c5bcb617fba429398ded56ab42eb313761f980137278f2c779e33708c484c86b"
+services_gameap_panel_binary_sha256: "281c57046c6ee33b6f24979c2d39f746590abbebf10158a2954232e6c9d07188"
 services_gameap_panel_release_url: >-
   https://github.com/gameap/gameap/releases/download/v{{ services_gameap_panel_version }}/gameap-v{{ services_gameap_panel_version }}-linux-amd64.tar.gz
 services_gameap_panel_http_port: 8025
