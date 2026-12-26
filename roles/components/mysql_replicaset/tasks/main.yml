@@ -39,8 +39,8 @@
         mysql_replicaset_action not in ['switchover', 'failover'] or
         ansible_check_mode or mysql_topology_lock_start_attempted | default(false) | bool
 
-- name: Prepare the operation host and its peers during convergence
-  when: mysql_replicaset_action == 'converge' or inventory_hostname == mysql_replicaset_operation_host
+- name: Prepare both members during convergence and planned maintenance
+  when: mysql_replicaset_action in ['converge', 'switchover'] or inventory_hostname == mysql_replicaset_operation_host
   block:
     - name: Install the common Themis library  # noqa role-name[path]
       ansible.builtin.include_role:
