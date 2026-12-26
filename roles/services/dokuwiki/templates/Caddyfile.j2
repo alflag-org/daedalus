@@ -30,6 +30,12 @@
 
 		@private path_regexp (^|/)\.|^/(bin|conf|data|inc|vendor|install\.php|COPYING|README|SECURITY\.md|VERSION)(/|$)
 		@asset path_regexp ^/lib/.+\.(css|js|png|gif|jpe?g|webp|ico|svg|woff2?|ttf|eot)$
+		@compressible path_regexp ^/lib/(exe/(css|js)\.php|.+\.(css|js|svg))$
+		@document {
+			method GET
+			path /doku.php /index.php
+			not query do=*
+		}
 		@media path_regexp media ^/_media/(.*)$
 		@detail path_regexp detail ^/_detail/(.*)$
 		@export path_regexp export ^/_export/([^/]+)/(.*)$
@@ -41,6 +47,7 @@
 
 		route {
 			respond @private 403
+			encode @compressible zstd gzip
 			file_server @asset
 			rewrite @media /lib/exe/fetch.php?media={re.media.1}&{query}
 			rewrite @detail /lib/exe/detail.php?media={re.detail.1}&{query}
@@ -49,6 +56,19 @@
 			route @page {
 				respond @existing 403
 				rewrite @id /doku.php?id={re.id.1}&{query}
+			}
+
+			# Bootstrap3 loads the Flatly stylesheets and fonts through nested CSS imports.
+			header @document {
+				match {
+					status 200
+					header Content-Type text/html*
+				}
+				+Link "</lib/tpl/bootstrap3/css.php?f=bootstrap.css>; rel=preload; as=style"
+				+Link "</lib/tpl/bootstrap3/assets/fonts/flatly.fonts.css>; rel=preload; as=style"
+				+Link "</lib/tpl/bootstrap3/assets/bootstrap/flatly/bootstrap.min.css>; rel=preload; as=style"
+				+Link "</lib/tpl/bootstrap3/assets/fonts/Lato_400.woff>; rel=preload; as=font; crossorigin"
+				+Link "</lib/tpl/bootstrap3/assets/fonts/Lato_700.woff>; rel=preload; as=font; crossorigin"
 			}
 
 			# The public hostname terminates TLS at Cloudflare.
