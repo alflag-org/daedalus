@@ -24,6 +24,11 @@ Administrators can install and update plugins and templates through DokuWiki's
 extension manager. These extensions run as PHP code. Keep core files owned by
 root and upgrade the core separately after backing up the site.
 
+The archive sets `$http->http = '1.1'` in the bundled extension manager's
+`Installer::downloadArchive()` because some GitHub ZIP downloads arrive
+truncated over HTTP/1.0. A core upgrade can replace this file. Verify that
+PHP-FPM can download and extract a complete archive before switching releases.
+
 Build acceptance uses the wiki hostname against the guest's loopback listener.
 Apache also accepts requests for that hostname from the inventory's tunnel
 connectors. Check the restored content and permissions through the connectors

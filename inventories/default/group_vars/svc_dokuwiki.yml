@@ -1,5 +1,5 @@
 ---
 services_dokuwiki_hostname: wiki.mcplay.biz
 services_dokuwiki_title: MCPlayNetwork wiki
-services_dokuwiki_archive: "{{ lookup('ansible.builtin.env', 'HOME') }}/.local/state/web-mcplay-migration/web-mcplay01-dokuwiki-2026-07-14d.tar.gz"
-services_dokuwiki_sha256: 49531917b980ceac54b3d95c1e3a48420907c20b041429b7a5329a6c15383957
+services_dokuwiki_archive: "{{ lookup('ansible.builtin.env', 'HOME') }}/.local/state/web-mcplay-migration/web-mcplay01-dokuwiki-2026-07-14d-extensions.tar.gz"
+services_dokuwiki_sha256: 2ef1d425d9a9093bd96abbd8c221dddd078fc2b0fe86515bbdb3f32da6f8152f
