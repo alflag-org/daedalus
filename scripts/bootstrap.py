@@ -65,10 +65,13 @@ def remove_key(row):
         path.unlink()
 
 
-def establish_key(operation, api):
+def establish_key(operation, api, host):
     row = operation.row
     if not row["ssh_fingerprint"]:
-        key = talos.public_key(talos.host_public_key(api, row["node"], row["kind"], row["vmid"]))
+        if row["kind"] == "qemu":
+            key = talos.cloud_init_host_key(api, host)
+        else:
+            key = talos.host_public_key(api, row["node"], row["kind"], row["vmid"])
         operation.update("CONFIGURING", ssh_fingerprint=fingerprint(key), ssh_public_key=key)
     row = operation.row
     pin(row)

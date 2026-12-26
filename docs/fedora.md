@@ -121,10 +121,11 @@ each workload. A second collector in one location or a duplicate Discord
 bot is refused. CI runners, GameAP, replicated databases, controllers and
 monitoring servers require their own enrollment or recovery procedures.
 
-The controller prepares the pinned image on demand. A VM needs a working
-guest agent at first boot and permission to read its public host key.
-A new container uses the console-enabled generation with VM.Console access
-and a non-shell console. Keep HTTPS certificate validation and SSH host key
+The controller prepares the pinned image on demand. Both guest types need
+Proxmox VM.Console access. On a VM the controller reads cloud-init's SSH host
+keys from serial0 during first boot. Leave the console free for that one-time
+announcement. A new container uses the console-enabled generation and a
+non-shell console. Keep HTTPS certificate validation and SSH host key
 checking enabled. The controller pins the management channel's Ed25519
 public key to that build. Investigate a missing or conflicting key before
 retrying. Keep the operator key at `~/.ssh/infra` and its public half stable.
