@@ -118,7 +118,7 @@ def inventory(members, devices, aliases):
             groups.setdefault(group, []).append(server.name)
 
     # Keep explicit play patterns valid when a service has no remaining members.
-    for group in ("svc_dns_recursive", "svc_dns_authoritative", "svc_vector_agent"):
+    for group in ("svc_dns_recursive", "svc_dns_authoritative", "svc_dokuwiki", "svc_vector_agent"):
         groups.setdefault(group, [])
 
     for group, order in GROUP_ORDER.items():

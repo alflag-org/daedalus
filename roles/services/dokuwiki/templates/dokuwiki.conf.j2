@@ -1,0 +1,23 @@
+<VirtualHost 127.0.0.1:80>
+    ServerName {{ services_dokuwiki_hostname }}
+    DocumentRoot /srv/dokuwiki/site
+
+    <Directory /srv/dokuwiki/site>
+        Options FollowSymLinks
+        AllowOverride None
+        Require expr "req('Host') == '{{ services_dokuwiki_hostname }}'"
+
+        RewriteEngine On
+        RewriteRule (^|/)\. - [F]
+        RewriteRule ^(?:bin|conf|data|inc|vendor|install\.php)(?:/|$) - [F]
+        RewriteRule ^_media/(.*)$ lib/exe/fetch.php?media=$1 [B,QSA,END]
+        RewriteRule ^_detail/(.*)$ lib/exe/detail.php?media=$1 [B,QSA,END]
+        RewriteRule ^_export/([^/]+)/(.*)$ doku.php?do=export_$1&id=$2 [B,QSA,END]
+        RewriteRule ^$ doku.php [END]
+        RewriteRule ^(?:(?:index|doku|feed)|lib/exe/[a-z]+|lib/plugins/captcha/(?:img|wav))\.php$ - [END]
+        RewriteRule ^lib/.+\.(?:css|js|png|gif|jpe?g|webp|ico|svg|woff2?|ttf|eot)$ - [END]
+        RewriteCond %{REQUEST_FILENAME} -f
+        RewriteRule ^ - [F]
+        RewriteRule ^(.*)$ doku.php?id=$1 [B,QSA,END]
+    </Directory>
+</VirtualHost>

@@ -35,6 +35,7 @@ COMPONENTS = {
     "build-agent": Component("services/build-agent", "svc_zabbix_agent", platforms=("vm", "lxc")),
     "collector-monitoring": Component("services/collector-monitoring", "svc_zabbix_agent", platforms=("vm",)),
     "applications": Component("services/applications", "app_hosts"),
+    "dokuwiki": Component("services/dokuwiki", "svc_dokuwiki", platforms=("lxc",)),
     "yomiage": Component("services/yomiage", "svc_yomiage", "yomiage", platforms=("vm", "ubuntu")),
     "dns-recursive": Component("services/dns", "svc_dns_recursive"),
     "dns-authoritative": Component("services/dns", "svc_dns_authoritative"),

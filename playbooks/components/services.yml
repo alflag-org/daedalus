@@ -8,6 +8,9 @@
 - name: Converge GameAP services
   ansible.builtin.import_playbook: services/gameap.yml
 
+- name: Converge DokuWiki
+  ansible.builtin.import_playbook: services/dokuwiki.yml
+
 - name: Prepare yomiage application
   ansible.builtin.import_playbook: services/yomiage.yml
 

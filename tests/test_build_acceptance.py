@@ -14,16 +14,17 @@ from scripts.acceptance import check_services
 
 
 class BuildPolicyTest(TestCase):
-    def test_duplicate_bot_or_collector_and_unsupported_service_are_rejected(self):
+    def test_duplicate_owner_and_unsupported_service_are_rejected(self):
         def member(family):
             peer = SimpleNamespace(name=family + "01", provider=SimpleNamespace(location="lab"))
             return peer, RECIPES[family]
 
-        peers = [member("log"), member("app")]
-        for family in ("app", "log", "game-node", "mysql-shared"):
+        peers = [member("log"), member("app"), member("web-mcplay")]
+        for family in ("app", "log", "web-mcplay", "game-node", "mysql-shared"):
             with self.subTest(family=family), self.assertRaises(ConfigurationError):
                 check_services(build_recipe(RECIPES[family]), peers, location="lab")
         check_services(build_recipe(RECIPES["app"]), peers, location="lab", target="app01")
+        check_services(build_recipe(RECIPES["web-mcplay"]), peers, location="lab", target="web-mcplay01")
 
     def test_new_guest_requires_enrollment_and_local_delivery(self):
         peer = SimpleNamespace(name="log01", provider=SimpleNamespace(location="lab"))

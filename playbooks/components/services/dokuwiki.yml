@@ -1,0 +1,6 @@
+---
+- name: Serve DokuWiki on the dedicated container
+  hosts: svc_dokuwiki
+  gather_facts: false
+  roles:
+    - role: services/dokuwiki  # noqa role-name[path]
