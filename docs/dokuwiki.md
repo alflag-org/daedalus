@@ -36,6 +36,7 @@ before pointing the public hostname at the tunnel. Verify the public hostname
 separately before retiring the source.
 
 Keep TLS termination at Cloudflare and use HTTP to the origin. Caddy serves
-static assets and forwards PHP requests to the local PHP-FPM socket. Fedora
-runs the PHP pool as `apache`, which owns the writable wiki directories.
-Keep that account when removing the Apache server packages.
+static assets and forwards PHP requests to the local PHP-FPM socket. The
+`dokuwiki` account runs the PHP workers and owns the writable wiki directories.
+Run wiki maintenance commands as that account. Fedora still supplies the
+`apache` account as a package dependency.

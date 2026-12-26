@@ -28,6 +28,21 @@
     install_weak_deps: false
     state: present
 
+- name: Create the DokuWiki group
+  ansible.builtin.group:
+    name: dokuwiki
+    system: true
+
+- name: Run the PHP workers under a dedicated non-login account
+  ansible.builtin.user:
+    name: dokuwiki
+    group: dokuwiki
+    home: /var/lib/dokuwiki
+    create_home: false
+    shell: /usr/sbin/nologin
+    system: true
+    password_lock: true
+
 - name: Require the PHP version validated with this wiki before import
   ansible.builtin.command:
     argv: [php, -r, 'exit(PHP_MAJOR_VERSION === 8 && PHP_MINOR_VERSION === 5 ? 0 : 1);']
@@ -62,18 +77,24 @@
       check_mode: false
       changed_when: false
 
-    - name: Allow the extension manager to install and update plugins and templates
+    - name: Grant the PHP worker group access to the retained site
       ansible.builtin.file:
-        path: "/srv/dokuwiki/site/lib/{{ item }}"
+        path: /srv/dokuwiki/site
+        state: directory
+        group: dokuwiki
+        recurse: true
+        follow: false
+
+    - name: Give PHP ownership of the writable wiki trees
+      ansible.builtin.file:
+        path: "/srv/dokuwiki/site/{{ item }}"
         state: directory
         recurse: true
         follow: false
-        owner: apache
-        group: apache
+        owner: dokuwiki
         mode: "u=rwX,g=rX,o="
-      loop: [plugins, tpl]
+      loop: [conf, data, lib/plugins, lib/tpl]
 
-    # Fedora's PHP-FPM worker owns the writable trees. Caddy only serves assets under lib.
     - name: Let Caddy traverse the site and read current and future static assets
       ansible.posix.acl:
         path: "{{ item.path }}"
@@ -89,11 +110,25 @@
         - {path: /srv/dokuwiki/site/lib, permissions: rX, recursive: true}
         - {path: /srv/dokuwiki/site/lib, permissions: rX, recursive: true, default: true}
 
-    - name: Allow Caddy to connect to the PHP-FPM socket
-      ansible.builtin.lineinfile:
-        path: /etc/php-fpm.d/www.conf
-        regexp: '^listen\.acl_users\s*='
-        line: listen.acl_users = caddy
+    # Fedora's tmpfiles rules restore the apache group on the shared PHP paths.
+    - name: Prepare private PHP session storage
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: directory
+        owner: "{{ item.owner }}"
+        group: dokuwiki
+        mode: "{{ item.mode }}"
+      loop:
+        - {path: /var/lib/dokuwiki, owner: root, mode: "0750"}
+        - {path: /var/lib/dokuwiki/session, owner: dokuwiki, mode: "0700"}
+
+    - name: Configure the dedicated pool in place of Fedora's default pool
+      ansible.builtin.copy:
+        src: www.conf
+        dest: /etc/php-fpm.d/www.conf
+        owner: root
+        group: root
+        mode: "0644"
       register: services_dokuwiki_pool
 
     - name: Prepare the Caddy access log directory
