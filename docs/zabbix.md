@@ -61,7 +61,15 @@ If initial import succeeds but administrator setup is interrupted, keep the
 frontend private and inspect the database; do not recreate it or leave the default
 password active to bypass a failed run.
 
-Add the `monitoring` component to new agent hosts in small batches.
+For Registry builds, `host-ctl create` generates a unique PSK on the guest,
+registers the agent through the monitoring server's local API and waits for
+fresh active and ICMP values. Keep this local PSK for recovery. A missing key
+on an enrolled host or conflicting registration requires inspection. Shared
+credential synchronization skips these local identities. Retirement disables
+the owned registration and clears its interface IP while preserving history.
+
+For agents using centrally supplied PSKs, add the `monitoring` component
+in small batches.
 Apply the server playbook to refresh its enrolled-source ingress, synchronize the API host definitions,
 then apply agents with an explicit limit. Agents use encrypted active checks
 and expose no passive listener. The [cleanup operation](../playbooks/operations/resource-cleanup.yml)

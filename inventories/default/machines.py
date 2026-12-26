@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import re
 from typing import ClassVar
 
-from talos import Container, Template
+from talos import BootDisk, Container, Template
 
 from inventories.default.assignments import EXTRA_GROUPS
 from inventories.default.components import COMPONENTS
@@ -29,6 +29,9 @@ class Server:
     address: str
     zone: str
     provider: Cluster | Hardware
+    build_id: str | None = None
+    build_family: str | None = None
+    root_volume: str | None = None
 
     def __post_init__(self):
         if self.name in GROUP_NAMES or not re.fullmatch(r"[a-z][a-z0-9-]{0,62}", self.name):
@@ -46,10 +49,12 @@ class FedoraLXC(Server):
     memory_mib: int = 2048
     disk_gib: int = 10
     storage: str = "local-lvm"
+    mounts: tuple = ()
+    generation: str | None = None
 
     @property
     def template(self):
-        return self.provider.container_template(self.release)
+        return self.provider.container_template(self.release, self.generation)
 
     def allocation(self, ips, key):
         return container_allocation(self, ips, key, self.zone, self.release, self.name, self.mac)
@@ -61,10 +66,11 @@ def container_allocation(guest, ips, key, zone, release, exclude, mac):
         raise ValueError("container requires a VLAN-aware bridge")
     subnet = network(provider.zones, zone, guest.address)
     settings = provider.zones[zone]
-    image = provider.container_template(release)
+    image = guest.template if isinstance(guest, FedoraLXC) else provider.container_template(release)
     return Container(
         name=guest.name, vmid=guest.vmid, node=image.node, storage=guest.storage,
-        template_storage=image.storage, image=image.name, mac=mac,
+        template_storage=image.storage, image=image.name, mac=mac, mounts=getattr(guest, "mounts", ()),
+        expected_root_volume=getattr(guest, "root_volume", None),
         cores=guest.cores, memory_mib=guest.memory_mib, disk_gib=guest.disk_gib,
         bridge=provider.bridge, vlan_id=settings["vlan_id"],
         address=f"{guest.address}/{subnet.prefixlen}", gateway=settings["gateway"],
@@ -90,9 +96,17 @@ class Guest(Server):
     cores: int
     memory_mib: int
     disk_gib: int
-    external_scsi1: str | None = None
+    mac: str | None = None
+    machine_id: str | None = None
+    disks: tuple = ()
+    boot_disk: BootDisk | None = None
+    root_storage: str | None = None
     cpu_model: str | None = None
     controller: bool = False
+
+    @property
+    def storage(self):
+        return self.template.storage if self.root_storage is None else self.root_storage
 
 
 @dataclass(frozen=True, kw_only=True)

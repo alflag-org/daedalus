@@ -1,0 +1,19 @@
+---
+- name: Disable only the registration owned by the retiring guest
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/python3
+      - -c
+      - "{{ lookup('ansible.builtin.file', role_path ~ '/files/vector.py') }}"
+    stdin: "{{ zabbix_retirement | to_json }}"
+  vars:
+    zabbix_retirement:
+      address: "{{ ansible_host }}"
+      password: "{{ zabbix_admin_password }}"
+      check: "{{ ansible_check_mode }}"
+      retired_host: "{{ retired_host }}"
+      retired_address: "{{ retired_address }}"
+      slot: "{{ recipe_slot }}"
+  register: zabbix_retirement_result
+  changed_when: zabbix_retirement_result.stdout == 'changed'
+  no_log: true

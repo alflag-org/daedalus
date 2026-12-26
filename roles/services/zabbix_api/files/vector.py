@@ -37,17 +37,68 @@ class Session:
             return self.call(method, params)
 
 
+def registration(api, name):
+    return api.call("host.get", {
+        "filter": {"host": [name]}, "output": ["hostid", "host", "status", "tls_accept", "tls_connect"],
+        "selectInterfaces": ["interfaceid", "ip", "type", "main", "dns", "useip"],
+        "selectTags": ["tag", "value"],
+    })
+
+
+def require_build(host, slot):
+    for tag, expected in (("managed-by", "provisioning"), ("daedalus-slot", slot)):
+        if [t["value"] for t in host["tags"] if t["tag"] == tag] != [expected]:
+            raise ValueError("monitoring registration belongs to another build")
+
+
+def retire(api, name, slot, ip):
+    hosts = registration(api, name)
+    if not hosts:
+        return
+    host, = hosts
+    require_build(host, slot)
+    interface, = host["interfaces"]
+    if interface["type"] != "1" or interface["main"] != "1":
+        raise ValueError("unexpected registration interface")
+    # Keep the host ID and history. A disabled interface must not reserve the
+    # released address or target a future tenant of the same IP.
+    retired = {"useip": "0", "ip": "", "dns": f"{name}.retired.invalid"}
+    if host["status"] == "1" and all(interface[key] == value for key, value in retired.items()):
+        return
+    if interface["ip"] != ip or interface["useip"] != "1" or host["status"] not in {"0", "1"}:
+        raise ValueError("monitoring registration changed before retirement")
+    if host["status"] == "0":
+        api.change("host.update", {"hostid": host["hostid"], "status": 1})
+    api.change("hostinterface.update", dict(retired, interfaceid=interface["interfaceid"]))
+    if not api.check:
+        current, = registration(api, name)
+        require_build(current, slot)
+        actual, = current["interfaces"]
+        if (current["hostid"] != host["hostid"] or current["status"] != "1"
+                or actual["interfaceid"] != interface["interfaceid"]
+                or any(actual[key] != value for key, value in retired.items())):
+            raise ValueError("monitoring retirement not confirmed")
+
+
 def enrollment(api, settings, name, ip):
-    hosts = api.call("host.get", {"filter": {"host": [name]}, "output": ["hostid", "host", "status",
-                      "tls_accept", "tls_connect"], "selectInterfaces": ["ip", "type", "main"]})
+    hosts = registration(api, name)
     psk = settings["psk"]
+    slot = settings.get("slot")
+    if slot and (name not in settings["senders"] or not re.fullmatch("[0-9a-f]{64}", psk)):
+        raise ValueError("unexpected build enrollment")
     if hosts:
         host, = hosts
         if (host["status"] != "0" or host["tls_accept"] != "2" or host["tls_connect"] != "2"
                 or not any(i["ip"] == ip and i["type"] == "1" and i["main"] == "1" for i in host["interfaces"])):
             raise ValueError("unexpected monitored identity")
+        if slot:
+            require_build(host, slot)
+        if psk:
+            hashes = [tag["value"] for tag in host["tags"] if tag["tag"] == "psk-sha256"]
+            if hashes != [hashlib.sha256(psk.encode()).hexdigest()]:
+                raise ValueError("monitoring key changed before resuming enrollment")
         return host["hostid"]
-    if not psk or not re.fullmatch("[0-9a-f]{64}", psk) or name not in settings["collectors"]:
+    if not psk or not re.fullmatch("[0-9a-f]{64}", psk) or (not slot and name not in settings["collectors"]):
         raise ValueError("expected an enrolled host")
     if api.call("hostinterface.get", {"filter": {"ip": [ip]}, "output": ["hostid"]}):
         raise ValueError("address already monitored")
@@ -55,12 +106,15 @@ def enrollment(api, settings, name, ip):
     templates = api.call("template.get", {"filter": {"name": settings["templates"]}, "output": ["templateid"]})
     if len(templates) != len(settings["templates"]):
         raise ValueError("missing monitoring template")
+    tags = [{"tag": "managed-by", "value": "provisioning"}, {"tag": "network", "value": settings["network"]},
+            {"tag": "psk-sha256", "value": hashlib.sha256(psk.encode()).hexdigest()}]
+    if slot:
+        tags.append({"tag": "daedalus-slot", "value": slot})
     result = api.change("host.create", {
         "host": name, "groups": [group], "templates": templates, "tls_accept": 2, "tls_connect": 2,
         "tls_psk_identity": f"provisioning/{name}", "tls_psk": psk,
         "interfaces": [{"type": 1, "main": 1, "useip": 1, "ip": ip, "dns": "", "port": "10050"}],
-        "tags": [{"tag": "managed-by", "value": "provisioning"}, {"tag": "network", "value": "infra"},
-                 {"tag": "psk-sha256", "value": hashlib.sha256(psk.encode()).hexdigest()}],
+        "tags": tags,
     })
     if result:
         return result["hostids"][0]
@@ -120,7 +174,9 @@ def checks(api, settings, name, hostid):
         units.append("vector-ingress.service")
     if name in settings["proxmox_readers"]:
         units.append("vector-proxmox.service")
-    for unit in units:
+    for unit in dict.fromkeys([*units, *settings.get("units", [])]):
+        if not re.fullmatch(r"[a-zA-Z0-9@_.-]+\.service", unit):
+            raise ValueError("invalid monitored unit")
         # Use the same names and keys as the standard service-units play.
         key = f"systemd.unit.info[{unit},ActiveState]"
         item(key, f"Service {unit} active state", "1")
@@ -225,17 +281,20 @@ def checks(api, settings, name, hostid):
 
 
 def main(settings):
-    if settings["psk"] and len(settings["hosts"]) != 1:
-        raise ValueError("enroll exactly one collector")
-    if settings["sync"] or settings["retire"]:
-        if len(settings["hosts"]) != 1 or next(iter(settings["hosts"])) not in settings["collectors"]:
-            raise ValueError("expected one collector")
     api = Session(settings)
     try:
-        for name, ip in settings["hosts"].items():
-            identifier = enrollment(api, settings, name, ip)
-            if identifier:
-                checks(api, settings, name, identifier)
+        if "retired_host" in settings:
+            retire(api, settings["retired_host"], settings["slot"], settings["retired_address"])
+        else:
+            if settings["psk"] and len(settings["hosts"]) != 1:
+                raise ValueError("enroll exactly one host")
+            if settings["sync"] or settings["retire"]:
+                if len(settings["hosts"]) != 1 or next(iter(settings["hosts"])) not in settings["collectors"]:
+                    raise ValueError("expected one collector")
+            for name, ip in settings["hosts"].items():
+                identifier = enrollment(api, settings, name, ip)
+                if identifier:
+                    checks(api, settings, name, identifier)
     finally:
         api.call("user.logout", [])
     print("changed" if api.changed else "unchanged")

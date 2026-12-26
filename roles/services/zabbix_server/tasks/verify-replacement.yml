@@ -23,7 +23,7 @@
         AND a.interfaceid = {{ zabbix_enrollment.stdout.split('|')[1] }}
         AND a.ip = '{{ hostvars[zabbix_replacement].ansible_host }}'
         AND ((i.key_ = 'agent.ping' AND i.type = 7) OR i.key_ = 'icmpping') AND i.status = 0
-        AND u.clock > {{ zabbix_activated.stdout }} AND u.value = 1
+        AND u.clock > {{ zabbix_activated.stdout }} AND u.clock <= EXTRACT(EPOCH FROM now()) AND u.value = 1
   register: zabbix_received
   changed_when: false
   until: zabbix_received.stdout == '2'

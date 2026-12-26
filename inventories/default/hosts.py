@@ -13,7 +13,7 @@ from inventories.default.assignments.zabbix import AGENT_CHILDREN
 from inventories.default.components import COMPONENTS
 from inventories.default.machines import ATLAS, FedoraLXC, Guest, Ubuntu, addresses
 from inventories.default.network import RESOLVERS
-from inventories.default.recipes import GROUP_ORDER, family
+from inventories.default.recipes import GROUP_ORDER, legacy_family
 from scripts.global_registry import Snapshot, read_inventory
 
 SNAPSHOT = "DAEDALUS_INVENTORY"
@@ -43,7 +43,8 @@ def describe(server, recipe):
     if isinstance(server, Guest):
         plan["vm"] = {
             "image": server.template.name, "cores": server.cores, "cpu_model": server.cpu_model,
-            "memory_mib": server.memory_mib, "disk_gib": server.disk_gib, "external_scsi1": server.external_scsi1,
+            "memory_mib": server.memory_mib, "disk_gib": server.disk_gib, "root_storage": server.storage,
+            "disks": [dict(path=d.path, storage=d.storage, size_gib=d.size_gib, retain=d.retain) for d in server.disks],
         }
         if server.controller:
             plan["apply"] = []
@@ -59,16 +60,25 @@ def host_entry(server, recipe):
         "registry_location": server.provider.location,
         "network_zone": server.zone,
         "network_zones": server.provider.zones,
-        "recipe_family": family(server.name),
+        "recipe_family": server.build_family or legacy_family(server.name),
         "recipe_components": list(recipe.components),
         "recipe_host_roles": recipe.host_roles,
     }
+    if server.build_id:
+        import shlex
+        from scripts.bootstrap import ssh_options
+        attrs["ansible_ssh_args"] = shlex.join(["-o", "ForwardAgent=no", "-o", "IdentitiesOnly=yes",
+                                                "-o", "IdentityAgent=none", *ssh_options(server.build_id)])
     if server.provider.resolvers != RESOLVERS:
         attrs["network_dns_resolver_hosts"] = list(server.provider.resolvers)
     if "vector-agent" in recipe.components:
         attrs["vector_receiver_port"] = receiver_port(server)
     if "vector-aggregator" in recipe.components:
-        attrs["vector_volume"] = server.external_scsi1
+        disk, = (item for item in server.disks if item.path == "/var/log/central")
+        attrs["vector_volume"] = disk.volume_id
+        attrs["vector_disk_serial"] = disk.serial
+        if disk.uuid:
+            attrs["vector_filesystem_uuid"] = disk.uuid
     groups = [server.zone, *recipe.groups(server)]
     if isinstance(server, Ubuntu):
         groups.extend(("os_ubuntu", "provider_proxmox", "platform_lxc" if server.lxc else "platform_vm"))
@@ -113,7 +123,7 @@ def inventory(members, devices, aliases):
 
     for group, order in GROUP_ORDER.items():
         priority = {key: index for index, key in enumerate(order)}
-        groups.get(group, []).sort(key=lambda name: priority.get(family(name), len(order)))
+        groups.get(group, []).sort(key=lambda name: priority.get(variables[name]["recipe_family"], len(order)))
 
     result = {group: {"hosts": members} for group, members in groups.items()}
     result["svc_zabbix_agent"]["children"] = AGENT_CHILDREN

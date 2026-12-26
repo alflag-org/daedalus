@@ -95,6 +95,16 @@ class SiteTests(TestCase):
             with self.assertRaisesRegex(ValueError, "unknown provider"):
                 members([replace(east_host, scope="unknown")], PROVIDERS)
 
+    def test_boot_options_follow_the_guest_storage_when_it_differs_from_the_image(self):
+        self.write_key()
+        provider = replace(self.provider, boot_disks={"fast": BootDisk(ssd=True), "bulk": BootDisk(discard=True)})
+        profile = vm(image=self.image.name, cores=2, memory_mib=2048, disk_gib=10, root_storage="bulk")
+        server = profile(Placement("worker01", "192.0.2.10", 111, scope="east"), provider)
+        resolvers = [(replace(s, provider=provider), r) for s, r in self.resolvers]
+        site = infrastructure([provider], [*resolvers, (server, self.daemon)], self.key, devices={})
+        machine = site.host(server.name)[1].vm
+        self.assertEqual((machine.storage, machine.boot_disk), ("bulk", BootDisk(discard=True)))
+
     def test_guest_projection_matches_inventory_and_excludes_key_material(self):
         key = self.write_key()
         site = infrastructure((self.provider,), self.selected, self.key, devices={})
@@ -347,5 +357,5 @@ class SiteTests(TestCase):
             read.return_value = replace(snapshot, placements=[replace(plan, mac="bc:24:11:78:90:ac")])
             with self.assertRaises(ConfigurationError):
                 source.container_allocation("power", target)
-            with patch("scripts.infrastructure.PLANNED", (plan,)), self.assertRaises(ConfigurationError):
+            with self.assertRaises(ConfigurationError):
                 build_host_operations("delete", plan.name)

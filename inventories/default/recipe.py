@@ -9,6 +9,7 @@ from inventories.default import assignments
 from inventories.default.assignments import Assignment
 from inventories.default.components import COMPONENTS
 from inventories.default.machines import Guest, Server, Ubuntu
+from inventories.default.naming import DEFAULT_TEMPLATE, check_template
 from inventories.default.placements import Placement
 from inventories.default.providers import Cluster, Hardware
 
@@ -17,6 +18,9 @@ from inventories.default.providers import Cluster, Hardware
 class Recipe(TalosRecipe):
     machine: Callable[[Placement, Cluster | Hardware], Server]
     assignments: tuple[Assignment, ...]
+    name_template: str = DEFAULT_TEMPLATE
+    serial_scope: str = "global"
+    operation: object | None = field(default=None, compare=False, repr=False)
     routes: dict[str, Route | HAProxyBinding] = field(default_factory=dict)
 
     @property
@@ -50,6 +54,7 @@ class Recipe(TalosRecipe):
         return {flag for item in self.assignments for flag in item.host_flags}
 
     def __post_init__(self):
+        check_template(self.name_template, self.serial_scope)
         if len(set(self.selectors)) != len(self.selectors):
             raise ValueError("duplicate service assignment")
         if not set(self.extra_groups) <= assignments.EXTRA_GROUPS:
@@ -66,6 +71,8 @@ class Recipe(TalosRecipe):
         # Reuse the manual convergence path under the caller's lifecycle lock.
         from commands.provision import converge
 
+        if self.operation:
+            self.operation.configuring(host)
         if converge(host.name, verified=host):
             raise OperationError("host configuration failed")
         for item in self.assignments:
@@ -73,9 +80,14 @@ class Recipe(TalosRecipe):
                 item.after_configure(host)
 
     def verify(self, host: VerifiedHost):
+        if self.operation:
+            self.operation.verifying(host)
         for item in self.assignments:
             if item.verify:
                 item.verify(host)
+        if self.operation:
+            from scripts.acceptance import verify
+            verify(host, self, readonly=self.operation.readonly)
 
     def check_placement(self, server):
         if isinstance(server, Ubuntu) and server.lxc and {"vm-swap", "qemu-guest-agent"}.intersection(self.components):

@@ -1,2 +1,3 @@
 ---
-vector_filesystem_uuid: fee0a60b-a55d-42db-99a3-9f3fa2489f08
+# Only the disk queue is mounted from /var/lib/vector on this collector.
+vector_data_dir: /var/log/central/.vector

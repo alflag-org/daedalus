@@ -32,6 +32,7 @@ COMPONENTS = {
     "systemd-resolved": Component("host", role="systemd_resolved"),
     "vector-agent": Component("services/vector-agent", "svc_vector_agent"),
     "vector-aggregator": Component("services/vector-aggregator", "svc_vector_aggregator", platforms=("vm",)),
+    "build-agent": Component("services/build-agent", "svc_zabbix_agent", platforms=("vm", "lxc")),
     "collector-monitoring": Component("services/collector-monitoring", "svc_zabbix_agent", platforms=("vm",)),
     "applications": Component("services/applications", "app_hosts"),
     "yomiage": Component("services/yomiage", "svc_yomiage", "yomiage", platforms=("vm", "ubuntu")),

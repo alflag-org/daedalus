@@ -26,6 +26,9 @@
                    | selectattr('log_archive_enabled') | map(attribute='inventory_hostname') | list }}"
       templates: "{{ hostvars[recipe_host].zabbix_monitor_templates if zabbix_vector_enroll | default(false) else [] }}"
       psk: "{{ (hostvars[recipe_host].vector_enrollment.content | b64decode | trim) if zabbix_vector_enroll | default(false) else '' }}"
+      slot: "{{ zabbix_vector_slot | default('') }}"
+      units: "{{ hostvars[recipe_host].zabbix_monitor_services if zabbix_vector_slot is defined else [] }}"
+      network: "{{ hostvars[recipe_host].network_zone if zabbix_vector_enroll | default(false) else '' }}"
       metrics: "{{ lookup('ansible.builtin.file', role_path ~ '/files/vector-metrics.js') }}"
   register: zabbix_vector_result
   changed_when: zabbix_vector_result.stdout == 'changed'

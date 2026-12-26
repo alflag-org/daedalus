@@ -1,0 +1,21 @@
+---
+- name: Verify the active collector buffer and data mount
+  ansible.builtin.import_tasks: buffer.yml
+  vars:
+    vector_require_buffer: true
+
+- name: Verify a fresh JSON Lines record without exporting log contents
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/python3
+      - -IB
+      - -c
+      - "{{ lookup('ansible.builtin.file', role_path ~ '/files/verify_delivery.py') }}"
+      - "{{ recipe_host }}"
+      - "{{ recipe_probe }}"
+      - "{{ build_receipt_clock.stdout }}"
+  register: vector_receipt
+  changed_when: false
+  until: vector_receipt.rc == 0
+  retries: 24
+  delay: 5

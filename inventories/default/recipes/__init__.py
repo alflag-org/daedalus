@@ -1,9 +1,12 @@
-"""Select a recipe by removing the numeric suffix of a registered host name."""
+"""Select by the registered family. Imported guests still use their original numbered names."""
 
+from dataclasses import replace
 import re
 
+from inventories.default import assignments
+
 from . import (
-    app, connector, control, dns_authoritative, dns_recursive, game_control,
+    app, check, connector, control, dns_authoritative, dns_recursive, game_control,
     game_node, log, monitor, mysql_shared, runner, workbench,
 )
 
@@ -16,6 +19,16 @@ RECIPES = {
     )
 }
 
+RECIPES.update({"check-vm": check.VM, "check-lxc": check.LXC})
+
+
+def build_recipe(recipe):
+    return replace(recipe, assignments=tuple(
+        assignments.ZABBIX_BUILD_AGENT if item is assignments.ZABBIX_RESTORED_AGENT else item
+        for item in recipe.assignments
+    ))
+
+
 # Keep Ansible batch order independent of membership. Unlisted families follow in inventory order.
 GROUP_ORDER = {
     "platform_lxc": ("runner", "dns-recursive", "dns-authoritative"),
@@ -24,7 +37,7 @@ GROUP_ORDER = {
 }
 
 
-def family(name):
+def legacy_family(name):
     match = re.fullmatch(r"(.+?)[0-9]+", name)
     return match[1] if match else None
 
@@ -32,16 +45,20 @@ def family(name):
 def members(placements, providers):
     by_family = {key: [] for key in RECIPES}
     for host in placements:
-        key = family(host.name)
+        key = host.build["family"] if host.build else legacy_family(host.name)
         if key not in by_family:
             raise ValueError("no recipe for the requested host family")
         by_family[key].append(host)
 
     result = []
     for key, hosts in by_family.items():
-        recipe = RECIPES[key]
         for host in sorted(hosts, key=lambda item: item.name):
+            recipe = build_recipe(RECIPES[key]) if host.build else RECIPES[key]
             server = recipe.machine(host, host.provider(providers))
+            if host.build:
+                root = "scsi0" if host.kind == "qemu" else "rootfs"
+                server = replace(server, build_id=host.build["id"], build_family=key,
+                                 root_volume=next((d["volume"] for d in host.build["disks"] if d["slot"] == root), None))
             recipe.check_placement(server)
             result.append((server, recipe))
     return result

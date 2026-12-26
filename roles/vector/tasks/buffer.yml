@@ -1,0 +1,45 @@
+---
+# A receiver refresh must never switch data_dir as a side effect of enrollment.
+- name: Require the OS buffer location and refuse implicit checkpoint migration
+  ansible.builtin.shell: |
+    set -euo pipefail
+    test ! -L "$DATA_DIR"
+    if test -e /etc/vector/vector.yaml; then
+        grep -Fxq "data_dir: $DATA_DIR" /etc/vector/vector.yaml
+        test -d "$DATA_DIR"
+    else
+        test "$REQUIRE_ACTIVE" = no
+        test ! -e /var/log/central/.vector
+    fi
+    case "$DATA_DIR" in
+      /var/lib/vector)
+        target="$DATA_DIR"
+        test -d "$target" || target=/var/lib
+        test ! -L "$DATA_DIR/buffer"
+        if test -e "$DATA_DIR/buffer"; then
+            target="$DATA_DIR/buffer"
+            test -d "$target"
+        fi
+        ;;
+      /var/log/central/.vector)
+        # The existing mount keeps the queue on the OS disk without moving checkpoints.
+        target="$DATA_DIR/buffer"
+        test "$(realpath -e "$target")" = "$target"
+        test "$(realpath -e /var/lib/vector/buffer)" = /var/lib/vector/buffer
+        mountpoint -q "$target"
+        test "$target" -ef /var/lib/vector/buffer
+        systemctl show vector.service --property=BindsTo --value |
+            grep -Fwq 'var-log-central-.vector-buffer.mount'
+        ;;
+      *) exit 1 ;;
+    esac
+    os_device="$(findmnt -nro MAJ:MIN --target /)"
+    test -n "$os_device"
+    test "$(findmnt -nro MAJ:MIN --target "$target")" = "$os_device"
+  args:
+    executable: /usr/bin/bash
+  environment:
+    DATA_DIR: "{{ vector_data_dir }}"
+    REQUIRE_ACTIVE: "{{ 'yes' if vector_require_buffer | default(false) else 'no' }}"
+  changed_when: false
+  check_mode: false

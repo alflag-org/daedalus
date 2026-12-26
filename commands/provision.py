@@ -286,14 +286,20 @@ def host_steps(host, target, verified, snapshot):
     if verified is not None:
         if (ubuntu or verified.name != host or verified.address != address
                 or verified.external_id != target.get("external_id")
+                or getattr(verified, "mac", None) != target.get("mac")
                 or (identity and str(UUID(verified.machine_id)) != identity)):
             raise ValueError("verified machine does not match the allocation")
         identity = verified.machine_id
     elif target["platform"] == "vm":
         identity = guest_uuid(host, snapshot)
 
-    return [component_inputs(batch, host, address, identity, ubuntu=ubuntu, mac=target.get("mac"))
-            for batch in batches(components)]
+    steps = []
+    for batch in batches(components):
+        item = component_inputs(batch, host, address, identity, ubuntu=ubuntu, mac=target.get("mac"))
+        if verified is not None and "build-agent" in batch:
+            item[2]["recipe_initial_build"] = "yes"
+        steps.append(item)
+    return steps
 
 
 def converge(*hosts, service=None, dry_run=False, verified=None):

@@ -65,11 +65,12 @@ under `$ATLAS_HOME/packages`.
 
 ## New guests
 
-Choose a [host family](inventories/default/recipes/) and declare the new
-[VM placement](docs/fedora.md#vm-allocation) or
-[LXC placement](docs/fedora.md#create-a-new-lxc). Registry supplies existing
-hosts. For LXC, publish the template first and verify SSH access before
-applying the family recipe with `provision HOST`.
+Use `host-ctl create FAMILY` for a [new VM or container](docs/fedora.md#build-a-vm-or-container)
+after configuring the allocation pool and any required serial floor.
+[Name templates](docs/fedora.md#choose-hostnames) apply only to new allocations.
+Inspect a family with `host-ctl status --family FAMILY` and resume a guest with
+`host-ctl create --host HOST`. Use individual names for power and retirement. `image-ctl status` lists
+pinned images and their consumers. Controller setup only checks startup.
 
 ## Configure a service or one member
 
@@ -82,9 +83,9 @@ provision --service dns-recursive --dry-run
 provision --service dns-recursive
 ```
 
-To find a [family recipe](inventories/default/recipes/), remove the trailing
-digits from the registered host name and replace hyphens with underscores.
-For example, `app01` and `app02` both use [app.py](inventories/default/recipes/app.py).
+Registry records the [recipe family](inventories/default/recipes/) for each new
+guest. Imported names such as `app01` still select [app.py](inventories/default/recipes/app.py)
+by their numeric suffix.
 The recipe lists machine settings and ordered [assignments](inventories/default/assignments/).
 Talos runs the [host lifecycle](https://github.com/alflag-org/talos/blob/master/docs/recipes.md#host-lifecycle) for managed VMs. Inspect `recipe_family`
 and `recipe_components` with `inventories/default/hosts.py --host app01`.
@@ -157,17 +158,6 @@ before running it. Removing a host from inventory does not destroy the machine.
 
 Review [network assignments in Global Registry](docs/fedora.md#global-registry)
 alongside the [family recipes](inventories/default/recipes/). Keep application settings in Ansible group and host variables.
-
-Use `host-ctl ACTION HOST` for a declared [Fedora host](docs/fedora.md).
-The Registry source and scope select the [provider](inventories/default/providers.py).
-The family recipe supplies assignments and initial membership.
-Use `image-ctl status` to inspect image placements and consumers. Publish a
-[shared LXC template](docs/fedora.md#shared-lxc-templates) with `image-ctl create IMAGE`
-before using `host-ctl create HOST` for a planned container. Inspect a
-[registered LXC](docs/fedora.md#operate-a-registered-lxc) with
-`host-ctl status HOST` before power operations or retirement. Mutating
-commands take effect immediately. Controller setup tests startup with
-`--help` and leaves guests and images unchanged.
 
 The [DNS guide](docs/dns.md) covers inventory-generated records, static records
 for unmanaged devices and services, optional reverse records, and DNS convergence.

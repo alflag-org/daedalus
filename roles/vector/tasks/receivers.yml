@@ -8,6 +8,11 @@
   changed_when: false
   check_mode: false
 
+- name: Verify the active collector buffer and data mount
+  ansible.builtin.import_tasks: buffer.yml
+  vars:
+    vector_require_buffer: true
+
 - name: Refresh the listener mappings and normalized pipeline
   ansible.builtin.import_tasks: pipeline.yml
   vars:

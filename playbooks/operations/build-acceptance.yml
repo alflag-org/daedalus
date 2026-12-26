@@ -1,0 +1,139 @@
+---
+- name: Bind evidence to the selected guest, monitoring server and collector
+  hosts: all
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Verify the expected receipt and monitoring endpoints
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - groups['svc_zabbix_server'] | length == 1
+          - ansible_play_hosts_all | sort == ([recipe_host, recipe_collector, groups['svc_zabbix_server'][0]] | unique | sort)
+          - recipe_collector in groups['svc_vector_aggregator']
+          - hostvars[recipe_collector].registry_location == hostvars[recipe_host].registry_location
+          - recipe_host in groups['svc_zabbix_agent']
+          - hostvars[recipe_host].ansible_host == recipe_address
+          - recipe_probe == 'heartbeat' or recipe_probe is match('^[0-9a-f]{32}$')
+          - ansible_connection | default('ssh') == 'ssh'
+          - ansible_host_key_checking | bool
+
+    - name: Check each guest against its declared OS and isolation
+      ansible.builtin.include_role:
+        name: foundation/host_identity  # noqa role-name[path]
+
+    - name: Require the selected VM UUID or container NIC
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.hostname == inventory_hostname
+          - ansible_host in ansible_facts.all_ipv4_addresses
+          - inventory_hostname != recipe_collector or ansible_facts.product_uuid | lower == recipe_collector_uuid
+          - "'svc_zabbix_server' not in group_names or ansible_facts.product_uuid | lower == recipe_monitor_uuid"
+          - >-
+            inventory_hostname != recipe_host or
+            ('platform_lxc' in group_names and recipe_lxc_mac == lxc_mac) or
+            ('platform_vm' in group_names and ansible_facts.product_uuid | lower == recipe_machine_id)
+
+- name: Establish the receipt boundary on the collector clock
+  hosts: "{{ recipe_collector | default('all') }}"
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Require the declared log filesystem
+      ansible.builtin.command:
+        argv: [findmnt, --mountpoint, /var/log/central, --source, "UUID={{ vector_filesystem_uuid }}"]
+      changed_when: false
+
+    - name: Read the collector clock
+      ansible.builtin.command: date +%s
+      changed_when: false
+      register: build_receipt_clock
+
+- name: Confirm the installed guest and its services
+  hosts: "{{ recipe_host | default('all') }}"
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Check each required system service
+      ansible.builtin.command:
+        argv: [systemctl, is-active, --quiet, "{{ item }}"]
+      changed_when: false
+      loop: [sshd.service, vector.service, zabbix-agent2.service]
+
+    - name: Verify the installed Atlas CLI under the operator account
+      ansible.builtin.command:
+        argv: ["{{ atlas_cli_bin }}", --help]
+      become: false
+      changed_when: false
+
+    # The pinned release checks the billing service before connecting to Discord.
+    - name: Verify Discord Ready in the current yomiage invocation
+      ansible.builtin.shell: |
+        set -euo pipefail
+        unit=application@yomiage.service
+        invocation="$(systemctl show -p InvocationID --value "$unit")"
+        [[ $invocation =~ ^[0-9a-f]{32}$ ]]
+        journalctl -b "_SYSTEMD_INVOCATION_ID=$invocation" -o cat --no-pager \
+          | awk '/bot is connected/ {ready=1} /failed to register commands on ready/ {failed=1} END {exit !ready || failed}'
+        systemctl is-active --quiet "$unit"
+        test "$invocation" = "$(systemctl show -p InvocationID --value "$unit")"
+      args:
+        executable: /usr/bin/bash
+      register: build_yomiage
+      changed_when: false
+      until: build_yomiage.rc == 0
+      retries: 24
+      delay: 5
+      when: "'yomiage' in recipe_components"
+
+    - name: Send a build-specific journal event
+      ansible.builtin.command:
+        argv: [systemd-cat, --identifier=daedalus-acceptance]
+        stdin: "{{ recipe_probe }}"
+      changed_when: false
+      when: recipe_probe != 'heartbeat'
+
+    - name: Read the agent PSK for a local match with the monitoring endpoint
+      ansible.builtin.slurp:
+        src: /etc/zabbix/agent2.psk
+      register: vector_enrollment
+      no_log: true
+
+- name: Confirm persisted delivery for this guest
+  hosts: "{{ recipe_collector | default('all') }}"
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Match the collector receipt to the selected sender and time window
+      ansible.builtin.include_role:
+        name: vector
+        tasks_from: delivery
+
+- name: Verify fresh measurements and exact agent identity
+  hosts: svc_zabbix_server
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Enroll only the new guest with its existing local PSK
+      when:
+        - recipe_probe != 'heartbeat'
+        - "'build-agent' in hostvars[recipe_host].recipe_components"
+      block:
+        - name: Admit this source address to the active listener
+          ansible.builtin.include_role:
+            name: services/zabbix_server  # noqa role-name[path]
+            tasks_from: ingress
+
+        - name: Register the single agent on the monitoring server
+          ansible.builtin.include_role:
+            name: services/zabbix_api  # noqa role-name[path]
+            tasks_from: vector
+          vars:
+            zabbix_vector_hosts: ["{{ recipe_host }}"]
+            zabbix_vector_enroll: true
+            zabbix_vector_slot: "{{ recipe_slot }}"
+
+    - name: Check the PSK and new encrypted measurements on this host ID
+      ansible.builtin.include_role:
+        name: services/zabbix_server  # noqa role-name[path]
+        tasks_from: verify-collector

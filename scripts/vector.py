@@ -67,7 +67,8 @@ def register_sender(host):
 
     snapshot = read_inventory()
     target = read_targets([host.name], "vector-agent", snapshot=snapshot)[host.name]
-    if (target["address"], target.get("external_id")) != (host.address, host.external_id):
+    if (target["address"], target.get("external_id"), target.get("mac")) != (
+            host.address, host.external_id, host.mac):
         raise OperationError("unexpected sender allocation")
     server, = (member for member, _ in snapshot.members if member.name == host.name)
     sync_sender(snapshot, server)

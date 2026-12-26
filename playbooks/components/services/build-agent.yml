@@ -1,0 +1,38 @@
+---
+- name: Maintain the active agent on a Registry build
+  hosts: svc_zabbix_agent
+  gather_facts: true
+  tasks:
+    - name: Require the verified guest and a single enrollment endpoint
+      ansible.builtin.assert:
+        that:
+          - recipe_component == 'build-agent'
+          - "'build-agent' in recipe_components"
+          - ansible_play_hosts_all == [recipe_host]
+          - ansible_host == recipe_address
+          - groups['svc_zabbix_server'] | length == 1
+
+    - name: Prepare a unique credential only during initial enrollment
+      ansible.builtin.include_role:
+        name: services/zabbix_agent  # noqa role-name[path]
+        tasks_from: initial-key
+      when: recipe_initial_build | default('') == 'yes'
+
+    - name: Require the local PSK and configure the encrypted agent
+      ansible.builtin.include_role:
+        name: services/zabbix_agent  # noqa role-name[path]
+        tasks_from: fedora-server
+
+    - name: Expose the selected DNS statistics to the active agent
+      ansible.builtin.include_role:
+        name: services/zabbix_agent  # noqa role-name[path]
+        tasks_from: dns
+      when: zabbix_dns_statistics | default('') in ['unbound', 'nsd']
+
+    - name: Start the active agent
+      ansible.builtin.systemd_service:
+        name: zabbix-agent2
+        state: started
+        enabled: true
+        daemon_reload: true
+      when: not ansible_check_mode

@@ -47,6 +47,8 @@ def select(name, hostvars, groups, members, service=None):
         collector_for(server, members)
     if isinstance(server, FedoraLXC):
         result["mac"] = server.mac
+        if server.generation:
+            result["external_id"] = slot_for(server)
     elif isinstance(server, Guest):
         result["external_id"] = slot_for(server)
     elif isinstance(server, Physical):
