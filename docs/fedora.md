@@ -100,16 +100,18 @@ dependencies together. Keep existing agents, SSH pins and image receipts.
 Complete older pending operations before switching writers. Do not run a
 controller that predates build visibility rules against active builds.
 
-Select an approved, inclusive address range for each scope and zone in
-[build policy](../inventories/default/builds.py). Exclude fixed addresses,
-DHCP and staging networks. For a numbered template, set `minimum_serial` to
-the highest number already issued in that scope, including retired guests.
+Assign each [family policy](../inventories/default/builds.py) an approved,
+inclusive address range within its provider and zone. The default zone is
+`infra`. Families share a pool only when explicitly configured to do so.
+Exclude fixed addresses, DHCP and staging networks. For a numbered template,
+set `minimum_serial` to the highest number already issued in that scope,
+including retired guests.
 Use zero for a new sequence. A template without a serial needs only the pool.
 An isolated lab network could use the following policy.
 
 ```python
-POOLS = {("lab", "infra"): ("192.0.2.80", "192.0.2.99")}
-FAMILIES = {"check-vm": Policy("qemu", scope="lab", minimum_serial=0)}
+lab_pool = ("192.0.2.80", "192.0.2.99")
+FAMILIES = {"check-vm": Policy("qemu", scope="lab", minimum_serial=0, pool=lab_pool)}
 ```
 
 A policy needs a matching family recipe, provider, registered hypervisor

@@ -16,7 +16,7 @@ from atlas_core.secrets import load_provider
 import talos
 
 from inventories.default import naming
-from inventories.default.builds import FAMILIES, POOLS
+from inventories.default.builds import FAMILIES
 from inventories.default.machines import GROUP_NAMES, Guest
 from inventories.default.network import network
 from inventories.default.placements import Placement, STAGING
@@ -85,12 +85,12 @@ def sample(key, policy, recipe):
 
 def proposal(api, key, policy, recipe, preview):
     numbered = "{serial" in recipe.name_template
-    if (numbered and policy.minimum_serial is None) or (policy.scope, policy.zone) not in POOLS:
+    if (numbered and policy.minimum_serial is None) or policy.pool is None:
         raise talos.ConfigurationError("review the automatic address pool and any serial floor in builds.py")
     snapshot = read_inventory()
     provider = snapshot.providers["proxmox", policy.scope]
     acceptance.preflight(recipe, snapshot, location=provider.location)
-    start, end = POOLS[policy.scope, policy.zone]
+    start, end = policy.pool
     prefix = network(provider.zones, policy.zone, start)
     require(prefix == network(provider.zones, policy.zone, end) and IPv4Address(start) <= IPv4Address(end),
             "invalid automatic address range")
