@@ -3,7 +3,7 @@
 from . import app, dns, gameap, mysql, runner, vector, zabbix
 from .base import Assignment
 from .dns import DNS_AUTHORITATIVE, DNS_RECURSIVE
-from .gameap import GAMEAP_DAEMON_INSTALL_ONLY, GAMEAP_PANEL_GROUP
+from .gameap import GAMEAP_DAEMON, GAMEAP_DAEMON_INSTALL_ONLY, GAMEAP_PANEL
 from .mysql import MYSQL_ROUTER_GROUP, MYSQL_SHARED_GROUPS
 from .runner import GITHUB_RUNNER
 from .vector import VECTOR_AGENT, VECTOR_AGGREGATOR
@@ -25,7 +25,7 @@ WORKBENCH_GROUP = Assignment("workbench", groups=("svc_workbench",))
 
 # Only explicit playbook groups may be assigned independently of their components.
 EXTRA_GROUPS = {
-    group for item in (CLOUDFLARE_SSH_GROUP, GAMEAP_PANEL_GROUP, MYSQL_ROUTER_GROUP, MYSQL_SHARED_GROUPS, WORKBENCH_GROUP)
+    group for item in (CLOUDFLARE_SSH_GROUP, MYSQL_ROUTER_GROUP, MYSQL_SHARED_GROUPS, WORKBENCH_GROUP)
     for group in item.groups
 }
 

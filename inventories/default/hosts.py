@@ -73,6 +73,10 @@ def host_entry(server, recipe):
         attrs["network_dns_resolver_hosts"] = list(server.provider.resolvers)
     if "vector-agent" in recipe.components:
         attrs["vector_receiver_port"] = receiver_port(server)
+    if "gameap-daemon" in recipe.components and isinstance(server, Guest):
+        for disk in server.disks:
+            if disk.path == "/srv/gameap" and disk.uuid:
+                attrs["services_gameap_daemon_data_uuid"] = disk.uuid
     if "vector-aggregator" in recipe.components:
         disk, = (item for item in server.disks if item.path == "/var/log/central")
         attrs["vector_volume"] = disk.volume_id

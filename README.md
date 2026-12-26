@@ -124,7 +124,7 @@ Verify service behavior after applying.
 [Fedora recipes](docs/fedora.md) use the deployed Talos allocation. Existing
 Ubuntu hosts use their inventory assignments, including the enrolled agent.
 Routine runs leave controller setup, Atlas Cluster, shared MySQL and Router
-operations, GameAP Panel, enrollment and resource retirement to their explicit
+operations, GameAP enrollment and resource retirement to their explicit
 playbooks. For example, `--service mysql-shared` prepares the hosts and
 restores their existing agents. Use the [database workflow](docs/mysql-platform.md)
 to configure the ReplicaSet.
