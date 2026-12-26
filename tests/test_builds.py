@@ -10,8 +10,9 @@ from unittest import TestCase
 from unittest.mock import patch
 from uuid import uuid4
 
-from talos import OperationError, VerifiedHost
+from talos import ConfigurationError, OperationError, VerifiedHost
 
+from inventories.default.builds import Policy
 from inventories.default.hosts import host_entry
 from inventories.default.placements import Placement
 from inventories.default.providers import PROVIDERS
@@ -32,6 +33,11 @@ class BuildTests(TestCase):
                                 zones={"infra": dict(cidr="192.0.2.0/24", gateway="192.0.2.1", vlan_id=123)})
         self.key = self.home / "operator.pub"
         self.key.write_text(host_key(b"x"))
+
+    def test_fixed_name_requires_its_own_family_pool(self):
+        recipe = replace(RECIPES["check-lxc"], name_template="fixed")
+        with self.assertRaisesRegex(ConfigurationError, "address pool"):
+            builds.proposal(None, "fixed", Policy("lxc"), recipe, "fixed")
 
     def test_both_drivers_use_the_same_reserved_machine_on_resume(self):
         for key, kind, name in (("check-vm", "qemu", "app100"), ("check-lxc", "lxc", "ci-west"),
