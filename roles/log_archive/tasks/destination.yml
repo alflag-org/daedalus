@@ -7,7 +7,6 @@
       - log_archive_host is match('^[a-z0-9][a-z0-9.-]+$')
       - log_archive_root is match('^(/[a-zA-Z0-9_-]+)+$')
       - log_archive_host_key is match('^ssh-ed25519 [A-Za-z0-9+/=]+$')
-      - log_archive_retention_days | int >= 1
 
 - name: Install the dedicated SSH key from the explicit archive operation
   ansible.builtin.copy:
@@ -39,12 +38,11 @@
     group: vector
     mode: "0640"
 
-- name: Set the enrolled destination and retention
+- name: Set the enrolled destination
   ansible.builtin.copy:
     content: |
       ARCHIVE_TARGET={{ log_archive_user }}@{{ log_archive_host }}
       ARCHIVE_ROOT={{ log_archive_root }}/{{ registry_location }}
-      RETENTION_DAYS={{ log_archive_retention_days }}
     dest: /etc/vector/archive.env
     owner: root
     group: root
