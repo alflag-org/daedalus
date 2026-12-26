@@ -16,7 +16,7 @@
       ansible.builtin.include_role:
         name: services/zabbix_agent  # noqa role-name[path]
         tasks_from: initial-key
-      when: recipe_initial_build | default('') == 'yes'
+      when: recipe_initial_build | default('') == 'enroll'
 
     - name: Require the local PSK and configure the encrypted agent
       ansible.builtin.include_role:

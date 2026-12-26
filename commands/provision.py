@@ -297,7 +297,7 @@ def host_steps(host, target, verified, snapshot):
     for batch in batches(components):
         item = component_inputs(batch, host, address, identity, ubuntu=ubuntu, mac=target.get("mac"))
         if verified is not None and "build-agent" in batch:
-            item[2]["recipe_initial_build"] = "yes"
+            item[2]["recipe_initial_build"] = "enroll"
         steps.append(item)
     return steps
 
