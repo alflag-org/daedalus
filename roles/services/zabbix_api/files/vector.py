@@ -67,9 +67,12 @@ def retire(api, name, slot, ip):
         return
     if interface["ip"] != ip or interface["useip"] != "1" or host["status"] not in {"0", "1"}:
         raise ValueError("monitoring registration changed before retirement")
-    if host["status"] == "0":
-        api.change("host.update", {"hostid": host["hostid"], "status": 1})
-    api.change("hostinterface.update", dict(retired, interfaceid=interface["interfaceid"]))
+    # Zabbix 8 replaces the entire interface list on host.update. The single
+    # interface checked above must keep its ID.
+    api.change("host.update", {
+        "hostid": host["hostid"], "status": 1,
+        "interfaces": [dict(retired, interfaceid=interface["interfaceid"])],
+    })
     if not api.check:
         current, = registration(api, name)
         require_build(current, slot)

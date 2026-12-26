@@ -89,23 +89,34 @@ class Monitor:
         return [self.host]
 
     def change(self, method, params):
+        assert method == "host.update" and params["hostid"] == self.host["hostid"]
+        interface, = params["interfaces"]
+        assert interface["interfaceid"] == self.host["interfaces"][0]["interfaceid"]
         self.changes.append(method)
-        if method == "host.update":
-            self.host["status"] = str(params["status"])
-        elif method == "hostinterface.update":
-            self.host["interfaces"][0].update(params)
-        else:
-            raise AssertionError("unexpected monitoring mutation")
+        self.host["status"] = str(params["status"])
+        self.host["interfaces"][0].update(interface)
 
 
 class RetirementTest(TestCase):
-    def test_incomplete_retirement_preserves_host_id_and_releases_ip(self):
+    def test_retirement_disables_monitoring_and_releases_ip_in_one_update(self):
+        for status in ("0", "1"):
+            with self.subTest(status=status):
+                api = Monitor()
+                api.host["status"] = status
+                for _ in range(2):
+                    retire(api, "guest", "lab/n/123", "192.0.2.3")
+                self.assertEqual(api.changes, ["host.update"])
+                self.assertEqual(api.host["status"], "1")
+                interface, = api.host["interfaces"]
+                self.assertEqual((interface["useip"], interface["ip"], interface["dns"]),
+                                 ("0", "", "guest.retired.invalid"))
+
+    def test_retirement_refuses_to_replace_additional_interfaces(self):
         api = Monitor()
-        api.host["status"] = "1"
-        for _ in range(2):
+        api.host["interfaces"].append({"interfaceid": "3"})
+        with self.assertRaises(ValueError):
             retire(api, "guest", "lab/n/123", "192.0.2.3")
-        self.assertEqual(api.changes, ["hostinterface.update"])
-        self.assertEqual(api.host["interfaces"][0]["ip"], "")
+        self.assertEqual(api.changes, [])
 
     def test_foreign_slot_or_key_never_adopts_an_existing_registration(self):
         api = Monitor()
