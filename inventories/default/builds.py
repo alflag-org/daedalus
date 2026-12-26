@@ -18,9 +18,11 @@ FAMILIES = {
     "log": Policy("qemu"),
     "dns-recursive": Policy("lxc"),
     "dns-authoritative": Policy("lxc"),
-    "check-vm": Policy("qemu", minimum_serial=0),
-    "check-lxc": Policy("lxc", minimum_serial=0),
+    "check-vm": Policy("qemu", zone="dmz", minimum_serial=0),
+    "check-lxc": Policy("lxc", zone="dmz", minimum_serial=0),
 }
 
 # (provider scope, zone) -> inclusive IPv4 range within the Registry prefix.
-POOLS: dict[tuple[str, str], tuple[str, str]] = {}
+POOLS: dict[tuple[str, str], tuple[str, str]] = {
+    ("kng01-pve", "dmz"): ("10.10.30.231", "10.10.30.232"),
+}
