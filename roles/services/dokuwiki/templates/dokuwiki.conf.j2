@@ -1,11 +1,19 @@
-<VirtualHost 127.0.0.1:80>
+Listen {{ ansible_host }}:80
+<VirtualHost 127.0.0.1:80 {{ ansible_host }}:80>
     ServerName {{ services_dokuwiki_hostname }}
     DocumentRoot /srv/dokuwiki/site
+    SetEnvIf X-Forwarded-Proto "^https$" HTTPS=on
+
+    <Location "/">
+        <RequireAll>
+            Require ip 127.0.0.1 {{ groups['svc_connector'] | map('extract', hostvars, 'ansible_host') | join(' ') }}
+            Require expr "req('Host') == '{{ services_dokuwiki_hostname }}'"
+        </RequireAll>
+    </Location>
 
     <Directory /srv/dokuwiki/site>
         Options FollowSymLinks
         AllowOverride None
-        Require expr "req('Host') == '{{ services_dokuwiki_hostname }}'"
 
         RewriteEngine On
         RewriteRule (^|/)\. - [F]

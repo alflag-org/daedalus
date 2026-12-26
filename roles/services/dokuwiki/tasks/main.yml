@@ -54,7 +54,7 @@
       check_mode: false
       changed_when: false
 
-    - name: Keep the dedicated Apache listener local during acceptance
+    - name: Keep the default Apache listener on loopback for local acceptance
       ansible.builtin.lineinfile:
         path: /etc/httpd/conf/httpd.conf
         regexp: '^Listen (?:127\.0\.0\.1:)?80$'
