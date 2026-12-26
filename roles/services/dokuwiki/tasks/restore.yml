@@ -61,20 +61,6 @@
         group: apache
         mode: "u=rwX,g=rX,o="
 
-    - name: Repair PHP syntax in the bundled Discord Notifier translations
-      ansible.builtin.replace:
-        path: "{{ services_dokuwiki_stage.path }}/site/lib/plugins/discordnotifier/lang/{{ item.lang }}/settings.php"
-        regexp: "{{ item.pattern }}"
-        replace: "{{ item.replacement }}"
-        validate: php -l %s
-      loop:
-        - lang: zh
-          pattern: '[“”]'
-          replacement: '"'
-        - lang: hu
-          pattern: '^(\$lang\[''notify_edit_minor''\] = ".*")$'
-          replacement: '\1;'
-
     - name: Allow PHP to update the restored wiki data and configuration
       ansible.builtin.file:
         path: "{{ services_dokuwiki_stage.path }}/site/{{ item }}"
