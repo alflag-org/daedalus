@@ -21,7 +21,7 @@ configuration, and installed code on subsequent runs. Back up that volume
 independently. Changing the archive does not upgrade a running site.
 
 Build acceptance uses the wiki hostname against the guest's loopback listener.
-Keep external traffic off the guest until the content and permissions have
-been checked. Publishing requires an explicit listener change, an origin
-reachable from the public tunnel, and a DNS record for that tunnel. Verify the
-public hostname separately before retiring the source.
+Apache also accepts requests for that hostname from the inventory's tunnel
+connectors. Check the restored content and permissions through the connectors
+before pointing the public hostname at the tunnel. Verify the public hostname
+separately before retiring the source.
