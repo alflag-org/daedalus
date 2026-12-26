@@ -49,7 +49,7 @@
         path: "{{ services_dokuwiki_stage.path }}/site"
         state: directory
         mode: "0750"
-        group: apache
+        group: dokuwiki
 
     - name: Restore the application and its history without stale runtime caches
       ansible.builtin.unarchive:
@@ -58,18 +58,8 @@
         remote_src: true
         exclude: ["./data/cache/*", "./data/locks/*", "./data/tmp/*"]
         owner: root
-        group: apache
+        group: dokuwiki
         mode: "u=rwX,g=rX,o="
-
-    - name: Allow PHP to update the restored wiki data and configuration
-      ansible.builtin.file:
-        path: "{{ services_dokuwiki_stage.path }}/site/{{ item }}"
-        state: directory
-        recurse: true
-        owner: apache
-        group: apache
-        mode: "u=rwX,g=rX,o="
-      loop: [data, conf]
 
     - name: Publish the complete site without replacing another directory
       ansible.builtin.command:
