@@ -17,6 +17,7 @@ class Policy:
 CHECK_POOL = ("10.10.20.231", "10.10.20.232")
 FAMILIES = {
     "app": Policy("qemu"),
+    "web-mcplay": Policy("lxc", minimum_serial=0),
     "log": Policy("qemu"),
     "dns-recursive": Policy("lxc"),
     "dns-authoritative": Policy("lxc"),

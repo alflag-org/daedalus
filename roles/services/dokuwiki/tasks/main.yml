@@ -1,0 +1,89 @@
+---
+- name: Require the retained wiki mount before touching the site
+  ansible.builtin.command: mountpoint -q /srv/dokuwiki
+  check_mode: false
+  changed_when: false
+
+- name: Inspect the site without following a replacement symlink
+  ansible.builtin.stat:
+    path: /srv/dokuwiki/site
+  register: services_dokuwiki_site
+  failed_when: services_dokuwiki_site.stat.exists and not services_dokuwiki_site.stat.isdir
+
+- name: Install Apache and the PHP runtime for the wiki
+  ansible.builtin.dnf5:
+    name:
+      - httpd
+      - php-cli
+      - php-fpm
+      - php-gd
+      - php-intl
+      - php-mbstring
+      - php-opcache
+      - php-pecl-zip
+      - php-xml
+      - tar
+      - gzip
+    state: present
+
+- name: Require the PHP version validated with this wiki before import
+  ansible.builtin.command:
+    argv: [php, -r, 'exit(PHP_MAJOR_VERSION === 8 && PHP_MINOR_VERSION === 5 ? 0 : 1);']
+  when: not ansible_check_mode or services_dokuwiki_site.stat.exists
+  check_mode: false
+  changed_when: false
+
+- name: Initialize the wiki on an empty volume
+  ansible.builtin.include_tasks: restore.yml
+  when: not services_dokuwiki_site.stat.exists
+
+- name: Configure the installed site
+  when: not ansible_check_mode or services_dokuwiki_site.stat.exists
+  block:
+    - name: Refuse to serve an incomplete wiki
+      ansible.builtin.command:
+        argv: [test, -s, "/srv/dokuwiki/site/{{ item }}"]
+      loop:
+        - doku.php
+        - conf/local.php
+        - conf/acl.auth.php
+        - conf/users.auth.php
+        - data/pages/start.txt
+        - lib/tpl/bootstrap3/main.php
+        - lib/plugins/xbr/renderer.php
+      check_mode: false
+      changed_when: false
+
+    - name: Keep the dedicated Apache listener local during acceptance
+      ansible.builtin.lineinfile:
+        path: /etc/httpd/conf/httpd.conf
+        regexp: '^Listen (?:127\.0\.0\.1:)?80$'
+        line: Listen 127.0.0.1:80
+      register: services_dokuwiki_listener
+
+    - name: Configure the wiki virtual host and URL rewriting
+      ansible.builtin.template:
+        src: dokuwiki.conf.j2
+        dest: /etc/httpd/conf.d/dokuwiki.conf
+        owner: root
+        group: root
+        mode: "0644"
+      register: services_dokuwiki_vhost
+
+    - name: Validate the complete service configurations before activation
+      ansible.builtin.command: "{{ item }}"
+      loop: [php-fpm -t, httpd -t]
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Start PHP-FPM
+      ansible.builtin.systemd_service:
+        name: php-fpm
+        enabled: true
+        state: started
+
+    - name: Activate the wiki virtual host
+      ansible.builtin.systemd_service:
+        name: httpd
+        enabled: true
+        state: "{{ 'restarted' if services_dokuwiki_listener.changed or services_dokuwiki_vhost.changed else 'started' }}"

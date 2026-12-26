@@ -29,6 +29,9 @@ def check_services(recipe, members, *, location, target=None):
     if workload == {"yomiage", "applications"}:
         if any("yomiage" in item.components for _, item in peers):
             raise ConfigurationError("another host already owns the yomiage Discord bot")
+    elif workload == {"dokuwiki"}:
+        if any("dokuwiki" in item.components for _, item in peers):
+            raise ConfigurationError("another host already owns the wiki")
     elif workload == {"dns-recursive"}:
         if not any("dns-authoritative" in item.components for _, item in peers):
             raise ConfigurationError("no DNS authoritative peer for the resolver")

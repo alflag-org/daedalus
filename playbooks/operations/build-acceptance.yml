@@ -66,6 +66,24 @@
       become: false
       changed_when: false
 
+    - name: Require the rendered wiki start page through Apache and PHP-FPM
+      ansible.builtin.uri:
+        url: http://127.0.0.1/start
+        headers:
+          Host: "{{ services_dokuwiki_hostname }}"
+        use_proxy: false
+        follow_redirects: none
+        return_content: true
+      register: build_wiki
+      failed_when: >-
+        build_wiki.status != 200 or
+        ('[' ~ services_dokuwiki_title ~ ']</title>') not in build_wiki.content or
+        'name="generator" content="DokuWiki"' not in build_wiki.content or
+        'data-page-id="start"' not in build_wiki.content or
+        'id="dokuwiki__content"' not in build_wiki.content
+      no_log: true
+      when: "'dokuwiki' in recipe_components"
+
     # The pinned release checks the billing service before connecting to Discord.
     - name: Verify Discord Ready in the current yomiage invocation
       ansible.builtin.shell: |
