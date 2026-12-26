@@ -15,7 +15,7 @@ vector_agents: >-
      | selectattr('registry_location', 'equalto', registry_location)
      | map(attribute='inventory_hostname') | sort }}
 vector_issuer: "{{ groups['control_plane_nodes'] | first }}"
-vector_data_dir: "{{ '/var/log/central/.vector' if vector_aggregator else '/var/lib/vector' }}"
+vector_data_dir: /var/lib/vector
 vector_buffer_bytes: "{{ 4294967296 if vector_aggregator else 536870912 }}"
 vector_syslog_sources: {}
 vector_file_logs: []

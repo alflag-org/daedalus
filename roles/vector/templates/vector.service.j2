@@ -25,7 +25,7 @@ TimeoutStopSec=90
 NoNewPrivileges=yes
 ProtectHome=yes
 ProtectSystem=strict
-ReadWritePaths={{ '/var/log/central' if vector_aggregator else '/var/lib/vector' }}
+ReadWritePaths={{ vector_data_dir }}{{ ' /var/log/central' if vector_aggregator else '' }}
 {% if vector_aggregator %}
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE

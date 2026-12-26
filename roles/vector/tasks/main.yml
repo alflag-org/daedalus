@@ -6,6 +6,10 @@
   ansible.builtin.include_tasks: storage.yml
   when: vector_aggregator
 
+- name: Check the collector buffer location before preparing the destination
+  ansible.builtin.include_tasks: buffer.yml
+  when: vector_aggregator
+
 - name: Install Vector
   ansible.builtin.import_tasks: install.yml
 
