@@ -40,7 +40,9 @@
 - name: Require an externally managed data mount when no disk is declared
   ansible.builtin.assert:
     that:
-      - "'/srv/gameap' in (ansible_facts.mounts | map(attribute='mount') | list)"
+      - >-
+        services_gameap_daemon_data_uuid in (ansible_facts.mounts | selectattr('mount', 'equalto', '/srv/gameap')
+        | map(attribute='uuid') | list)
   when: not services_gameap_daemon_install_only and services_gameap_daemon_data_device | length == 0
 
 - name: Install Daemon prerequisites
@@ -90,6 +92,25 @@
     - {path: /srv/gameap/servers, owner: root}
     - {path: /srv/gameap/steamcmd, owner: gameap}
   when: not ansible_check_mode and not services_gameap_daemon_install_only
+
+- name: Create isolated game service accounts
+  ansible.builtin.user:
+    name: "mc-{{ item }}"
+    group: gameap
+    home: "/srv/gameap/servers/{{ item }}"
+    create_home: false
+    shell: /usr/sbin/nologin
+    system: true
+  loop: "{{ services_gameap_daemon_server_users | default([]) }}"
+  when: not services_gameap_daemon_install_only
+
+- name: Install the Java runtimes used by the game servers
+  ansible.builtin.include_tasks: java.yml
+  loop: "{{ services_gameap_daemon_java_releases | default([]) }}"
+  loop_control:
+    loop_var: runtime
+    label: "{{ runtime.directory }}"
+  when: not services_gameap_daemon_install_only
 
 - name: Install pinned Daemon release
   ansible.builtin.include_tasks: release.yml

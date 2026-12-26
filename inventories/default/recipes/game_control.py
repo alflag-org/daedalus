@@ -1,7 +1,7 @@
 from inventories.default.assignments import (
     ATLAS_HOST,
     AUTOMATIC_UPDATES,
-    GAMEAP_PANEL_GROUP,
+    GAMEAP_PANEL,
     OPERATOR,
     OS_BASE,
     QEMU_GUEST_AGENT,
@@ -22,8 +22,7 @@ RECIPE = Recipe(
         ATLAS_HOST,
         SSH_SERVER,
         VECTOR_AGENT,
-
-        GAMEAP_PANEL_GROUP,
+        GAMEAP_PANEL,
         ZABBIX_RESTORED_AGENT,
     ),
 )

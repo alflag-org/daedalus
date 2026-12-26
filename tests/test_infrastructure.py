@@ -251,9 +251,9 @@ class SiteTests(TestCase):
                 guest = replace(self.guest, address=addr)
                 inventory((*self.resolvers, (guest, self.daemon)), devices={"switch": "192.0.2.4"}, aliases={})
 
-    def test_group_only_service_does_not_schedule_panel_or_enrollment(self):
-        panel = Recipe(machine=self.profile, assignments=(OS_BASE, assignments.GAMEAP_PANEL_GROUP, assignments.ZABBIX_RESTORED_AGENT))
-        self.assertEqual(panel.components_for("gameap-panel"), ("os-base", "restored-agent"))
+    def test_panel_selection_includes_the_panel_without_daemon_enrollment(self):
+        panel = Recipe(machine=self.profile, assignments=(OS_BASE, assignments.GAMEAP_PANEL, assignments.ZABBIX_RESTORED_AGENT))
+        self.assertEqual(panel.components_for("gameap-panel"), ("os-base", "gameap-panel", "restored-agent"))
         mixed = replace(panel, assignments=(
             OS_BASE, Assignment("worker", ("applications",)), *panel.assignments[1:], assignments.CLOUDFLARE_SSH_GROUP,
         ))
@@ -261,9 +261,9 @@ class SiteTests(TestCase):
         self.assertEqual(mixed.components_for("gameap-panel"), panel.components)
         plan = describe(self.guest, mixed)
         self.assertEqual([step["component"] for step in plan["apply"]], list(mixed.components))
-        self.assertEqual([item["service"] for item in plan["groups_only"]], ["gameap-panel", None])
+        self.assertEqual([item["service"] for item in plan["groups_only"]], [None])
         self.assertEqual([step["component"] for step in plan["apply"] if step["service"] is None],
-                         list(panel.components))
+                         ["os-base", "restored-agent"])
         data = inventory((*self.resolvers, (self.guest, panel)), devices={}, aliases={})
         self.assertEqual(data["svc_gameap_panel"]["hosts"], ["worker"])
         self.assertEqual(data["svc_zabbix_restored"]["hosts"], ["worker"])
@@ -273,7 +273,7 @@ class SiteTests(TestCase):
                                  "svc_gameap_panel", "svc_zabbix_agent", "svc_zabbix_restored"])
         groups = {"all": ["worker"], "default": ["worker"]}
         self.assertEqual(select("worker", {"worker": host}, groups, ((self.guest, panel),))["components"],
-                         ["os-base", "restored-agent"])
+                         ["os-base", "gameap-panel", "restored-agent"])
         with self.assertRaisesRegex(ValueError, "GameAP installation"):
             select("worker", {"worker": dict(host, services_gameap_daemon_install_only=True)},
                    groups, ((self.guest, panel),))
@@ -324,7 +324,7 @@ class SiteTests(TestCase):
 
     def test_incompatible_assignments_are_rejected_before_build(self):
         with self.assertRaises(ValueError):
-            replace(self.daemon, assignments=(OS_BASE, assignments.GAMEAP_DAEMON_INSTALL_ONLY, assignments.GAMEAP_PANEL_GROUP)).check_placement(self.guest)
+            replace(self.daemon, assignments=(OS_BASE, assignments.GAMEAP_DAEMON_INSTALL_ONLY, assignments.GAMEAP_PANEL)).check_placement(self.guest)
         with self.assertRaises(ValueError):
             replace(self.daemon, routes={"game": Route("traffic")})
         with self.assertRaises(ConfigurationError):

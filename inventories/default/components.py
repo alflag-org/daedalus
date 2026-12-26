@@ -49,7 +49,7 @@ COMPONENTS = {
     "zabbix-server": Component("services/zabbix-server", "svc_zabbix_server", "zabbix-server", platforms=("vm", "ubuntu")),
     "zabbix-recovery": Component("services/zabbix-recovery", "svc_zabbix_recovery", platforms=("vm",)),
     "nginx": Component("nginx", "web_hosts", platforms=("ubuntu",)),
-    "gameap-panel": Component("services/gameap", "svc_gameap_panel", "gameap-panel", platforms=("ubuntu",)),
+    "gameap-panel": Component("services/gameap", "svc_gameap_panel", "gameap-panel", platforms=("vm", "ubuntu")),
 }
 
 

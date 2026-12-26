@@ -7,9 +7,10 @@ data volume through the [service roles](../roles/services/).
 
 ## Prepare a new Fedora VM
 
-The [game-node recipe](../inventories/default/recipes/game_node.py) installs
-the Daemon in standby without creating game
-directories, starting the service or contacting the Panel.
+The [game-node recipe](../inventories/default/recipes/game_node.py) ties the
+imported node to its retained game volume. Provisioning verifies the mounted
+filesystem before preparing directories. The Daemon stays inactive until
+enrollment.
 
 Verify the [Fedora template placement](fedora.md#image-lifecycle) and resolve
 any existing guest with the same name before creation. For an enrolled replacement,
@@ -17,13 +18,10 @@ follow the [agent replacement procedure](zabbix.md#replace-an-enrolled-fedora-vm
 before convergence.
 
 [Update the controller checkouts](../README.md#set-up-and-update-the-controller)
-before preparing the registered guest. Automatic family creation is disabled until enrollment and Panel checks are available.
-Attach the data disk separately and record its exact Proxmox volume ID in
-the external disk definition for this guest. Mount the verified volume at `/srv/gameap`
-outside the role. Remove the installation-only flag from the
-[Daemon assignment](../inventories/default/assignments/gameap.py), pull the updated
-recipe on the controller and run `provision` for this host before enrollment. Talos refuses
-deletion while the external volume is declared.
+before preparing the registered guest. Automatic family creation is disabled.
+For a new node, attach its own disk and record the volume ID, serial and
+filesystem UUID for that guest. Mount the verified volume at `/srv/gameap`
+before provisioning. Talos refuses deletion while the external volume is declared.
 
 ## Enrollment
 

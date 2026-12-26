@@ -1,0 +1,34 @@
+---
+- name: Check for the installed Java runtime
+  ansible.builtin.stat:
+    path: "/opt/{{ runtime.directory }}/bin/java"
+  register: services_gameap_daemon_java_binary
+
+- name: Report the required runtime
+  ansible.builtin.debug:
+    msg: "{{ runtime.directory }} would be installed."
+  changed_when: true
+  when: ansible_check_mode and not services_gameap_daemon_java_binary.stat.exists
+
+- name: Install the pinned Java runtime
+  when: not ansible_check_mode and not services_gameap_daemon_java_binary.stat.exists
+  block:
+    - name: Download the verified runtime archive
+      ansible.builtin.get_url:
+        url: "{{ runtime.url }}"
+        checksum: "{{ runtime.checksum }}"
+        dest: "/var/cache/{{ runtime.directory }}.tar.gz"
+        mode: "0600"
+
+    - name: Extract the runtime into its own versioned directory
+      ansible.builtin.unarchive:
+        src: "/var/cache/{{ runtime.directory }}.tar.gz"
+        dest: /opt
+        owner: root
+        group: root
+        remote_src: true
+
+    - name: Check the installed runtime
+      ansible.builtin.command:
+        argv: ["/opt/{{ runtime.directory }}/bin/java", -version]
+      changed_when: false

@@ -19,7 +19,9 @@
           - not (services_gameap_daemon_install_only | default(false))
           - groups.get('svc_gameap_panel', []) | length == 1
           - inventory_hostname not in groups['svc_gameap_panel']
-          - "'/srv/gameap' in (ansible_facts.mounts | map(attribute='mount') | list)"
+          - >-
+            services_gameap_daemon_data_uuid in (ansible_facts.mounts | selectattr('mount', 'equalto', '/srv/gameap')
+            | map(attribute='uuid') | list)
 
     - name: Inspect existing enrollment state
       ansible.builtin.stat:
