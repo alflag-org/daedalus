@@ -284,7 +284,7 @@ class Operation:
         if not self.row["disks"]:
             self.update("CONFIGURING", disks=evidence(self.server, host))
         self.step = "ssh"
-        establish_key(self, pve)
+        establish_key(self, pve, host)
         self.step = "storage"
         prepare(self, host)
 
