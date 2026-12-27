@@ -1,0 +1,23 @@
+---
+- name: Require the retained data volume before creating Valkey files
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.distribution == 'Fedora'
+      - >-
+        valkey_volume_uuid in (ansible_facts.mounts | selectattr('mount', 'equalto', valkey_volume)
+        | map(attribute='uuid') | list)
+
+- name: Install Valkey and its local credential and SELinux tools
+  ansible.builtin.dnf:
+    name: [valkey, openssl, python3-policycoreutils]
+    state: present
+
+- name: Inspect the packaged server before configuring a fresh installation in check mode
+  ansible.builtin.stat:
+    path: /usr/bin/valkey-server
+  register: valkey_server
+  when: ansible_check_mode
+
+- name: Configure the installed server
+  ansible.builtin.include_tasks: configure.yml
+  when: not ansible_check_mode or valkey_server.stat.exists

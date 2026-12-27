@@ -54,6 +54,12 @@ Preserve existing Panel data and encryption keys during upgrades. Inspect a
 partially initialized database instead of recreating it automatically. Service
 convergence does not replace backup and restore verification.
 
+RedisChat on Hub and Vanilla shares a local [Valkey service](../roles/services/valkey/).
+Daedalus generates the local password on first installation. Configure both
+plugins through GameAP and keep the password in the protected backup alongside
+the retained game volume. Restore the password before converging a replacement
+node with existing chat data.
+
 Use [inventory](../inventories/) and the service roles for current deployment
 values, credential requirements, and validation behavior. Keep diagnostic logs
 local and redact credentials before sharing them.

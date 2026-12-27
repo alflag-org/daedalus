@@ -20,6 +20,7 @@ SSH_SERVER = Assignment(components=("ssh-server",))
 SYSTEMD_RESOLVED = Assignment(components=("systemd-resolved",))
 
 CONNECTOR = Assignment("connector", ("connector",))
+VALKEY = Assignment("valkey", ("valkey",))
 CLOUDFLARE_SSH_GROUP = Assignment(groups=("cloudflare_ssh_targets",))
 WORKBENCH_GROUP = Assignment("workbench", groups=("svc_workbench",))
 

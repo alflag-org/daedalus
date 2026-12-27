@@ -15,6 +15,7 @@ zabbix_service_units_by_group:
   mysql_router_clients: [mysqlrouter.service]
   svc_gameap_panel: [gameap.service]
   svc_gameap_daemon: [gameap-daemon.service]
+  svc_valkey: [valkey.service]
 zabbix_monitor_services: >-
   {{ (zabbix_service_units_by_group | dict2items | selectattr('key', 'in', group_names)
       | map(attribute='value') | flatten)

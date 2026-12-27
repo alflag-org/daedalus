@@ -7,6 +7,7 @@ from inventories.default.assignments import (
     OS_BASE,
     QEMU_GUEST_AGENT,
     SSH_SERVER,
+    VALKEY,
     VECTOR_AGENT,
     ZABBIX_RESTORED_AGENT,
 )
@@ -37,6 +38,7 @@ RECIPE = Recipe(
         VECTOR_AGENT,
         MYSQL_ROUTER_GROUP,
         GAMEAP_DAEMON,
+        VALKEY,
         ZABBIX_RESTORED_AGENT,
     ),
 )
