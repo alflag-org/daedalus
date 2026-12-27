@@ -14,6 +14,20 @@
       - policy | regex_findall('(?im)^\s*log_group\s*=\s*(\S+)') in [['root'], ['vector-audit']]
       - policy | regex_findall('(?im)^\s*write_logs\s*=\s*(\S+)') | map('lower') | list == ['yes']
 
+- name: Inspect the audit log directory without following links
+  ansible.builtin.stat:
+    path: /var/log/audit
+    get_checksum: false
+    get_mime: false
+  register: vector_audit_directory
+
+- name: Preserve the root-owned audit directory and custom reader groups
+  ansible.builtin.assert:
+    that:
+      - vector_audit_directory.stat.isdir | default(false)
+      - vector_audit_directory.stat.uid == 0
+      - vector_audit_directory.stat.gr_name | default('') in ['root', 'vector-audit']
+
 - name: Inspect the current audit file without reading any events
   ansible.builtin.stat:
     path: /var/log/audit/audit.log
@@ -55,6 +69,16 @@
   when:
     - not ansible_check_mode
     - vector_audit_policy.changed or vector_audit_file.stat.gr_name != 'vector-audit'
+
+# Fedora tmpfiles can reset the directory to 0700 while the log still has the right group.
+- name: Allow the audit reader group to reach the log after a directory reset
+  ansible.builtin.file:
+    path: /var/log/audit
+    state: directory
+    follow: false
+    group: vector-audit
+    mode: "0750"
+  when: not ansible_check_mode or not vector_audit_group.changed
 
 - name: Require the service identity to be able to read the active log
   ansible.builtin.command:
