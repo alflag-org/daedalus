@@ -93,6 +93,10 @@
     - {path: /srv/gameap/steamcmd, owner: gameap}
   when: not ansible_check_mode and not services_gameap_daemon_install_only
 
+- name: Prepare the systemd console on the game volume
+  ansible.builtin.include_tasks: console.yml
+  when: not services_gameap_daemon_install_only and ansible_facts.distribution == 'Fedora'
+
 - name: Create isolated game service accounts
   ansible.builtin.user:
     name: "mc-{{ item }}"

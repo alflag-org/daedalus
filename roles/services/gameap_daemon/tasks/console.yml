@@ -1,0 +1,42 @@
+---
+- name: Install SELinux file context management
+  ansible.builtin.dnf:
+    name: python3-policycoreutils
+    state: present
+  register: services_gameap_daemon_selinux_tools
+
+# PID 1 opens the console files before starting Java as the game user.
+- name: Keep the log and FIFO labels when systemd recreates console files
+  community.general.sefcontext:
+    target: "{{ item.target }}"
+    ftype: "{{ item.ftype }}"
+    setype: "{{ item.setype }}"
+  loop:
+    - target: '/srv/gameap/\.systemd-services(/[^/]+\.log)?'
+      ftype: a
+      setype: var_log_t
+    - target: '/srv/gameap/\.systemd-services/[^/]+\.stdin'
+      ftype: p
+      setype: init_var_run_t
+  when: not ansible_check_mode or not services_gameap_daemon_selinux_tools.changed
+
+# The socket units create world-writable FIFOs. Only the root Daemon and
+# systemd need to open them by path. Games inherit their file descriptors.
+- name: Keep other game users out of the console directory
+  ansible.builtin.file:
+    path: /srv/gameap/.systemd-services
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+    setype: var_log_t
+    follow: false
+  register: services_gameap_daemon_console_dir
+
+- name: Apply the mappings to existing console files
+  ansible.builtin.command:
+    cmd: restorecon -Rv {{ '-n' if ansible_check_mode else '' }} /srv/gameap/.systemd-services
+  register: services_gameap_daemon_relabel
+  changed_when: services_gameap_daemon_relabel.stdout | length > 0
+  check_mode: false
+  when: not ansible_check_mode or not services_gameap_daemon_console_dir.changed
