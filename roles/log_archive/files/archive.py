@@ -1,7 +1,7 @@
 #!/usr/bin/python3
-"""Archive closed UTC hours. An unavailable or conflicting NAS never authorizes removal."""
+"""Copy closed UTC hours; automatic archival never removes local logs."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 import errno
 import gzip
 import hashlib
@@ -80,7 +80,7 @@ class Destination:
         """)
 
 
-def archive(source, relative, state, destination, cutoff):
+def archive(source, relative, state, destination):
     record = state / relative.with_suffix(".json")
     record.parent.mkdir(parents=True, exist_ok=True)
     old = {}
@@ -91,7 +91,7 @@ def archive(source, relative, state, destination, cutoff):
             raise ValueError("invalid archive record")
     info = source.stat()
     identity = fingerprint(info)
-    if old.get("identity") == identity and info.st_mtime >= cutoff:
+    if old.get("identity") == identity:
         return
     with tempfile.TemporaryDirectory(dir=state) as work:
         compressed = Path(work) / "hour.gz"
@@ -105,13 +105,8 @@ def archive(source, relative, state, destination, cutoff):
             name = relative.with_suffix(suffix)
             destination.transfer(compressed, name, digest)
             old = {"sha256": raw_hash, "gzip_sha256": digest, "object": str(name)}
-        # Remember the exact snapshot that reached the NAS even if the source
-        # changed in flight. The next run must choose a distinct version.
-        publish(record, dict(old, identity=identity))
-        if fingerprint(source.stat()) != identity:
-            raise RuntimeError("hour changed during upload")
-        if info.st_mtime < cutoff:
-            # Check the remote object again before retiring the local copy.
+        else:
+            # Metadata changed but bytes did not. Recheck the stored copy.
             name = Path(old["object"])
             if (name.parent != relative.parent or name.name not in
                     (relative.name + ".gz", relative.stem + f".{raw_hash}.jsonl.gz")):
@@ -121,9 +116,12 @@ def archive(source, relative, state, destination, cutoff):
             destination.command(f"cd {destination.root}/{name.parent}; "
                                 f"printf '%s  %s\n' {digest} {name.name} | cmp - {name.name}.sha256; "
                                 f"sha256sum -c {name.name}.sha256 >/dev/null")
-            if fingerprint(source.stat()) != identity:
-                raise RuntimeError("hour changed during retirement")
-            source.unlink()
+        # Remember the verified snapshot even if the source changed in flight.
+        # The next run must choose a distinct version.
+        publish(record, dict(old, identity=identity))
+        if fingerprint(source.stat()) != identity:
+            raise RuntimeError("hour changed during upload")
+        # An open writer can append after the final stat; never unlink.
 
 
 def shared_failure(error):
@@ -137,11 +135,10 @@ def shared_failure(error):
     return isinstance(error, subprocess.TimeoutExpired)
 
 
-def archive_hours(destination, days):
+def archive_hours(destination):
     state = ROOT / ".archive"
     state.mkdir(mode=0o700, exist_ok=True)
     now = datetime.now(UTC)
-    cutoff = (now - timedelta(days=days)).timestamp()
     closed = now.replace(minute=0, second=0, microsecond=0)
     oldest = STATUS / "oldest"
     failed = 0
@@ -162,7 +159,7 @@ def archive_hours(destination, days):
                 raise ValueError("unexpected archive source")
             if hour >= closed or source.stat().st_mtime > now.timestamp() - 300:
                 continue
-            archive(source, relative, state, destination, cutoff)
+            archive(source, relative, state, destination)
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
             failed += 1
             detail = type(error).__name__
@@ -177,7 +174,7 @@ def archive_hours(destination, days):
             continue
         latest[match[2]] = timestamp
     # Rebuild the latest completed UTC hour from local receipts on retries.
-    # Retiring old files must never roll a sender's successful hour backwards.
+    # Retrying older files must never roll a sender's successful hour backwards.
     for sender, timestamp in latest.items():
         marker = STATUS / f"{sender}.last"
         try:
@@ -197,10 +194,9 @@ def archive_hours(destination, days):
 
 
 def main():
-    days = int(os.environ["RETENTION_DAYS"])
-    if days < 1 or not ROOT.is_mount():
-        raise ValueError("missing log mount or invalid retention")
-    archive_hours(Destination(), days)
+    if not ROOT.is_mount():
+        raise ValueError("missing log mount")
+    archive_hours(Destination())
 
 
 if __name__ == "__main__":

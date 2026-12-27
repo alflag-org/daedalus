@@ -32,17 +32,62 @@ class ArchiveTests(unittest.TestCase):
     def command(self, script):
         raise OSError("NAS unavailable")
 
-    def test_unverified_retirement_preserves_log(self):
+    def test_failed_transfer_preserves_log_without_record(self):
+        self.transfer = lambda *args: self.command("")
         with self.assertRaises(OSError):
-            archive(self.source, self.relative, self.state, self, float("inf"))
+            archive(self.source, self.relative, self.state, self)
         self.assertEqual(self.source.read_bytes(), b"first\n")
+        self.assertFalse((self.state / self.relative.with_suffix(".json")).exists())
 
     def test_late_append_preserves_first_object(self):
-        archive(self.source, self.relative, self.state, self, 0)
+        archive(self.source, self.relative, self.state, self)
         self.source.write_bytes(b"first\nlate\n")
-        archive(self.source, self.relative, self.state, self, 0)
-        archive(self.source, self.relative, self.state, self, 0)
+        archive(self.source, self.relative, self.state, self)
+        archive(self.source, self.relative, self.state, self)
         self.assertEqual(list(self.objects.values()), [b"first\n", b"first\nlate\n"])
+
+    def test_append_after_final_stat_is_preserved_and_archived(self):
+        self.command = lambda script: None
+        fingerprint = job.fingerprint
+        calls = 0
+
+        def append_after_stat(info):
+            nonlocal calls
+            identity = fingerprint(info)
+            calls += 1
+            if calls == 3:
+                with self.source.open("ab") as writer:
+                    writer.write(b"late\n")
+            return identity
+
+        with patch.object(job, "fingerprint", append_after_stat):
+            archive(self.source, self.relative, self.state, self)
+        self.assertEqual(calls, 3)
+        self.assertEqual(self.source.read_bytes(), b"first\nlate\n")
+        self.assertEqual(list(self.objects.values()), [b"first\n"])
+        archive(self.source, self.relative, self.state, self)
+        self.assertEqual(list(self.objects.values()), [b"first\n", b"first\nlate\n"])
+        self.assertEqual(self.source.read_bytes(), b"first\nlate\n")
+
+    def test_metadata_change_requires_successful_verification(self):
+        archive(self.source, self.relative, self.state, self)
+        record = self.state / self.relative.with_suffix(".json")
+        prior = record.read_bytes()
+        info = self.source.stat()
+        os.utime(self.source, ns=(info.st_atime_ns, info.st_mtime_ns + 2_000_000_000))
+        with self.assertRaises(OSError):
+            archive(self.source, self.relative, self.state, self)
+        self.assertEqual(record.read_bytes(), prior)
+        self.assertEqual(self.source.read_bytes(), b"first\n")
+        self.command = lambda script: None
+        archive(self.source, self.relative, self.state, self)
+        self.assertNotEqual(record.read_bytes(), prior)
+        self.assertEqual(len(self.objects), 1)
+
+    def test_verified_copy_preserves_log(self):
+        self.command = lambda script: None
+        archive(self.source, self.relative, self.state, self)
+        self.assertEqual(self.source.read_bytes(), b"first\n")
 
     def test_change_during_transfer_preserves_both_versions(self):
         original = self.transfer
@@ -53,10 +98,10 @@ class ArchiveTests(unittest.TestCase):
 
         self.transfer = transfer
         with self.assertRaises(RuntimeError):
-            archive(self.source, self.relative, self.state, self, float("inf"))
+            archive(self.source, self.relative, self.state, self)
         self.assertTrue(self.source.exists())
         self.transfer = original
-        archive(self.source, self.relative, self.state, self, 0)
+        archive(self.source, self.relative, self.state, self)
         self.assertEqual(list(self.objects.values()), [b"first\n", b"changed\n"])
 
     def _hours(self):
@@ -80,7 +125,7 @@ class ArchiveTests(unittest.TestCase):
 
         self.transfer = transfer
         with self.assertRaises(RuntimeError):
-            job.archive_hours(self, 7)
+            job.archive_hours(self)
         self.assertEqual(list(self.objects), ["2026/01/01/app03/07.jsonl.gz"])
         self.assertFalse((self.state / "success").exists())
         self.assertFalse((self.state / "app01.last").exists())
@@ -88,7 +133,7 @@ class ArchiveTests(unittest.TestCase):
         marker = self.state / "app03.last"
         marker.write_text("corrupt")
         self.transfer = original
-        job.archive_hours(self, 7)
+        job.archive_hours(self)
         self.assertEqual(len(self.objects), 3)
         self.assertEqual(int(marker.read_text()), datetime(2026, 1, 1, 7, tzinfo=UTC).timestamp())
         self.assertTrue((self.state / "success").exists())
@@ -104,6 +149,6 @@ class ArchiveTests(unittest.TestCase):
 
         self.transfer = transfer
         with self.assertRaises(RuntimeError):
-            job.archive_hours(self, 7)
+            job.archive_hours(self)
         self.assertEqual(calls, [Path("2026/01/01/app02/02.jsonl.gz")])
         self.assertFalse((self.state / "success").exists())
