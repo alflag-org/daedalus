@@ -96,6 +96,8 @@
     name: components/mysql_server
   vars:
     mysql_server_local_bootstrap_users: "{{ mysql_replicaset_bootstrap_users }}"
+    # Apply application accounts once, after identifying the ReplicaSet primary.
+    mysql_server_users: []
 
 - name: Converge the InnoDB ReplicaSet  # noqa role-name[path]
   ansible.builtin.include_role:
