@@ -9,6 +9,7 @@ run = """
 python -m venv .venv
 .venv/bin/python -m pip install --requirement requirements-dev.txt
 .venv/bin/ansible-galaxy collection install \
+  --offline \
   --requirements-file collections/requirements.yml \
   --collections-path collections
 """
@@ -19,7 +20,7 @@ run = """
 actionlint
 .venv/bin/yamllint .
 # Syntax checks run offline, without Registry credentials.
-ANSIBLE_INVENTORY="$PWD/tests/lint.ini" PATH="$PWD/.venv/bin:$PATH" ansible-lint playbooks roles
+ANSIBLE_INVENTORY="$PWD/tests/lint.ini" PATH="$PWD/.venv/bin:$PATH" ansible-lint --offline playbooks roles
 """
 
 [tasks.test]

@@ -145,6 +145,7 @@
               - "{{ atlas_home }}/environments/python/daedalus/bin/ansible-galaxy"
               - collection
               - install
+              - --offline
               - --requirements-file
               - collections/requirements.yml
               - --collections-path
