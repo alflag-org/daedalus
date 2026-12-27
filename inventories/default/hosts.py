@@ -24,7 +24,6 @@ def describe(server, recipe):
     plan = {
         "platform": server.platform,
         "zone": server.zone,
-        "host_flags": sorted(recipe.host_flags),
         "apply": [
             {
                 "component": step,
@@ -54,7 +53,6 @@ def describe(server, recipe):
 
 def host_entry(server, recipe):
     attrs = {
-        **dict.fromkeys(recipe.host_flags, True),
         "ansible_host": server.address,
         "provider_alias": server.provider.alias,
         "registry_location": server.provider.location,

@@ -34,7 +34,7 @@ class SiteTests(TestCase):
             provider=self.provider, template=self.image, vmid=111, cores=2, memory_mib=2048, disk_gib=10,
         )
         self.profile = vm(image=self.image.name, cores=2, memory_mib=2048, disk_gib=10)
-        self.daemon = Recipe(machine=self.profile, assignments=(OS_BASE, assignments.GAMEAP_DAEMON_INSTALL_ONLY,))
+        self.daemon = Recipe(machine=self.profile, assignments=(OS_BASE, assignments.GAMEAP_DAEMON,))
         self.resolvers = tuple(
             (Ubuntu(name=name, address=f"192.0.2.{i}", zone="infra", provider=self.provider,
                     vmid=200 + i, lxc=True), Recipe(machine=ubuntu, assignments=(OS_BASE,)))
@@ -116,11 +116,9 @@ class SiteTests(TestCase):
         self.assertEqual((target.address, target.vm.vmid), (attrs["ansible_host"], attrs["proxmox_vmid"]))
         self.assertEqual((target.vm.address, target.vm.gateway), ("192.0.2.10/24", "192.0.2.1"))
         self.assertEqual(target.vm.dns, ("192.0.2.2", "192.0.2.3"))
-        self.assertTrue(attrs["services_gameap_daemon_install_only"])
         plan = describe(self.guest, self.daemon)
         self.assertEqual(plan["vm"]["cores"], target.vm.cores)
         self.assertEqual(plan["apply"][1]["group"], "svc_gameap_daemon")
-        self.assertTrue(all(attrs[flag] for flag in plan["host_flags"]))
         self.assertNotIn(key, str(data))
         self.assertNotIn("worker", data["os_ubuntu"]["hosts"])
 
@@ -274,9 +272,6 @@ class SiteTests(TestCase):
         groups = {"all": ["worker"], "default": ["worker"]}
         self.assertEqual(select("worker", {"worker": host}, groups, ((self.guest, panel),))["components"],
                          ["os-base", "gameap-panel", "restored-agent"])
-        with self.assertRaisesRegex(ValueError, "GameAP installation"):
-            select("worker", {"worker": dict(host, services_gameap_daemon_install_only=True)},
-                   groups, ((self.guest, panel),))
         with self.assertRaises(ValueError):
             replace(panel, assignments=(*panel.assignments, assignments.ZABBIX_MANAGED_AGENT))
 
@@ -324,9 +319,7 @@ class SiteTests(TestCase):
 
     def test_incompatible_assignments_are_rejected_before_build(self):
         with self.assertRaises(ValueError):
-            replace(self.daemon, assignments=(OS_BASE, assignments.GAMEAP_DAEMON_INSTALL_ONLY, assignments.GAMEAP_PANEL)).check_placement(self.guest)
-        with self.assertRaises(ValueError):
-            replace(self.daemon, routes={"game": Route("traffic")})
+            replace(self.daemon, assignments=(OS_BASE, assignments.GAMEAP_DAEMON, assignments.GAMEAP_PANEL)).check_placement(self.guest)
         with self.assertRaises(ConfigurationError):
             infrastructure((), self.selected, self.key, devices={})
 

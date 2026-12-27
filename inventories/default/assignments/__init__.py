@@ -1,9 +1,10 @@
 """Reusable assignments and checks across all items on a host."""
 
-from . import app, dns, gameap, mysql, runner, vector, zabbix
+from . import dns, gameap, mysql, runner, vector, zabbix
+from .app import check_variables
 from .base import Assignment
 from .dns import DNS_AUTHORITATIVE, DNS_RECURSIVE
-from .gameap import GAMEAP_DAEMON, GAMEAP_DAEMON_INSTALL_ONLY, GAMEAP_PANEL
+from .gameap import GAMEAP_DAEMON, GAMEAP_PANEL
 from .mysql import MYSQL_ROUTER_GROUP, MYSQL_SHARED_GROUPS
 from .runner import GITHUB_RUNNER
 from .vector import VECTOR_AGENT, VECTOR_AGGREGATOR
@@ -36,7 +37,6 @@ def check_assignment(recipe):
     dns.check_assignment(recipe)
     runner.check_assignment(recipe)
     zabbix.check_assignment(recipe)
-    gameap.check_assignment(recipe)
 
 
 def check_placement(recipe, server):
@@ -45,8 +45,3 @@ def check_placement(recipe, server):
     if server.platform != "ubuntu":
         zabbix.check_placement(recipe, server)
         mysql.check_placement(recipe, server)
-
-
-def check_variables(recipe, host):
-    app.check_variables(recipe, host)
-    gameap.check_variables(recipe, host)

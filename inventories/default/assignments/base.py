@@ -18,8 +18,6 @@ class Assignment:
     name: str | None = None
     components: tuple[str, ...] = ()
     groups: tuple[str, ...] = ()
-    # A co-located service cannot turn off another service's safety flag.
-    host_flags: tuple[str, ...] = ()
     after_configure: Callable[[VerifiedHost], None] | None = None
     before_release: Callable[["Recipe", "Guest | FedoraLXC"], None] | None = None
     verify: Callable[[VerifiedHost], None] | None = None
