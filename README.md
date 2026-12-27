@@ -161,8 +161,8 @@ Removing an assignment retains deployed resources; retire them explicitly throug
 resource cleanup. The [yomiage guide](docs/yomiage.md) covers its configuration
 and operational prerequisites.
 
-The [MCPlayNetwork wiki guide](docs/dokuwiki.md) covers the private restore
-archive and local acceptance before connecting a public route.
+The [MCPlayNetwork wiki guide](docs/dokuwiki.md) covers the retained site,
+extension updates and checks before connecting a public route.
 
 The [database guide](docs/mysql-platform.md) explains topology and recovery
 considerations. The [cleanup playbook](playbooks/operations/resource-cleanup.yml)
