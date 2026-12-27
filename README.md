@@ -22,8 +22,13 @@ mise run setup
 mise run check
 ```
 
-CI uses the same setup and validation tasks. Unit tests cover custom program logic
-with synthetic data. Verify Ansible changes and deployed behavior separately.
+CI uses the same setup and validation tasks. Setup fetches collections from
+GitHub at the commits pinned in [collections/requirements.yml](collections/requirements.yml).
+Ansible resolves dependencies locally without contacting the Galaxy API.
+When updating a collection, include its transitive dependencies in the same file.
+
+Unit tests cover custom program logic with synthetic data. Verify Ansible
+changes and deployed behavior separately.
 Activate `.venv` before invoking Ansible tools directly so the
 [dynamic inventory](inventories/default/hosts.py) uses the project interpreter.
 Configure Registry access before running `ansible-inventory --graph`. It reads
