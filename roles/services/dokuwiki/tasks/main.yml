@@ -54,6 +54,17 @@
       check_mode: false
       changed_when: false
 
+    - name: Allow the extension manager to install and update plugins and templates
+      ansible.builtin.file:
+        path: "/srv/dokuwiki/site/lib/{{ item }}"
+        state: directory
+        recurse: true
+        follow: false
+        owner: apache
+        group: apache
+        mode: "u=rwX,g=rX,o="
+      loop: [plugins, tpl]
+
     - name: Keep the default Apache listener on loopback for local acceptance
       ansible.builtin.lineinfile:
         path: /etc/httpd/conf/httpd.conf
