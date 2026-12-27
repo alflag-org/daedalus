@@ -4,14 +4,17 @@
   check_mode: false
   changed_when: false
 
-- name: Require an existing wiki directory on the retained volume
+- name: Require the wiki and template directories on the retained volume
   ansible.builtin.stat:
-    path: /srv/dokuwiki/site
+    path: "{{ item }}"
     follow: false
     get_checksum: false
     get_mime: false
-  register: services_dokuwiki_site
-  failed_when: not (services_dokuwiki_site.stat.isdir | default(false))
+  loop:
+    - /srv/dokuwiki/site
+    - /srv/dokuwiki/site/lib/tpl
+  register: services_dokuwiki_directory
+  failed_when: not (services_dokuwiki_directory.stat.isdir | default(false))
 
 - name: Require a complete wiki before changing the host
   ansible.builtin.stat:
@@ -25,7 +28,6 @@
     - conf/acl.auth.php
     - conf/users.auth.php
     - data/pages/start.txt
-    - lib/tpl/bootstrap3/main.php
     - lib/plugins/xbr/renderer.php
   register: services_dokuwiki_file
   failed_when: >-
@@ -144,25 +146,13 @@
         mode: "0644"
       register: services_dokuwiki_frontend
 
-    - name: Validate both service configurations before switching the listener
+    - name: Validate PHP-FPM and Caddy before activation
       ansible.builtin.command: "{{ item }}"
       loop:
         - php-fpm -t
         - runuser -u caddy -- caddy validate --config /etc/caddy/Caddyfile
       changed_when: false
       when: not ansible_check_mode
-
-    - name: Check for the previous Apache service on this dedicated host
-      ansible.builtin.stat:
-        path: /usr/lib/systemd/system/httpd.service
-      register: services_dokuwiki_httpd
-
-    - name: Release the wiki listener before activating Caddy
-      ansible.builtin.systemd_service:
-        name: httpd
-        state: stopped
-        enabled: false
-      when: services_dokuwiki_httpd.stat.exists
 
     - name: Activate the PHP-FPM socket
       ansible.builtin.systemd_service:
@@ -175,15 +165,3 @@
         name: caddy
         enabled: true
         state: "{{ 'restarted' if services_dokuwiki_frontend.changed else 'started' }}"
-
-    - name: Retire the Apache server packages after switching to Caddy
-      ansible.builtin.dnf5:
-        name: [httpd, httpd-core, mod_http2, mod_lua]
-        state: absent
-        autoremove: false
-      when: services_dokuwiki_httpd.stat.exists
-
-    - name: Remove the former wiki virtual host
-      ansible.builtin.file:
-        path: /etc/httpd/conf.d/dokuwiki.conf
-        state: absent

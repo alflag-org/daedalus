@@ -49,10 +49,6 @@ class Recipe(TalosRecipe):
     def extra_groups(self):
         return tuple(dict.fromkeys(group for item in self.assignments for group in item.groups))
 
-    @property
-    def host_flags(self):
-        return {flag for item in self.assignments for flag in item.host_flags}
-
     def __post_init__(self):
         check_template(self.name_template, self.serial_scope)
         if len(set(self.selectors)) != len(self.selectors):

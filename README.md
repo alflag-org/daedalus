@@ -101,7 +101,7 @@ Talos runs the [host lifecycle](https://github.com/alflag-org/talos/blob/master/
 and `recipe_components` with `inventories/default/hosts.py --host app01`.
 Read `recipe.apply` for each step's Ansible role or playbook in execution
 order. A `null` service means a shared step. The same output shows VM settings,
-host flags, the assigned network and memberships for separate operations
+the assigned network and memberships for separate operations
 in `recipe.groups_only`. The controller has inventory assignments but an
 empty apply list. Use `recipe.controller_setup` for its setup playbook.
 This lookup only reads Registry.
