@@ -1,0 +1,11 @@
+bind 127.0.0.1
+protected-mode yes
+port 6379
+databases 1
+user default reset on #{{ valkey_password.stat.checksum }} ~* &* +@read +@write +@pubsub +@connection +@transaction +@scripting -@admin -@dangerous +info +client|setname +client|setinfo +client|id
+
+dir {{ valkey_volume }}/valkey
+appendonly yes
+appendfsync everysec
+maxmemory {{ valkey_maxmemory }}
+maxmemory-policy noeviction

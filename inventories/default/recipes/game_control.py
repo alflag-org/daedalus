@@ -1,7 +1,8 @@
 from inventories.default.assignments import (
     ATLAS_HOST,
     AUTOMATIC_UPDATES,
-    GAMEAP_PANEL_GROUP,
+    GAMEAP_PANEL,
+    MYSQL_ROUTER_GROUP,
     OPERATOR,
     OS_BASE,
     QEMU_GUEST_AGENT,
@@ -13,7 +14,7 @@ from inventories.default.placements import vm
 from inventories.default.recipe import Recipe
 
 RECIPE = Recipe(
-    machine=vm(cores=2, memory_mib=2048, disk_gib=30),
+    machine=vm(cores=2, memory_mib=2048, disk_gib=30, cpu_model="x86-64-v3"),
     assignments=(
         OS_BASE,
         AUTOMATIC_UPDATES,
@@ -22,8 +23,8 @@ RECIPE = Recipe(
         ATLAS_HOST,
         SSH_SERVER,
         VECTOR_AGENT,
-
-        GAMEAP_PANEL_GROUP,
+        MYSQL_ROUTER_GROUP,
+        GAMEAP_PANEL,
         ZABBIX_RESTORED_AGENT,
     ),
 )

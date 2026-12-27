@@ -42,6 +42,7 @@ COMPONENTS = {
     "connector": Component("services/connector", "svc_connector", platforms=("lxc",)),
     "github-runner": Component("services/github-runner", "svc_github_runner", platforms=("lxc", "ubuntu")),
     "gameap-daemon": Component("services/gameap", "svc_gameap_daemon", platforms=("vm", "physical", "ubuntu")),
+    "valkey": Component("services/valkey", "svc_valkey", platforms=("vm",)),
     # The replacement operation only targets VMs in svc_zabbix_restored.
     "restored-agent": Component("services/restored-agent", "svc_zabbix_restored", platforms=("vm", "lxc"),
                                 lxc_group="svc_zabbix_agent"),
@@ -49,7 +50,7 @@ COMPONENTS = {
     "zabbix-server": Component("services/zabbix-server", "svc_zabbix_server", "zabbix-server", platforms=("vm", "ubuntu")),
     "zabbix-recovery": Component("services/zabbix-recovery", "svc_zabbix_recovery", platforms=("vm",)),
     "nginx": Component("nginx", "web_hosts", platforms=("ubuntu",)),
-    "gameap-panel": Component("services/gameap", "svc_gameap_panel", "gameap-panel", platforms=("ubuntu",)),
+    "gameap-panel": Component("services/gameap", "svc_gameap_panel", "gameap-panel", platforms=("vm", "ubuntu")),
 }
 
 

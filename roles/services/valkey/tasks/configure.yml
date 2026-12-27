@@ -1,0 +1,88 @@
+---
+- name: Restrict changes to the Valkey configuration to root
+  ansible.builtin.file:
+    path: /etc/valkey
+    state: directory
+    owner: root
+    group: valkey
+    mode: "0750"
+
+- name: Create a local password only for a new data directory
+  ansible.builtin.shell: |
+    set -euC
+    umask 077
+    test ! -e {{ (valkey_volume ~ '/valkey') | quote }}
+    key=$(openssl rand -hex 32)
+    printf '%s' "$key" > /etc/valkey/local.password
+  args:
+    creates: /etc/valkey/local.password
+  no_log: true
+
+# Valkey accepts a SHA-256 digest in its ACL. The password stays on the host.
+- name: Read only the local credential metadata and digest
+  ansible.builtin.stat:
+    path: /etc/valkey/local.password
+    checksum_algorithm: sha256
+  register: valkey_password
+  no_log: true
+
+- name: Refuse a missing or incomplete credential
+  ansible.builtin.assert:
+    that:
+      - valkey_password.stat.isreg
+      - valkey_password.stat.uid == 0
+      - valkey_password.stat.mode == '0600'
+      - valkey_password.stat.size == 64
+  when: not ansible_check_mode or valkey_password.stat.exists
+
+- name: Retain the Valkey data label across SELinux relabels
+  community.general.sefcontext:
+    target: "{{ valkey_volume | regex_escape }}/valkey(/.*)?"
+    setype: redis_var_lib_t
+
+- name: Create the private data directory on the retained volume
+  ansible.builtin.file:
+    path: "{{ valkey_volume }}/valkey"
+    state: directory
+    owner: valkey
+    group: valkey
+    mode: "0700"
+    setype: redis_var_lib_t
+
+- name: Configure local access and durable writes
+  ansible.builtin.template:
+    src: valkey.conf.j2
+    dest: /etc/valkey/valkey.conf
+    owner: root
+    group: valkey
+    mode: "0640"
+  register: valkey_config
+  when: valkey_password.stat.exists
+  no_log: true
+
+- name: Create the Valkey unit override directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/valkey.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Require the data mount on every service start
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/valkey.service.d/storage.conf
+    content: |
+      [Unit]
+      RequiresMountsFor={{ valkey_volume }}
+      AssertPathIsMountPoint={{ valkey_volume }}
+    owner: root
+    group: root
+    mode: "0644"
+  register: valkey_mount
+
+- name: Enable the configured local Valkey service
+  ansible.builtin.systemd_service:
+    name: valkey.service
+    daemon_reload: "{{ valkey_mount.changed }}"
+    enabled: true
+    state: "{{ 'restarted' if valkey_config.changed or valkey_mount.changed else 'started' }}"

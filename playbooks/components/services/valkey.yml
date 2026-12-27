@@ -1,0 +1,6 @@
+---
+- name: Configure local Valkey storage
+  hosts: svc_valkey
+  gather_facts: true
+  roles:
+    - role: services/valkey  # noqa role-name[path]
