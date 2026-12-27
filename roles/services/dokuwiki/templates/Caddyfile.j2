@@ -1,0 +1,85 @@
+{% set wiki_proxies = (['127.0.0.1'] + (groups['svc_connector'] | map('extract', hostvars, 'ansible_host') | list)) | join(' ') -%}
+{
+	admin off
+	auto_https off
+}
+
+:80 {
+	bind 127.0.0.1 {{ ansible_host }}
+
+	log {
+		output file /var/log/caddy/access.log {
+			mode 0640
+		}
+		format filter {
+			wrap json
+			fields {
+				request>headers delete
+				request>uri delete
+				resp_headers delete
+			}
+		}
+	}
+
+	@wiki {
+		host {{ services_dokuwiki_hostname }}
+		remote_ip {{ wiki_proxies }}
+	}
+	handle @wiki {
+		root * /srv/dokuwiki/site
+
+		@private path_regexp (^|/)\.|^/(bin|conf|data|inc|vendor|install\.php|COPYING|README|SECURITY\.md|VERSION)(/|$)
+		@asset path_regexp ^/lib/.+\.(css|js|png|gif|jpe?g|webp|ico|svg|woff2?|ttf|eot)$
+		@compressible path_regexp ^/lib/(exe/(css|js)\.php|.+\.(css|js|svg))$
+		@document {
+			method GET
+			path /doku.php /index.php
+			not query do=*
+		}
+		@media path_regexp media ^/_media/(.*)$
+		@detail path_regexp detail ^/_detail/(.*)$
+		@export path_regexp export ^/_export/([^/]+)/(.*)$
+		@page {
+			not path_regexp ^/(index|doku|feed|lib/exe/[a-z]+|lib/plugins/captcha/(img|wav)|lib/tpl/bootstrap3/(css|iconify))\.php$
+		}
+		@existing file {path}
+		@id path_regexp id ^/(.*)$
+
+		route {
+			respond @private 403
+			encode @compressible zstd gzip
+			file_server @asset
+			rewrite @media /lib/exe/fetch.php?media={re.media.1}&{query}
+			rewrite @detail /lib/exe/detail.php?media={re.detail.1}&{query}
+			rewrite @export /doku.php?do=export_{re.export.1}&id={re.export.2}&{query}
+			rewrite / /doku.php
+			route @page {
+				respond @existing 403
+				rewrite @id /doku.php?id={re.id.1}&{query}
+			}
+
+			# Bootstrap3 loads the Flatly stylesheets and fonts through nested CSS imports.
+			header @document {
+				match {
+					status 200
+					header Content-Type text/html*
+				}
+				+Link "</lib/tpl/bootstrap3/css.php?f=bootstrap.css>; rel=preload; as=style"
+				+Link "</lib/tpl/bootstrap3/assets/fonts/flatly.fonts.css>; rel=preload; as=style"
+				+Link "</lib/tpl/bootstrap3/assets/bootstrap/flatly/bootstrap.min.css>; rel=preload; as=style"
+				+Link "</lib/tpl/bootstrap3/assets/fonts/Lato_400.woff>; rel=preload; as=font; crossorigin"
+				+Link "</lib/tpl/bootstrap3/assets/fonts/Lato_700.woff>; rel=preload; as=font; crossorigin"
+			}
+
+			# The public hostname terminates TLS at Cloudflare.
+			php_fastcgi unix//run/php-fpm/www.sock {
+				try_files {path}
+				env HTTPS on
+				trusted_proxies {{ wiki_proxies }}
+			}
+		}
+	}
+	handle {
+		respond 403
+	}
+}
