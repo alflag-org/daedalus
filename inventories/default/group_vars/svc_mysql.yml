@@ -24,7 +24,17 @@ mysql_server_databases:
   - name: minecraft
     encoding: utf8mb4
     collation: utf8mb4_general_ci
-mysql_server_users: []
+mysql_server_users:
+  - name: minecraft
+    host: "{{ hostvars['game-node01'].ansible_host }}"
+    password_var: mysql_minecraft_password
+    tls_requires:
+      SSL: true
+    # Plugins check their tables and foreign keys on each startup.
+    priv:
+      minecraft.*: SELECT,INSERT,UPDATE,DELETE,CREATE,REFERENCES
+      minecraft.litebans_bans: INDEX
+      minecraft.VotingPlugin_Users: ALTER
 
 # Remove all host variants through the current writable ReplicaSet member.
 resource_cleanup_mysql_users:
