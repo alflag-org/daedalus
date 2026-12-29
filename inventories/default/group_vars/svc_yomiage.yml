@@ -2,5 +2,5 @@
 application_services:
   - yomiage
 
-services_yomiage_version: "0.1.7"
-services_yomiage_release_checksum: "62f8b3ee17d38e63f74ca74789504170a2734ac166d17ad8e7c1b343699edcfc"
+services_yomiage_version: "0.2.0"
+services_yomiage_release_checksum: "77a2a64114044143ac8ffa2494665cbff27da87b6056db29246e496b5518ff6a"

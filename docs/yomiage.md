@@ -21,9 +21,13 @@ token stays on the controller and is excluded from the application environment.
 
 ## Configure the application
 
-Resolve the deployed billing API's HTTPS URL and HMAC key ID through the same
-secret provider as the application credentials. The HMAC secret must match that
-same key ID. Optional settings belong to the
+The Bot checks the settings API at startup and uses it for server preferences
+and announcements. The billing v2 API handles usage and subscriptions.
+Give each API its own Cloudflare Access service token and HMAC signing key
+with a distinct key ID. Confirm that each API accepts its credentials before
+switching releases. Both API URLs must be HTTPS origins without paths.
+When both use the same gateway, the URL mappings can reference the same
+Bitwarden record. Optional settings belong to the
 [role defaults](../roles/services/yomiage/defaults/main.yml).
 
 The Bot requests the `MESSAGE_CONTENT` intent. Enable Message Content Intent on
@@ -31,7 +35,7 @@ the application's Bot page in the Discord Developer Portal, following the
 [official gateway guidance](https://github.com/discord/discord-api-docs/blob/main/developers/events/gateway.mdx).
 Give the Bot access to the test text and voice channels before testing commands.
 
-Store application credentials, the billing API URL, and the HMAC key ID in the
+Store application credentials, API origins and key IDs in the
 Bitwarden Secrets Manager project selected
 by the controller's existing `/etc/atlas/secrets.yml`. Give its machine account
 read access to those records. For each application credential in the
@@ -75,9 +79,9 @@ Inspect `application@yomiage.service` with systemctl and journalctl on the
 managed host.
 
 An active process does not by itself establish Discord or TTS acceptance.
-Confirm the Bot connects, then use `/join` and `/settings` in a test server,
+Confirm the Bot connects, then use `/billing`, `/join` and `/settings` in a test server,
 post a short message, verify audio playback, and use `/leave`. These checks also
-exercise the billing/settings API, Google TTS, and Discord voice connection.
+exercise both APIs, Google TTS, and the Discord voice connection.
 
 ## Rotate credentials
 
