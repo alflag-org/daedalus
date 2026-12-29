@@ -17,18 +17,36 @@
   loop:
     - "{{ services_yomiage_discord_token | default('') }}"
     - "{{ services_yomiage_google_tts_api_key | default('') }}"
-    - "{{ services_yomiage_billing_api_url | default('') }}"
-    - "{{ services_yomiage_hmac_key_id | default('') }}"
-    - "{{ services_yomiage_cf_access_client_id | default('') }}"
-    - "{{ services_yomiage_cf_access_client_secret | default('') }}"
-    - "{{ services_yomiage_hmac_key | default('') }}"
   no_log: true
 
-- name: Require an HTTPS yomiage billing endpoint
+- name: Validate both API origins and signing credentials before selecting a release
   ansible.builtin.assert:
     that:
-      - services_yomiage_billing_api_url is match('^https://[^/\s]+')
-    fail_msg: Supply an HTTPS billing API URL through the existing secret provider.
+      - item.origin is match('^https://[^/\s@?#]+/?\Z')
+      - item.client_id is match('^[!-~]+\Z')
+      - item.client_secret is match('^[!-~]+\Z')
+      - item.key_id is match('^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,99}\Z')
+      - item.key is match('^[!-~]{32,512}\Z')
+  loop:
+    - origin: "{{ services_yomiage_billing_api_url }}"
+      client_id: "{{ services_yomiage_billing_cf_access_client_id }}"
+      client_secret: "{{ services_yomiage_billing_cf_access_client_secret }}"
+      key_id: "{{ services_yomiage_billing_hmac_key_id }}"
+      key: "{{ services_yomiage_billing_hmac_key }}"
+    - origin: "{{ services_yomiage_settings_api_url }}"
+      client_id: "{{ services_yomiage_settings_cf_access_client_id }}"
+      client_secret: "{{ services_yomiage_settings_cf_access_client_secret }}"
+      key_id: "{{ services_yomiage_settings_hmac_key_id }}"
+      key: "{{ services_yomiage_settings_hmac_key }}"
+  no_log: true
+
+- name: Require independent settings and billing credentials
+  ansible.builtin.assert:
+    that:
+      - services_yomiage_settings_cf_access_client_id != services_yomiage_billing_cf_access_client_id
+      - services_yomiage_settings_cf_access_client_secret != services_yomiage_billing_cf_access_client_secret
+      - services_yomiage_settings_hmac_key_id != services_yomiage_billing_hmac_key_id
+      - services_yomiage_settings_hmac_key != services_yomiage_billing_hmac_key
   no_log: true
 
 - name: Prepare the pinned yomiage release
