@@ -5,10 +5,10 @@
       - ansible_facts.system == 'Linux'
       - ansible_facts.architecture == 'x86_64'
       - ansible_facts.service_mgr == 'systemd'
-      - ansible_facts.virtualization_type not in ['lxc', 'docker', 'podman', 'container']
+      - ansible_facts.virtualization_type not in ['lxc', 'docker', 'podman', 'container'] or 'platform_lxc' in group_names
       - services_gameap_daemon_version is match('^[0-9]+\.[0-9]+\.[0-9]+$')
       - services_gameap_daemon_checksum is match('^sha256:[a-f0-9]{64}$')
-    fail_msg: The Daemon requires a VM with systemd and a separately mounted /srv/gameap data volume.
+    fail_msg: The Daemon requires systemd and a separately mounted /srv/gameap data volume.
 
 - name: Inspect enrollment configuration
   ansible.builtin.stat:
@@ -24,11 +24,17 @@
   ansible.builtin.assert:
     that:
       - services_gameap_daemon_config_stat.stat.exists == services_gameap_daemon_certs_stat.stat.exists
+      - "'platform_lxc' not in group_names or services_gameap_daemon_config_stat.stat.isreg | default(false)"
+      - "'platform_lxc' not in group_names or services_gameap_daemon_certs_stat.stat.isdir | default(false)"
     fail_msg: Incomplete enrollment requires operator inspection; credentials will not be consumed again automatically.
+
+- name: Verify the retained game volume mounted by Proxmox
+  ansible.builtin.include_tasks: container-volume.yml
+  when: "'platform_lxc' in group_names"
 
 - name: Converge the explicitly declared data volume
   ansible.builtin.include_tasks: storage.yml
-  when: services_gameap_daemon_data_device | length > 0
+  when: "'platform_lxc' not in group_names and services_gameap_daemon_data_device | length > 0"
 
 - name: Require an externally managed data mount when no disk is declared
   ansible.builtin.assert:
@@ -36,7 +42,7 @@
       - >-
         services_gameap_daemon_data_uuid in (ansible_facts.mounts | selectattr('mount', 'equalto', '/srv/gameap')
         | map(attribute='uuid') | list)
-  when: services_gameap_daemon_data_device | length == 0
+  when: "'platform_lxc' not in group_names and services_gameap_daemon_data_device | length == 0"
 
 - name: Install Daemon prerequisites
   ansible.builtin.package:

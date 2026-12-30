@@ -61,6 +61,12 @@
     path: "{{ mysql_router_bootstrap_config_path }}"
   register: mysql_router_bootstrap_config
 
+- name: Require the original Router registration on a replacement container
+  ansible.builtin.assert:
+    that: mysql_router_bootstrap_config.stat.isreg | default(false)
+    fail_msg: Restore the Router bootstrap directory, keyring and TLS files before applying the replacement.
+  when: "'platform_lxc' in group_names and ansible_facts.distribution == 'Fedora'"
+
 - name: Inspect the registration directory before a new bootstrap
   ansible.builtin.stat:
     path: "{{ mysql_router_bootstrap_dir }}"
