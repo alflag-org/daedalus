@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
-from talos import BootDisk, ConfigurationError, OperationError, Route, Template
+from talos import BootDisk, ConfigurationError, MountPoint, OperationError, Route, Template
 
 from inventories.default import assignments, network
 from inventories.default.assignments import Assignment, OS_BASE
@@ -215,9 +215,20 @@ class SiteTests(TestCase):
         ips = {server.name: server.address for server, _ in self.resolvers}
         key = self.write_key()
         self.assertEqual(item.allocation([source], ips, key).image, image.name)
-        for unsupported in (replace(source, name="app01"), replace(source, build_id="owned")):
+        for unsupported in (replace(source, name="worker01"), replace(source, build_id="owned")):
             with self.assertRaises(ValueError):
                 replace(item, source=unsupported.name).allocation([unsupported], ips, key)
+
+    def test_game_container_rejects_another_guests_data_volume(self):
+        mount = MountPoint(storage="fast", size_gib=50, path="/srv/gameap", volume_id="fast:vm-114-disk-1")
+        node = FedoraLXC(name="game-node01", address="192.0.2.7", zone="infra", provider=self.provider,
+                         vmid=114, mac="02:03:04:05:06:07", release=45, mounts=(mount,))
+        recipe = Recipe(machine=container, assignments=(OS_BASE, assignments.GAMEAP_DAEMON))
+        recipe.check_placement(node)
+        for wrong in (replace(node, vmid=115), replace(node, mounts=()),
+                      replace(node, mounts=(replace(mount, retain=False),))):
+            with self.subTest(guest=wrong.vmid), self.assertRaises(ValueError):
+                recipe.check_placement(wrong)
 
     def test_migrated_container_requires_the_registered_interface_and_keeps_agent_identity(self):
         ct = FedoraLXC(name="resolver", address="192.0.2.7", zone="infra", provider=self.provider, vmid=114,

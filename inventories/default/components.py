@@ -36,13 +36,13 @@ COMPONENTS = {
     "collector-monitoring": Component("services/collector-monitoring", "svc_zabbix_agent", platforms=("vm", "lxc")),
     "applications": Component("services/applications", "app_hosts"),
     "dokuwiki": Component("services/dokuwiki", "svc_dokuwiki", platforms=("lxc",)),
-    "yomiage": Component("services/yomiage", "svc_yomiage", "yomiage", platforms=("vm", "ubuntu")),
+    "yomiage": Component("services/yomiage", "svc_yomiage", "yomiage", platforms=("vm", "lxc", "ubuntu")),
     "dns-recursive": Component("services/dns", "svc_dns_recursive"),
     "dns-authoritative": Component("services/dns", "svc_dns_authoritative"),
     "connector": Component("services/connector", "svc_connector", platforms=("lxc",)),
     "github-runner": Component("services/github-runner", "svc_github_runner", platforms=("lxc", "ubuntu")),
-    "gameap-daemon": Component("services/gameap", "svc_gameap_daemon", platforms=("vm", "physical", "ubuntu")),
-    "valkey": Component("services/valkey", "svc_valkey", platforms=("vm",)),
+    "gameap-daemon": Component("services/gameap", "svc_gameap_daemon"),
+    "valkey": Component("services/valkey", "svc_valkey", platforms=("vm", "lxc")),
     # The replacement operation only targets VMs in svc_zabbix_restored.
     "restored-agent": Component("services/restored-agent", "svc_zabbix_restored", platforms=("vm", "lxc"),
                                 lxc_group="svc_zabbix_agent"),
@@ -50,7 +50,7 @@ COMPONENTS = {
     "zabbix-server": Component("services/zabbix-server", "svc_zabbix_server", "zabbix-server", platforms=("vm", "lxc", "ubuntu")),
     "zabbix-recovery": Component("services/zabbix-recovery", "svc_zabbix_recovery", platforms=("vm", "lxc")),
     "nginx": Component("nginx", "web_hosts", platforms=("ubuntu",)),
-    "gameap-panel": Component("services/gameap", "svc_gameap_panel", "gameap-panel", platforms=("vm", "ubuntu")),
+    "gameap-panel": Component("services/gameap", "svc_gameap_panel", "gameap-panel", platforms=("vm", "lxc", "ubuntu")),
 }
 
 

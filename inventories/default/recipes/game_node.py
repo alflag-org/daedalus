@@ -1,3 +1,5 @@
+from talos import MountPoint
+
 from inventories.default.assignments import (
     ATLAS_HOST,
     AUTOMATIC_UPDATES,
@@ -42,3 +44,7 @@ RECIPE = Recipe(
         ZABBIX_RESTORED_AGENT,
     ),
 )
+
+GAME_MOUNT = MountPoint(storage="local-lvm", size_gib=200, path="/srv/gameap",
+                        volume_id="local-lvm:vm-156-disk-1", retain=True)
+LXC = RECIPE.for_container(cores=4, memory_mib=16384, disk_gib=20, mounts=(GAME_MOUNT,))
