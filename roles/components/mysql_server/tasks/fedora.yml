@@ -1,4 +1,15 @@
 ---
+- name: Require the migrated ReplicaSet data before installing MySQL in LXC
+  ansible.builtin.stat:
+    path: "/var/lib/mysql/{{ item }}"
+    get_checksum: false
+    get_mime: false
+  register: mysql_migrated_file
+  failed_when: not mysql_migrated_file.stat.isreg | default(false) or mysql_migrated_file.stat.size | default(0) == 0
+  any_errors_fatal: true
+  loop: [mysql.ibd, auto.cnf]
+  when: "'platform_lxc' in group_names"
+
 - name: Ensure the DNF configuration directory exists
   ansible.builtin.file:
     path: /etc/dnf/libdnf5.conf.d
@@ -38,7 +49,7 @@
       - mysql_server_manage_config | bool
 
 - name: Initialize a new database with local root socket authentication
-  when: not ansible_check_mode
+  when: not ansible_check_mode and 'platform_vm' in group_names
   block:
     - name: Check for existing database files
       ansible.builtin.find:

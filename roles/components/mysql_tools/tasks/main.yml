@@ -5,8 +5,16 @@
       - >-
         ansible_facts.distribution == 'Ubuntu' or
         (ansible_facts.distribution == 'Fedora' and ansible_facts.distribution_major_version == '45'
-         and ansible_facts.architecture == 'x86_64' and ansible_facts.selinux.mode | default('') == 'enforcing'
-         and 'platform_vm' in group_names and 'infra' in group_names)
+         and ansible_facts.architecture == 'x86_64' and 'infra' in group_names
+         and (('platform_vm' in group_names and ansible_facts.selinux.mode | default('') == 'enforcing')
+              or ('platform_lxc' in group_names and 'svc_mysql' in group_names
+                  and 'mysql_router_clients' not in group_names)))
+
+- name: Verify the database container identity and UID mapping  # noqa role-name[path]
+  ansible.builtin.include_role:
+    name: foundation/host_identity
+    tasks_from: verify-lxc.yml
+  when: ansible_facts.distribution == 'Fedora' and 'platform_lxc' in group_names
 
 - name: Check CPU support for the EL10 binaries on Fedora
   when: ansible_facts.distribution == 'Fedora'

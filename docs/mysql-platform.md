@@ -19,9 +19,17 @@ responsibilities.
 
 ## Fedora database hosts
 
-Use dedicated Fedora VMs with enforcing SELinux. The database server comes
-from Fedora. Shell, Router and XtraBackup use pinned EL10 binaries and require
-the CPU model in the [family recipe](../inventories/default/recipes/mysql_shared.py).
+Use dedicated Fedora database guests. VMs require enforcing SELinux. An
+unprivileged LXC can take over an existing member. Keep its name, address,
+server ID and UUID. Transfer its cleanly stopped data directory, persisted
+settings, TLS material, binary and relay logs and local backup repository
+together. Never start two copies of the same member. LXC convergence refuses
+an uninitialized database. Check replication and backup health before a
+planned switchover and before replacing the second member.
+
+The server comes from Fedora. Shell, Router and XtraBackup use pinned EL10
+binaries requiring x86-64-v3. Check the host CPU for LXC and the
+[virtual CPU model](../inventories/default/recipes/mysql_shared.py) for VMs.
 XtraBackup loads its matching procps library from its own private directory.
 Revalidate native dependencies, replication, routing and an isolated restore
 when updating the binary pins.
@@ -245,7 +253,7 @@ Local backups share the storage host's failure domain. Recovery after losing
 that host requires a separately preserved copy of the repository. On a new
 recovery host, obtain the code and compatible MySQL/XtraBackup binaries, restore
 the repository, configure the role's paths and MySQL system account, and configure
-the restore directory for AppArmor on Ubuntu or SELinux on Fedora. Run the same isolated test
+the restore directory for AppArmor on Ubuntu or SELinux on Fedora VMs. Run the same isolated test
 before authorizing a production recovery. Local verification does not establish
 offsite or whole-site disaster recovery.
 

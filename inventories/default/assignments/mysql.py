@@ -11,15 +11,17 @@ def check_placement(recipe, server):
     groups = set(recipe.extra_groups)
     if not groups.intersection(MYSQL_SHARED_GROUPS.groups + MYSQL_ROUTER_GROUP.groups):
         return
-    if (server.platform != "vm" or server.zone != "infra" or server.cpu_model != "x86-64-v3"
-            or server.template.release != 45 or recipe.on_create != "standby" or recipe.routes):
-        raise ValueError("MySQL requires Fedora 45 infrastructure VMs with x86-64-v3")
+    # Containers inherit CPU features. The mysql_tools role verifies them inside the guest.
+    database_lxc = server.platform == "lxc" and server.release == 45 and "svc_mysql" in groups
+    vm = server.platform == "vm" and server.template.release == 45 and server.cpu_model == "x86-64-v3"
+    if not (database_lxc or vm) or server.zone != "infra" or recipe.on_create != "standby" or recipe.routes:
+        raise ValueError("MySQL requires Fedora 45 infrastructure guests with x86-64-v3")
     if "svc_mysql" in groups:
         if (recipe.service_components - {"restored-agent", "vector-agent"}
                 or groups - {*MYSQL_SHARED_GROUPS.groups, "cloudflare_ssh_targets"}):
-            raise ValueError("MySQL requires dedicated database VMs and separate clients")
+            raise ValueError("MySQL requires dedicated database guests and separate clients")
     elif "svc_zabbix_mysql" in groups:
-        raise ValueError("MySQL monitoring requires a database VM")
+        raise ValueError("MySQL monitoring requires a database guest")
 
 
 def topology_operation(members, action, target=None, *, fenced=None, confirmation=None):
