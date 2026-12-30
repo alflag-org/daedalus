@@ -258,8 +258,8 @@ autostart. Keep its disks for rollback. Remove the staging entry, bind the
 production address and name to the replacement, verify the new SSH host key
 and update the Registry source ID and interface MAC. An imported member's
 Registry platform selects its family recipe independently of other members.
-Preserve the original agent PSK and check service recovery before enabling
-autostart. Reconcile writes before switching back to an older copy.
+Create the Zabbix group before restoring the original agent PSK with its
+required ownership. Check service recovery before enabling autostart. Reconcile writes before switching back to an older copy.
 
 ## Disk placement
 

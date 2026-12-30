@@ -84,6 +84,12 @@ complete state including checkpoints and ownership. Verify the destination
 filesystem and the new service write permissions before restarting. Do not
 discard an existing queue to resolve a failed enrollment.
 
+When transferring a collector with a queue mount to LXC, exclude the
+top-level `.vector` directory from the log copy. Transfer that state and
+the mounted buffer separately to the OS volume under `/var/lib/vector`.
+Verify both trees while the source is stopped and keep it available for
+rollback.
+
 Creation enrolls the collector with its own local Zabbix PSK. Preserve that
 credential for recovery. If registration is interrupted, inspect the host,
 interface and credential identity on the monitoring server before resuming.
