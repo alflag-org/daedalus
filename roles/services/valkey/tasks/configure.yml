@@ -1,4 +1,17 @@
 ---
+# Fedora's recursive Z rule hands the configuration and local password to
+# the daemon at boot. Keep the package's runtime and state directory rules.
+- name: Keep Valkey configuration ownership under provisioning control
+  ansible.builtin.copy:
+    dest: /etc/tmpfiles.d/valkey.conf
+    content: |
+      D /run/valkey     0755 valkey valkey -
+      d /var/lib/valkey 0750 valkey valkey -
+      d /var/log/valkey 0750 valkey valkey -
+    owner: root
+    group: root
+    mode: "0644"
+
 - name: Restrict changes to the Valkey configuration to root
   ansible.builtin.file:
     path: /etc/valkey
