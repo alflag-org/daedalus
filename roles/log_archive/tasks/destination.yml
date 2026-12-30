@@ -53,7 +53,7 @@
 - name: Enable the hourly archive
   ansible.builtin.systemd_service:
     name: vector-archive.timer
-    daemon_reload: "{{ log_archive_units.changed }}"
+    daemon_reload: "{{ log_archive_service.changed or log_archive_timer.changed }}"
     enabled: true
     state: started
   when: not ansible_check_mode

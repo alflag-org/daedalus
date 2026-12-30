@@ -3,7 +3,7 @@
 import unittest
 from types import SimpleNamespace
 
-from inventories.default.assignments.mysql import topology_operation
+from inventories.default.assignments.mysql import check_placement, topology_operation
 
 
 def member(name, *groups, components=()):
@@ -19,6 +19,15 @@ MEMBERS = [
 
 
 class MySQLTopologyTests(unittest.TestCase):
+    def test_database_container_support_does_not_permit_router_containers(self):
+        container = SimpleNamespace(platform="lxc", release=45, zone="infra")
+        recipe = SimpleNamespace(extra_groups=("svc_mysql",), service_components=set(), on_create="standby", routes={})
+        check_placement(recipe, container)
+        for groups in (("mysql_router_clients",), ("svc_mysql", "mysql_router_clients")):
+            with self.subTest(groups=groups), self.assertRaises(ValueError):
+                recipe.extra_groups = groups
+                check_placement(recipe, container)
+
     def test_only_the_named_survivor_can_receive_emergency_authorization(self):
         hosts, inputs = topology_operation(MEMBERS, "failover", "db-b", fenced="db-a", confirmation="force:db-b")
         self.assertEqual(hosts, ["db-b"])

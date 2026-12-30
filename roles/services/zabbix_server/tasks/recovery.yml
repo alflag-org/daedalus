@@ -1,7 +1,7 @@
 ---
 - name: Install native PostgreSQL restore tools and the container runtime
   ansible.builtin.dnf5:
-    name: [postgresql-server-18.*, postgresql-18.*, podman]
+    name: [postgresql-server-18.*, postgresql-18.*, podman, nftables]
     state: present
 
 - name: Inspect the local image store without pulling during preview

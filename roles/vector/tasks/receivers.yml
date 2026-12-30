@@ -3,10 +3,7 @@
   ansible.builtin.import_tasks: validate.yml
 
 - name: Require the mounted log volume
-  ansible.builtin.command:
-    argv: [findmnt, --mountpoint, /var/log/central, --source, "UUID={{ vector_filesystem_uuid }}"]
-  changed_when: false
-  check_mode: false
+  ansible.builtin.import_tasks: mounted.yml
 
 - name: Verify the active collector buffer and data mount
   ansible.builtin.import_tasks: buffer.yml

@@ -28,6 +28,6 @@ def check_placement(recipe, server):
         raise ValueError("agent enrollment requires a monitoring adapter")
     if "zabbix-server" in steps or "zabbix-recovery" in steps:
         if server.zone != "infra" or len(steps - {"vector-agent"}) != 1 or recipe.extra_groups:
-            raise ValueError("Zabbix requires a dedicated infrastructure VM")
+            raise ValueError("Zabbix requires a dedicated infrastructure guest")
         if recipe.routes or recipe.monitoring or recipe.on_create != "standby":
             raise ValueError("restore Zabbix in standby without traffic or enrollment")

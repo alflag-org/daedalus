@@ -1,7 +1,9 @@
 ---
 - name: Install native backup utilities without replacing MySQL packages
   ansible.builtin.dnf5:
-    name: [cpio, libaio, libgcrypt, util-linux, zstd, policycoreutils-python-utils, python3-libsemanage]
+    name: >-
+      {{ ['cpio', 'libaio', 'libgcrypt', 'util-linux', 'zstd'] +
+         (['policycoreutils-python-utils', 'python3-libsemanage'] if 'platform_vm' in group_names else []) }}
     exclude: ['mysql*', 'mariadb*', 'percona-server*']
     state: present
 

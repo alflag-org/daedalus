@@ -118,7 +118,7 @@
   ansible.builtin.stat:
     path: /usr/bin/semanage
   register: mysql_backup_semanage
-  when: ansible_facts.distribution == 'Fedora' and ansible_check_mode
+  when: ansible_facts.distribution == 'Fedora' and 'platform_vm' in group_names and ansible_check_mode
 
 - name: Label only the isolated restore directory as MySQL data on Fedora
   community.general.sefcontext:
@@ -127,6 +127,7 @@
     state: present
   when:
     - ansible_facts.distribution == 'Fedora'
+    - "'platform_vm' in group_names"
     - not ansible_check_mode or mysql_backup_semanage.stat.exists
 
 - name: Check for the MySQL AppArmor profile

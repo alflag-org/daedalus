@@ -76,11 +76,13 @@ def host_entry(server, recipe):
             if disk.path == "/srv/gameap" and disk.uuid:
                 attrs["services_gameap_daemon_data_uuid"] = disk.uuid
     if "vector-aggregator" in recipe.components:
-        disk, = (item for item in server.disks if item.path == "/var/log/central")
+        devices = server.mounts if isinstance(server, FedoraLXC) else server.disks
+        disk, = (item for item in devices if item.path == "/var/log/central")
         attrs["vector_volume"] = disk.volume_id
-        attrs["vector_disk_serial"] = disk.serial
-        if disk.uuid:
-            attrs["vector_filesystem_uuid"] = disk.uuid
+        if isinstance(server, Guest):
+            attrs["vector_disk_serial"] = disk.serial
+            if disk.uuid:
+                attrs["vector_filesystem_uuid"] = disk.uuid
     groups = [server.zone, *recipe.groups(server)]
     if isinstance(server, Ubuntu):
         groups.extend(("os_ubuntu", "provider_proxmox", "platform_lxc" if server.lxc else "platform_vm"))

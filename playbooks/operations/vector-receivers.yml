@@ -3,7 +3,7 @@
   hosts: svc_vector_aggregator
   gather_facts: false
   tasks:
-    - name: Verify the receiving VM
+    - name: Verify the receiving guest
       ansible.builtin.include_role:
         name: foundation/host_identity  # noqa role-name[path]
 
@@ -12,7 +12,9 @@
         that:
           - ansible_play_hosts_all == [recipe_host]
           - ansible_host == recipe_address
-          - ansible_facts.product_uuid | lower == recipe_machine_id
+          - >-
+            ('platform_vm' in group_names and ansible_facts.product_uuid | lower == recipe_machine_id) or
+            ('platform_lxc' in group_names and recipe_lxc_mac == lxc_mac)
           - vector_volume is string and vector_volume | length > 0
 
     - name: Update only the collector pipeline on its mounted filesystem

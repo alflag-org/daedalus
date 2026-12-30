@@ -238,22 +238,28 @@ address are absent, and verify the shared template remains ready with
 ## Stage an LXC replacement
 
 Add one `LXCReplacement` to `STAGING` in [placements](../inventories/default/placements.py).
-Use the current container name as the source. Select a target cluster with
-a VLAN-aware bridge and reserve a distinct CTID and temporary IP. Publish the
-shared template and run `host-ctl stage <source>-next`.
+Use the current name of an Ubuntu container or an imported Fedora VM with a
+[container recipe](../inventories/default/recipes/__init__.py). Keep a VM
+replacement on its source cluster. Reserve a distinct CTID and temporary IP.
+Publish the shared template and run `host-ctl stage <source>-next`.
+Staging creates only the OS volume. Attach and verify any dedicated data
+volume on the replacement before transferring data.
 
 The replacement installs OpenSSH and authorizes the operator key for `ops`.
 Root login and password authentication are disabled.
 Verify the SSH host key independently before connecting. Staging leaves
-autostart disabled and the existing container online. The staging allocation
+autostart disabled and the existing guest online. The staging allocation
 is separate from production Ansible groups, DNS publication and monitoring.
 If creation is interrupted, inspect the task, archive and guest before retrying.
 Handle service state, identity transfer and cutover separately.
 
-After verifying the new service and withdrawing its predecessor, remove the
-staging entry. Update the registered container's CTID, assigned address and MAC,
-and select the Fedora container profile for its family. Keep the original
-agent PSK for a previously enrolled container.
+Before reusing the production identity, stop the source and disable its
+autostart. Keep its disks for rollback. Remove the staging entry, bind the
+production address and name to the replacement, verify the new SSH host key
+and update the Registry source ID and interface MAC. An imported member's
+Registry platform selects its family recipe independently of other members.
+Create the Zabbix group before restoring the original agent PSK with its
+required ownership. Check service recovery before enabling autostart. Reconcile writes before switching back to an older copy.
 
 ## Disk placement
 

@@ -9,7 +9,7 @@ from talos import BootDisk, Container, Template
 from inventories.default.assignments import EXTRA_GROUPS
 from inventories.default.components import COMPONENTS
 from inventories.default.network import RESOLVERS, ROUTED_ZONES, network
-from inventories.default.providers import Cluster, Hardware
+from inventories.default.providers import NEW_CONTAINER, Cluster, Hardware
 
 ATLAS = "/home/ops/.local/bin/atlas"
 REGISTRY_URL = "https://registry.alflag.org"
@@ -60,13 +60,13 @@ class FedoraLXC(Server):
         return container_allocation(self, ips, key, self.zone, self.release, self.name, self.mac)
 
 
-def container_allocation(guest, ips, key, zone, release, exclude, mac):
+def container_allocation(guest, ips, key, zone, release, exclude, mac, *, generation=None):
     provider = guest.provider
     if not provider.tagged:
         raise ValueError("container requires a VLAN-aware bridge")
     subnet = network(provider.zones, zone, guest.address)
     settings = provider.zones[zone]
-    image = guest.template if isinstance(guest, FedoraLXC) else provider.container_template(release)
+    image = guest.template if isinstance(guest, FedoraLXC) else provider.container_template(release, generation)
     return Container(
         name=guest.name, vmid=guest.vmid, node=image.node, storage=guest.storage,
         template_storage=image.storage, image=image.name, mac=mac, mounts=getattr(guest, "mounts", ()),
@@ -134,11 +134,20 @@ class LXCReplacement:
 
     def allocation(self, servers, ips, key):
         source = next((s for s in servers if s.name == self.source), None)
-        if not isinstance(source, Ubuntu) or not source.lxc:
-            raise ValueError("expected an existing Ubuntu container")
+        from inventories.default.recipes import IMPORTED_CONTAINERS, legacy_family
+
+        if isinstance(source, Guest):
+            family = legacy_family(source.name)
+            if (source.provider != self.provider or source.build_id or family not in IMPORTED_CONTAINERS
+                    or source.zone != "infra" or source.controller):
+                raise ValueError("expected an imported infrastructure VM with a container recipe")
+        elif not isinstance(source, Ubuntu) or not source.lxc:
+            raise ValueError("expected a supported replacement source")
         if self.address in ips.values() or self.name in ips or self.name in GROUP_NAMES:
             raise ValueError("staging address or name already reserved")
-        return container_allocation(self, ips, key, source.zone, 45, self.source, None)
+        # The replacement needs the image that announces its key on the management console.
+        generation = NEW_CONTAINER if isinstance(source, Guest) else None
+        return container_allocation(self, ips, key, source.zone, 45, self.source, None, generation=generation)
 
 
 def addresses(servers, devices):

@@ -27,8 +27,14 @@
         that:
           - ansible_facts.hostname == inventory_hostname
           - ansible_host in ansible_facts.all_ipv4_addresses
-          - inventory_hostname != recipe_collector or ansible_facts.product_uuid | lower == recipe_collector_uuid
-          - "'svc_zabbix_server' not in group_names or ansible_facts.product_uuid | lower == recipe_monitor_uuid"
+          - >-
+            inventory_hostname != recipe_collector or
+            ('platform_vm' in group_names and ansible_facts.product_uuid | lower == recipe_collector_uuid) or
+            ('platform_lxc' in group_names and recipe_collector_mac == lxc_mac)
+          - >-
+            'svc_zabbix_server' not in group_names or
+            ('platform_vm' in group_names and ansible_facts.product_uuid | lower == recipe_monitor_uuid) or
+            ('platform_lxc' in group_names and recipe_monitor_mac == lxc_mac)
           - >-
             inventory_hostname != recipe_host or
             ('platform_lxc' in group_names and recipe_lxc_mac == lxc_mac) or
@@ -40,9 +46,9 @@
   any_errors_fatal: true
   tasks:
     - name: Require the declared log filesystem
-      ansible.builtin.command:
-        argv: [findmnt, --mountpoint, /var/log/central, --source, "UUID={{ vector_filesystem_uuid }}"]
-      changed_when: false
+      ansible.builtin.include_role:
+        name: vector
+        tasks_from: mounted
 
     - name: Read the collector clock
       ansible.builtin.command: date +%s
