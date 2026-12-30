@@ -1,3 +1,4 @@
 ---
 # The VM keeps its checkpoints on HDD with a separate SSD buffer mount.
 vector_data_dir: "{{ '/var/lib/vector' if 'platform_lxc' in group_names else '/var/log/central/.vector' }}"
+vector_filesystem_id: "f861579dec9deb49"
