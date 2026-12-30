@@ -18,7 +18,8 @@ from inventories.default.recipe import Recipe
 
 LOG_DISK = Disk(storage="hdd-01", size_gib=100, path="/var/log/central", serial="vector-{host}",
                 discard=True, iothread=True, retain=True)
-LOG_MOUNT = MountPoint(storage=LOG_DISK.storage, size_gib=LOG_DISK.size_gib, path=LOG_DISK.path, retain=True)
+LOG_MOUNT = MountPoint(storage=LOG_DISK.storage, size_gib=LOG_DISK.size_gib, path=LOG_DISK.path, retain=True,
+                       volume_id="hdd-01:152/vm-152-disk-0.raw")
 
 
 def collector(host, provider):
