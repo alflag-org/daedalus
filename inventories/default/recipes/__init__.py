@@ -22,6 +22,10 @@ RECIPES = {
 RECIPES.update({"check-vm": check.VM, "check-lxc": check.LXC})
 
 
+# Keep the guest type from Registry while replacing one existing member at a time.
+IMPORTED_CONTAINERS = {"mysql-shared": mysql_shared.LXC, "monitor": monitor.LXC, "log": log.LXC}
+
+
 def build_recipe(recipe):
     return replace(recipe, assignments=tuple(
         assignments.ZABBIX_BUILD_AGENT if item is assignments.ZABBIX_RESTORED_AGENT else item
@@ -54,6 +58,8 @@ def members(placements, providers):
     for key, hosts in by_family.items():
         for host in sorted(hosts, key=lambda item: item.name):
             recipe = build_recipe(RECIPES[key]) if host.build else RECIPES[key]
+            if not host.build and host.kind == "lxc":
+                recipe = IMPORTED_CONTAINERS.get(key, recipe)
             server = recipe.machine(host, host.provider(providers))
             if host.build:
                 root = "scsi0" if host.kind == "qemu" else "rootfs"

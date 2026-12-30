@@ -25,3 +25,5 @@ RECIPE = Recipe(
         ZABBIX_SERVER,
     ),
 )
+
+LXC = RECIPE.for_container(cores=4, memory_mib=4096, disk_gib=50)

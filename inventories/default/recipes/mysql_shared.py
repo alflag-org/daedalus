@@ -31,3 +31,5 @@ RECIPE = Recipe(
         ZABBIX_RESTORED_AGENT,
     ),
 )
+
+LXC = RECIPE.for_container(cores=2, memory_mib=2048, disk_gib=50)

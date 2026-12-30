@@ -1,7 +1,8 @@
 """Resolve the ordered configuration and explicit operation targets for each member."""
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from functools import partial
 
 from talos import HAProxyBinding, OperationError, Recipe as TalosRecipe, Route, VerifiedHost
 
@@ -10,8 +11,8 @@ from inventories.default.assignments import Assignment
 from inventories.default.components import COMPONENTS
 from inventories.default.machines import Guest, Server, Ubuntu
 from inventories.default.naming import DEFAULT_TEMPLATE, check_template
-from inventories.default.placements import Placement
-from inventories.default.providers import Cluster, Hardware
+from inventories.default.placements import Placement, container
+from inventories.default.providers import NEW_CONTAINER, Cluster, Hardware
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -22,6 +23,14 @@ class Recipe(TalosRecipe):
     serial_scope: str = "global"
     operation: object | None = field(default=None, compare=False, repr=False)
     routes: dict[str, Route | HAProxyBinding] = field(default_factory=dict)
+
+    def for_container(self, *, cores, memory_mib, disk_gib, mounts=()):
+        return replace(
+            self,
+            machine=partial(container, cores=cores, memory_mib=memory_mib, disk_gib=disk_gib,
+                            mounts=mounts, generation=NEW_CONTAINER),
+            assignments=tuple(a for a in self.assignments if a is not assignments.QEMU_GUEST_AGENT),
+        )
 
     @property
     def selectors(self):

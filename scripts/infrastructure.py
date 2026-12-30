@@ -104,7 +104,7 @@ def infrastructure(providers, members, key, *, devices, staging=(), plans=(), op
             raise ConfigurationError("machine has no declared provider")
         ips = addresses(servers, devices)
         # Reserve all occupied IDs before selecting individual creation plans.
-        occupied = {(s.provider.cluster, s.vmid) for s in servers if isinstance(s, (FedoraLXC, Ubuntu))}
+        occupied = {(s.provider.cluster, s.vmid) for s in servers if isinstance(s, (FedoraLXC, Ubuntu, Guest))}
         if any((item.provider.cluster, item.vmid) in occupied for item in staging) or any(
                 (provider.cluster, image.vmid) in occupied for provider in clusters for image in provider.templates):
             raise ConfigurationError("existing Proxmox guest ID is reserved")

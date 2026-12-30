@@ -204,6 +204,21 @@ class SiteTests(TestCase):
             with self.assertRaises(ConfigurationError):
                 infrastructure((self.provider,), self.selected, self.key, staging=(changed,), devices={})
 
+    def test_stage_only_imported_vms_with_a_container_recipe(self):
+        from inventories.default.providers import NEW_CONTAINER
+
+        image = replace(self.provider.container_images[0], generation=NEW_CONTAINER)
+        provider = replace(self.provider, container_images=(*self.provider.container_images, image))
+        source = replace(self.guest, name="mysql-shared01", provider=provider)
+        item = LXCReplacement(source=source.name, provider=provider, address="192.0.2.20",
+                              storage="fast", vmid=112, cores=2, memory_mib=2048, disk_gib=50)
+        ips = {server.name: server.address for server, _ in self.resolvers}
+        key = self.write_key()
+        self.assertEqual(item.allocation([source], ips, key).image, image.name)
+        for unsupported in (replace(source, name="app01"), replace(source, build_id="owned")):
+            with self.assertRaises(ValueError):
+                replace(item, source=unsupported.name).allocation([unsupported], ips, key)
+
     def test_migrated_container_requires_the_registered_interface_and_keeps_agent_identity(self):
         ct = FedoraLXC(name="resolver", address="192.0.2.7", zone="infra", provider=self.provider, vmid=114,
                        mac="02:03:04:05:06:07", release=99)
@@ -302,7 +317,17 @@ class SiteTests(TestCase):
         with self.assertRaisesRegex(ValueError, "without forwarding"):
             replace(RECIPES["log"], assignments=(*RECIPES["log"].assignments, assignments.VECTOR_AGENT))
 
-    def test_mysql_requires_separate_vms_with_the_database_cpu_model(self):
+    def test_registered_members_can_change_platform_independently(self):
+        provider = replace(self.provider, templates=(replace(self.image, name="fedora-45-1-4", release=45),))
+        left, right = members([
+            Placement("mysql-shared01", "192.0.2.10", 101, "lxc", "02:00:00:00:00:01", scope="east"),
+            Placement("mysql-shared02", "192.0.2.11", 102, scope="east"),
+        ], provider_index(provider))
+        self.assertNotIn("qemu-guest-agent", left[1].components)
+        self.assertIn("qemu-guest-agent", right[1].components)
+        self.assertEqual(left[1].extra_groups, right[1].extra_groups)
+
+    def test_mysql_requires_dedicated_guests_and_checks_virtual_cpu(self):
         vm = replace(self.guest, template=replace(self.image, release=45), cpu_model="x86-64-v3")
         database = Recipe(machine=self.profile, assignments=(
             OS_BASE, assignments.SYSTEMD_RESOLVED, assignments.MYSQL_SHARED_GROUPS, assignments.ZABBIX_RESTORED_AGENT,
