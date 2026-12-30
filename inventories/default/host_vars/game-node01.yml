@@ -2,6 +2,7 @@
 valkey_volume: /srv/gameap
 valkey_volume_uuid: "{{ services_gameap_daemon_data_uuid }}"
 valkey_maxmemory: 512mb
+services_gameap_daemon_filesystem_id: "769d26889bf00067"
 
 services_gameap_daemon_server_users:
   - hub

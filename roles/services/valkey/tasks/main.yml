@@ -4,12 +4,19 @@
     that:
       - ansible_facts.distribution == 'Fedora'
       - >-
-        valkey_volume_uuid in (ansible_facts.mounts | selectattr('mount', 'equalto', valkey_volume)
-        | map(attribute='uuid') | list)
+        ('platform_lxc' in group_names and valkey_volume == '/srv/gameap') or
+        ('platform_lxc' not in group_names and valkey_volume_uuid in (ansible_facts.mounts
+        | selectattr('mount', 'equalto', valkey_volume) | map(attribute='uuid') | list))
+
+- name: Require the restored game volume before changing Valkey
+  ansible.builtin.include_role:
+    name: services/gameap_daemon  # noqa role-name[path]
+    tasks_from: container-volume.yml
+  when: "'platform_lxc' in group_names"
 
 - name: Install Valkey and its local credential and SELinux tools
   ansible.builtin.dnf:
-    name: [valkey, openssl, python3-policycoreutils]
+    name: "{{ ['valkey', 'openssl'] + ([] if 'platform_lxc' in group_names else ['python3-policycoreutils']) }}"
     state: present
 
 - name: Inspect the packaged server before configuring a fresh installation in check mode

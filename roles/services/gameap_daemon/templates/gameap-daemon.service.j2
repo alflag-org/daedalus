@@ -12,6 +12,9 @@ Type=simple
 # System-scoped game server units require root; game processes use their own user.
 User=root
 WorkingDirectory=/srv/gameap
+{% if 'platform_lxc' in group_names %}
+ExecStartPre=/usr/local/libexec/gameap-volume {{ services_gameap_daemon_filesystem_id }}
+{% endif %}
 ExecStart=/usr/bin/gameap-daemon -c /etc/gameap-daemon/gameap-daemon.yaml
 Restart=on-failure
 RestartSec=5

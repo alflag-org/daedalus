@@ -5,7 +5,9 @@
       - ansible_facts.system == 'Linux'
       - ansible_facts.architecture == 'x86_64'
       - ansible_facts.service_mgr == 'systemd'
-      - ansible_facts.virtualization_type not in ['lxc', 'docker', 'podman', 'container']
+      - >-
+        ansible_facts.virtualization_type not in ['lxc', 'docker', 'podman', 'container'] or
+        ('platform_lxc' in group_names and ansible_facts.distribution == 'Fedora')
       - services_gameap_panel_version is match('^[0-9]+\.[0-9]+\.[0-9]+$')
       - services_gameap_panel_checksum is match('^sha256:[a-f0-9]{64}$')
       - services_gameap_panel_binary_sha256 is match('^[a-f0-9]{64}$')
@@ -21,6 +23,43 @@
       - services_gameap_panel_auth_secret != services_gameap_panel_encryption_key
     fail_msg: Supply independent random 32-byte hex secrets through Atlas.
   no_log: true
+
+- name: Verify the restored Panel before replacing its configuration
+  when: "'platform_lxc' in group_names"
+  block:
+    - name: Require the allocated Fedora container
+      ansible.builtin.include_role:
+        name: foundation/host_identity  # noqa role-name[path]
+        tasks_from: verify-lxc.yml
+
+    - name: Verify the restored Panel database, administrator and WAL
+      ansible.builtin.script:
+        cmd: gameap-bootstrap.py verify
+        executable: /usr/bin/python3
+      become: true
+      become_user: gameap
+      changed_when: false
+      check_mode: false
+
+    - name: Require the existing Panel CA
+      ansible.builtin.command: test -s /var/lib/gameap/certs/root.crt
+      changed_when: false
+      check_mode: false
+
+    - name: Read the restored Panel configuration
+      ansible.builtin.slurp:
+        src: /etc/gameap/config.env
+      register: services_gameap_panel_restored
+      no_log: true
+
+    - name: Refuse to rotate Panel secrets during recovery
+      ansible.builtin.assert:
+        that:
+          - config | select('match', '^AUTH_SECRET=') | list == ['AUTH_SECRET=' ~ services_gameap_panel_auth_secret]
+          - config | select('match', '^ENCRYPTION_KEY=') | list == ['ENCRYPTION_KEY=' ~ services_gameap_panel_encryption_key]
+      vars:
+        config: "{{ (services_gameap_panel_restored.content | b64decode).splitlines() }}"
+      no_log: true
 
 - name: Install Panel prerequisites
   ansible.builtin.package:
@@ -111,6 +150,7 @@
   changed_when: true
   when:
     - not ansible_check_mode
+    - "'platform_lxc' not in group_names"
     - services_gameap_panel_seed.stdout == 'uninitialized'
 
 - name: Apply Panel configuration changes

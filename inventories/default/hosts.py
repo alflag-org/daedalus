@@ -71,10 +71,14 @@ def host_entry(server, recipe):
         attrs["network_dns_resolver_hosts"] = list(server.provider.resolvers)
     if "vector-agent" in recipe.components:
         attrs["vector_receiver_port"] = receiver_port(server)
-    if "gameap-daemon" in recipe.components and isinstance(server, Guest):
-        for disk in server.disks:
-            if disk.path == "/srv/gameap" and disk.uuid:
-                attrs["services_gameap_daemon_data_uuid"] = disk.uuid
+    if "gameap-daemon" in recipe.components:
+        if isinstance(server, FedoraLXC):
+            mount, = server.mounts
+            attrs["services_gameap_daemon_volume"] = mount.volume_id
+        elif isinstance(server, Guest):
+            for disk in server.disks:
+                if disk.path == "/srv/gameap" and disk.uuid:
+                    attrs["services_gameap_daemon_data_uuid"] = disk.uuid
     if "vector-aggregator" in recipe.components:
         devices = server.mounts if isinstance(server, FedoraLXC) else server.disks
         disk, = (item for item in devices if item.path == "/var/log/central")

@@ -19,7 +19,7 @@ MEMBERS = [
 
 
 class MySQLTopologyTests(unittest.TestCase):
-    def test_database_container_support_does_not_permit_router_containers(self):
+    def test_container_routers_require_a_game_service_and_no_database(self):
         container = SimpleNamespace(platform="lxc", release=45, zone="infra")
         recipe = SimpleNamespace(extra_groups=("svc_mysql",), service_components=set(), on_create="standby", routes={})
         check_placement(recipe, container)
@@ -27,6 +27,13 @@ class MySQLTopologyTests(unittest.TestCase):
             with self.subTest(groups=groups), self.assertRaises(ValueError):
                 recipe.extra_groups = groups
                 check_placement(recipe, container)
+
+        recipe.extra_groups = ("mysql_router_clients",)
+        recipe.service_components = {"gameap-panel"}
+        check_placement(recipe, container)
+        recipe.extra_groups += ("svc_mysql",)
+        with self.assertRaises(ValueError):
+            check_placement(recipe, container)
 
     def test_only_the_named_survivor_can_receive_emergency_authorization(self):
         hosts, inputs = topology_operation(MEMBERS, "failover", "db-b", fenced="db-a", confirmation="force:db-b")

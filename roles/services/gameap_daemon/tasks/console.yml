@@ -4,6 +4,7 @@
     name: python3-policycoreutils
     state: present
   register: services_gameap_daemon_selinux_tools
+  when: "'platform_lxc' not in group_names"
 
 # PID 1 opens the console files before starting Java as the game user.
 - name: Keep the log and FIFO labels when systemd recreates console files
@@ -18,7 +19,9 @@
     - target: '/srv/gameap/\.systemd-services/[^/]+\.stdin'
       ftype: p
       setype: init_var_run_t
-  when: not ansible_check_mode or not services_gameap_daemon_selinux_tools.changed
+  when:
+    - "'platform_lxc' not in group_names"
+    - not ansible_check_mode or not services_gameap_daemon_selinux_tools.changed
 
 # The socket units create world-writable FIFOs. Only the root Daemon and
 # systemd need to open them by path. Games inherit their file descriptors.
@@ -29,7 +32,7 @@
     owner: root
     group: root
     mode: "0700"
-    setype: var_log_t
+    setype: "{{ omit if 'platform_lxc' in group_names else 'var_log_t' }}"
     follow: false
   register: services_gameap_daemon_console_dir
 
@@ -39,4 +42,6 @@
   register: services_gameap_daemon_relabel
   changed_when: services_gameap_daemon_relabel.stdout | length > 0
   check_mode: false
-  when: not ansible_check_mode or not services_gameap_daemon_console_dir.changed
+  when:
+    - "'platform_lxc' not in group_names"
+    - not ansible_check_mode or not services_gameap_daemon_console_dir.changed

@@ -1,6 +1,6 @@
 # GameAP enrollment and recovery
 
-For MCPlayNetwork, Atlas runs operational commands and Talos manages the VM
+For MCPlayNetwork, Atlas runs operational commands and Talos manages the guest
 lifecycle. Daedalus configures the operating system, GameAP and its middleware.
 Manage game servers through the GameAP Panel and run them through the enrolled
 Daemon. Velocity routes Minecraft players to the backend servers.
@@ -30,6 +30,29 @@ before preparing the registered guest. Automatic family creation is disabled.
 For a new node, attach its own disk and record the volume ID, serial and
 filesystem UUID for that guest. Mount the verified volume at `/srv/gameap`
 before provisioning. Talos refuses deletion while the external volume is declared.
+
+## Replace an enrolled VM with an unprivileged container
+
+Keep the original VM and data disk intact. Give the container its own storage
+and a temporary management address. Keep the Panel, Router, Daemon, Valkey
+and game processes stopped on the replacement during staging.
+
+Before the final copy, block new connections, confirm the proxy has no players,
+and wait for each world to finish saving and shutting down. Stop Valkey cleanly.
+Verify the complete file tree and checksums after the last write. Preserve
+the service accounts, file ownership, Router keyring and existing enrollment.
+For the Panel, transfer the closed SQLite database with its sidecars,
+certificates and configuration. Verify integrity before starting the service.
+
+Pin the managed mount in the [node recipe](../inventories/default/recipes/game_node.py)
+and the filesystem ID from `stat -f -c %i /srv/gameap` in host variables.
+Check the mount even when the block device name changes. An empty directory
+on the OS filesystem must never become a world or Valkey data directory.
+
+Isolate the VM before transferring its name and address. Verify Router routing,
+the authenticated Panel connection, Valkey data and all backend servers before
+opening the proxy. If the container has accepted writes, reconcile them before
+returning to the old VM. Keep the old VM offline throughout reconciliation.
 
 ## Enrollment
 

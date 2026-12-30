@@ -17,6 +17,7 @@
   args:
     creates: /etc/valkey/local.password
   no_log: true
+  when: "'platform_lxc' not in group_names"
 
 # Valkey accepts a SHA-256 digest in its ACL. The password stays on the host.
 - name: Read only the local credential metadata and digest
@@ -33,12 +34,13 @@
       - valkey_password.stat.uid == 0
       - valkey_password.stat.mode == '0600'
       - valkey_password.stat.size == 64
-  when: not ansible_check_mode or valkey_password.stat.exists
+  when: "'platform_lxc' in group_names or not ansible_check_mode or valkey_password.stat.exists"
 
 - name: Retain the Valkey data label across SELinux relabels
   community.general.sefcontext:
     target: "{{ valkey_volume | regex_escape }}/valkey(/.*)?"
     setype: redis_var_lib_t
+  when: "'platform_lxc' not in group_names"
 
 - name: Create the private data directory on the retained volume
   ansible.builtin.file:
@@ -47,7 +49,7 @@
     owner: valkey
     group: valkey
     mode: "0700"
-    setype: redis_var_lib_t
+    setype: "{{ omit if 'platform_lxc' in group_names else 'redis_var_lib_t' }}"
 
 - name: Configure local access and durable writes
   ansible.builtin.template:
@@ -75,6 +77,10 @@
       [Unit]
       RequiresMountsFor={{ valkey_volume }}
       AssertPathIsMountPoint={{ valkey_volume }}
+      {% if 'platform_lxc' in group_names %}
+      [Service]
+      ExecStartPre=/usr/local/libexec/gameap-volume {{ services_gameap_daemon_filesystem_id }}
+      {% endif %}
     owner: root
     group: root
     mode: "0644"

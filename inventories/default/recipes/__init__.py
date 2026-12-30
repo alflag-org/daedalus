@@ -23,7 +23,10 @@ RECIPES.update({"check-vm": check.VM, "check-lxc": check.LXC})
 
 
 # Keep the guest type from Registry while replacing one existing member at a time.
-IMPORTED_CONTAINERS = {"mysql-shared": mysql_shared.LXC, "monitor": monitor.LXC, "log": log.LXC}
+IMPORTED_CONTAINERS = {
+    "mysql-shared": mysql_shared.LXC, "monitor": monitor.LXC, "log": log.LXC,
+    "app": app.LXC, "game-control": game_control.LXC, "game-node": game_node.LXC,
+}
 
 
 def build_recipe(recipe):

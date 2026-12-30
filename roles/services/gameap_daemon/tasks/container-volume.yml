@@ -1,0 +1,28 @@
+---
+- name: Verify the container identity before accessing the game volume
+  ansible.builtin.include_role:
+    name: foundation/host_identity  # noqa role-name[path]
+    tasks_from: verify-lxc.yml
+
+- name: Require the retained container mount and an independent filesystem ID
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.distribution == 'Fedora'
+      - services_gameap_daemon_data_device | length == 0
+      - services_gameap_daemon_volume is string and services_gameap_daemon_volume | length > 0
+      - services_gameap_daemon_filesystem_id is string and services_gameap_daemon_filesystem_id is match('^[0-9a-f]{1,16}$')
+
+- name: Verify the game volume and restored data directories
+  ansible.builtin.script:
+    cmd: "check-game-volume.sh {{ services_gameap_daemon_filesystem_id | quote }}"
+    executable: /usr/bin/bash
+  check_mode: false
+  changed_when: false
+
+- name: Install the mount check for Daemon and Valkey starts
+  ansible.builtin.copy:
+    src: check-game-volume.sh
+    dest: /usr/local/libexec/gameap-volume
+    owner: root
+    group: root
+    mode: "0755"

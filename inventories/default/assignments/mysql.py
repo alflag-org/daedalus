@@ -12,9 +12,10 @@ def check_placement(recipe, server):
     if not groups.intersection(MYSQL_SHARED_GROUPS.groups + MYSQL_ROUTER_GROUP.groups):
         return
     # Containers inherit CPU features. The mysql_tools role verifies them inside the guest.
-    database_lxc = server.platform == "lxc" and server.release == 45 and "svc_mysql" in groups
+    game_router = "mysql_router_clients" in groups and {"gameap-panel", "gameap-daemon"} & recipe.service_components
+    lxc = server.platform == "lxc" and server.release == 45 and ("svc_mysql" in groups or game_router)
     vm = server.platform == "vm" and server.template.release == 45 and server.cpu_model == "x86-64-v3"
-    if not (database_lxc or vm) or server.zone != "infra" or recipe.on_create != "standby" or recipe.routes:
+    if not (lxc or vm) or server.zone != "infra" or recipe.on_create != "standby" or recipe.routes:
         raise ValueError("MySQL requires Fedora 45 infrastructure guests with x86-64-v3")
     if "svc_mysql" in groups:
         if (recipe.service_components - {"restored-agent", "vector-agent"}

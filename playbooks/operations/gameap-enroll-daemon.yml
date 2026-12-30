@@ -18,6 +18,7 @@
           - ansible_play_hosts_all | length == 1
           - groups.get('svc_gameap_panel', []) | length == 1
           - inventory_hostname not in groups['svc_gameap_panel']
+          - "'platform_lxc' not in group_names"
           - >-
             services_gameap_daemon_data_uuid in (ansible_facts.mounts | selectattr('mount', 'equalto', '/srv/gameap')
             | map(attribute='uuid') | list)
