@@ -7,20 +7,28 @@
     group: root
     mode: "0755"
 
-- name: Install the local archive schedule
-  ansible.builtin.copy:
-    src: "{{ item }}"
-    dest: "/etc/systemd/system/{{ item }}"
+- name: Install the archive service
+  ansible.builtin.template:
+    src: vector-archive.service.j2
+    dest: /etc/systemd/system/vector-archive.service
     owner: root
     group: root
     mode: "0644"
-  loop: [vector-archive.service, vector-archive.timer]
-  register: log_archive_units
+  register: log_archive_service
+
+- name: Install the local archive schedule
+  ansible.builtin.copy:
+    src: vector-archive.timer
+    dest: /etc/systemd/system/vector-archive.timer
+    owner: root
+    group: root
+    mode: "0644"
+  register: log_archive_timer
 
 - name: Keep an unconfigured destination offline
   ansible.builtin.systemd_service:
     name: vector-archive.timer
-    daemon_reload: "{{ log_archive_units.changed }}"
+    daemon_reload: "{{ log_archive_service.changed or log_archive_timer.changed }}"
     state: stopped
     enabled: false
   when: not ansible_check_mode and not log_archive_enabled

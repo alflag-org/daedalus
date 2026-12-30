@@ -1,4 +1,17 @@
 ---
+- name: Verify the volume mounted by Proxmox before writing inside the container
+  ansible.builtin.import_tasks: mounted.yml
+  when: "'platform_lxc' in group_names"
+
+- name: Install the container volume check for service starts
+  ansible.builtin.copy:
+    src: check-log-volume.sh
+    dest: /usr/local/libexec/vector-log-volume
+    owner: root
+    group: root
+    mode: "0755"
+  when: "'platform_lxc' in group_names"
+
 # Initialization is a separate operation on a newly allocated device. Never
 # format a volume or select a replacement disk during convergence.
 - name: Verify disk identity, mount source and any existing contents
@@ -26,6 +39,7 @@
     LOG_SERIAL: "{{ vector_disk_serial }}"
   changed_when: false
   check_mode: false
+  when: "'platform_lxc' not in group_names"
 
 - name: Mount the verified log filesystem independently of the OS
   ansible.posix.mount:
@@ -35,3 +49,4 @@
     opts: nodev,nosuid,noexec,nofail
     passno: "2"
     state: mounted
+  when: "'platform_lxc' not in group_names"

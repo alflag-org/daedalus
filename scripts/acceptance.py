@@ -55,9 +55,17 @@ def preflight(recipe, snapshot, *, location, target=None):
         raise AuthenticationError("required service credentials unavailable") from None
 
 
+def monitor_identity(name, target, snapshot):
+    from commands.provision import guest_uuid
+
+    if target["platform"] == "lxc":
+        return {"recipe_monitor_mac": target["mac"]}
+    return {"recipe_monitor_uuid": guest_uuid(name, snapshot)}
+
+
 def verify(host, recipe, *, readonly=False):
     """Run after the direct application probes, before marking this build ready."""
-    from commands.provision import guest_uuid, read_targets
+    from commands.provision import read_targets
     from scripts.global_registry import read_inventory, slot_for
 
     snapshot = read_inventory()
@@ -77,8 +85,9 @@ def verify(host, recipe, *, readonly=False):
         "recipe_address": host.address,
         "recipe_slot": host.external_id,
         "recipe_collector": collector["recipe_host"],
-        "recipe_collector_uuid": collector["recipe_machine_id"],
-        "recipe_monitor_uuid": guest_uuid(monitor_name, snapshot),
+        **({"recipe_collector_mac": collector["recipe_lxc_mac"]} if "recipe_lxc_mac" in collector
+           else {"recipe_collector_uuid": collector["recipe_machine_id"]}),
+        **monitor_identity(monitor_name, targets[monitor_name], snapshot),
         "recipe_probe": "heartbeat" if readonly else token_hex(16),
     }
     if selected["platform"] == "lxc":
@@ -93,7 +102,7 @@ def verify(host, recipe, *, readonly=False):
 
 def retire_agent(recipe, guest):
     """Keep measurement history and release the address only after verified retirement."""
-    from commands.provision import guest_uuid, read_targets
+    from commands.provision import read_targets
     from scripts.global_registry import read_inventory, slot_for
 
     snapshot = read_inventory()
@@ -101,10 +110,10 @@ def retire_agent(recipe, guest):
             peer.name == guest.name or peer.address == guest.address for peer, _ in snapshot.members):
         raise OperationError("refusing to retire an active or unowned monitoring registration")
     name = monitor(snapshot)
-    read_targets([name], snapshot=snapshot)
+    targets = read_targets([name], snapshot=snapshot)
     apply(snapshot, "zabbix-retire-build.yml", {
         "recipe_host": name,
-        "recipe_monitor_uuid": guest_uuid(name, snapshot),
+        **monitor_identity(name, targets[name], snapshot),
         "recipe_slot": slot_for(guest),
         "retired_host": guest.name,
         "retired_address": guest.address,

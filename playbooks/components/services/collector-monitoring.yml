@@ -8,7 +8,9 @@
         that:
           - recipe_component == 'collector-monitoring'
           - recipe_host == inventory_hostname
-          - ansible_facts.product_uuid | lower == recipe_machine_id
+          - >-
+            ('platform_vm' in group_names and ansible_facts.product_uuid | lower == recipe_machine_id) or
+            ('platform_lxc' in group_names and recipe_lxc_mac == lxc_mac)
           - groups['svc_zabbix_server'] | length == 1
 
     - name: Prepare the collector credential without replacing an enrollment

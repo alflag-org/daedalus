@@ -66,9 +66,13 @@ inside the renewal window. Reapply before the expiry alert becomes an outage.
 
 Use the [Fedora workflow](fedora.md) and the
 [log recipe](../inventories/default/recipes/log.py) for a new receiver.
-The retained log filesystem must match the registered Proxmox volume, serial
-and filesystem UUID. A missing log mount prevents startup. Ordinary convergence
-never formats a device.
+Match the retained log filesystem to its Proxmox volume. VMs use the disk
+serial and filesystem UUID. For an unprivileged LXC, verify the managed
+volume and mount path in Proxmox. Pin its volume ID on `LOG_MOUNT` in
+the recipe and record `stat -f -c %i /var/log/central` as the quoted
+`vector_filesystem_id` in host variables. Keep the log mount separate
+from the OS. A missing or mismatched mount prevents collector startup.
+Ordinary convergence never formats a device.
 
 New collectors keep Vector's disk buffer and checkpoints under
 `/var/lib/vector` on the OS filesystem. A collector with a separate queue

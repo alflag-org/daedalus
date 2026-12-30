@@ -13,7 +13,8 @@ def receiver(snapshot, server):
         raise OperationError("unexpected receiver address")
     return {
         "recipe_host": collector.name,
-        "recipe_machine_id": guest_uuid(collector.name, snapshot),
+        **({"recipe_lxc_mac": targets[collector.name]["mac"]} if collector.platform == "lxc"
+           else {"recipe_machine_id": guest_uuid(collector.name, snapshot)}),
         "recipe_address": collector.address,
     }
 
@@ -45,8 +46,8 @@ def enroll_collector(host):
     snapshot = read_inventory()
     server, = (member for member, _ in snapshot.members if member.name == host.name)
     values = receiver(snapshot, server)
-    if (values["recipe_host"], values["recipe_address"], values["recipe_machine_id"]) != (
-            host.name, host.address, host.machine_id):
+    if (values["recipe_host"], values["recipe_address"], values.get("recipe_machine_id"),
+            values.get("recipe_lxc_mac")) != (host.name, host.address, host.machine_id, host.mac):
         raise OperationError("unexpected collector allocation")
     apply(snapshot, "zabbix-enroll-collector.yml", values, secrets="zabbix-service-checks.yml",
           include=monitor(snapshot))

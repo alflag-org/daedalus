@@ -3,19 +3,27 @@
   hosts: svc_zabbix_recovery
   gather_facts: false
   pre_tasks:
-    - name: Require the Fedora recipe and an isolated VM
+    - name: Require the Fedora recipe and an isolated guest
       ansible.builtin.assert:
         that:
           - recipe_component | default('') == 'zabbix-recovery'
           - ansible_play_hosts_all == [recipe_host]
-          - ansible_facts.product_uuid | lower == recipe_machine_id
+          - >-
+            ('platform_vm' in group_names and ansible_facts.product_uuid | lower == recipe_machine_id) or
+            ('platform_lxc' in group_names and recipe_lxc_mac == lxc_mac)
           - ansible_facts.distribution == 'Fedora'
           - ansible_facts.architecture == 'x86_64'
-          - "'infra' in group_names and 'platform_vm' in group_names"
+          - "'infra' in group_names"
           - "'svc_zabbix_server' not in group_names and 'svc_zabbix_agent' not in group_names"
           - groups['svc_zabbix_server'] | length == 1
           - ansible_host != hostvars[groups['svc_zabbix_server'] | first].ansible_host
-        fail_msg: Use the verified Fedora host recipe on a separate monitoring recovery VM.
+        fail_msg: Use the verified Fedora host recipe on a separate monitoring recovery guest.
+
+    - name: Verify the unprivileged recovery container before staging the images
+      ansible.builtin.include_role:
+        name: foundation/host_identity  # noqa role-name[path]
+        tasks_from: verify-lxc
+      when: "'platform_lxc' in group_names"
   tasks:
     - name: Stage monitoring dependencies without database initialization
       ansible.builtin.import_role:

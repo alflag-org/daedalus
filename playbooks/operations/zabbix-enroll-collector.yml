@@ -4,12 +4,20 @@
   gather_facts: true
   any_errors_fatal: true
   tasks:
+    - name: Verify the enrolled container identity
+      ansible.builtin.include_role:
+        name: foundation/host_identity  # noqa role-name[path]
+        tasks_from: verify-lxc
+      when: "'platform_lxc' in group_names"
+
     - name: Require the collector selected by host creation
       ansible.builtin.assert:
         that:
           - ansible_play_hosts_all == [recipe_host]
           - ansible_host == recipe_address
-          - ansible_facts.product_uuid | lower == recipe_machine_id
+          - >-
+            ('platform_vm' in group_names and ansible_facts.product_uuid | lower == recipe_machine_id) or
+            ('platform_lxc' in group_names and recipe_lxc_mac == lxc_mac)
           - groups['svc_zabbix_server'] | length == 1
           - groups['svc_zabbix_server'][0] in ansible_limit.split(',')
 

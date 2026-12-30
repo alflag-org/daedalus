@@ -329,6 +329,11 @@ initializes a database or requests Zabbix credentials. Keep the active server, f
 alias and agent destinations unchanged. Review the additional guest's DNS
 records and Atlas peer membership before applying either shared configuration.
 
+For an unprivileged container, verify the registered MAC, UID mapping,
+Podman storage and ICMP checks with the pinned server image before switching
+traffic. Keep the source VM available for rollback. Start the replacement
+with production credentials only after stopping the previous server.
+
 ### Preserve history
 
 Rehearse with an isolated copy before scheduling downtime. Keep production

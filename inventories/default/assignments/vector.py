@@ -19,7 +19,7 @@ def check_assignment(recipe):
         steps != {"vector-aggregator", "collector-monitoring"} or recipe.extra_groups
         or recipe.routes or recipe.monitoring or recipe.on_create != "standby"
     ):
-        raise ValueError("a collector requires a dedicated monitored VM without forwarding")
+        raise ValueError("a collector requires a dedicated monitored guest without forwarding")
     if "collector-monitoring" in steps and "vector-aggregator" not in steps:
         raise ValueError("collector monitoring requires an aggregator")
 

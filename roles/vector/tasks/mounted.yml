@@ -1,0 +1,24 @@
+---
+- name: Require the declared VM log filesystem
+  ansible.builtin.command:
+    argv: [findmnt, --mountpoint, /var/log/central, --source, "UUID={{ vector_filesystem_uuid }}"]
+  changed_when: false
+  check_mode: false
+  when: "'platform_lxc' not in group_names"
+
+- name: Require the pinned container log filesystem and OS data directory
+  when: "'platform_lxc' in group_names"
+  block:
+    - name: Require both the managed mount and its independently recorded filesystem ID
+      ansible.builtin.assert:
+        that:
+          - vector_volume is string and vector_volume | length > 0
+          - vector_filesystem_id is string and vector_filesystem_id is match('^[0-9a-f]{1,16}$')
+          - vector_data_dir == '/var/lib/vector'
+
+    - name: Check the active mount without requiring container access to block devices
+      ansible.builtin.script:
+        cmd: "check-log-volume.sh {{ vector_filesystem_id | quote }}"
+        executable: /usr/bin/bash
+      check_mode: false
+      changed_when: false

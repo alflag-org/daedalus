@@ -5,6 +5,10 @@ RequiresMountsFor=/var/log/central
 AssertPathIsMountPoint=/var/log/central
 
 [Service]
+{% if 'platform_lxc' in group_names %}
+ExecStartPre=/usr/local/libexec/vector-log-volume {{ vector_filesystem_id }}
+NoExecPaths=/var/log/central
+{% endif %}
 Type=oneshot
 User=vector
 Group=vector

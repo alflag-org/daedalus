@@ -10,6 +10,10 @@ AssertPathIsMountPoint=/var/log/central
 StartLimitIntervalSec=0
 
 [Service]
+{% if vector_aggregator and 'platform_lxc' in group_names %}
+ExecStartPre=/usr/local/libexec/vector-log-volume {{ vector_filesystem_id }}
+NoExecPaths=/var/log/central
+{% endif %}
 User=vector
 Group=vector
 SupplementaryGroups=systemd-journal{{ ' vector-audit' if vector_auditd else '' }}
